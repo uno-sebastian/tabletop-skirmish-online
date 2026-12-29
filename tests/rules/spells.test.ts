@@ -1,0 +1,153 @@
+import { describe, expect } from 'vitest';
+import { newGame, reduce } from '../../src/engine/game';
+import { BUILTIN } from '../../src/data/teams';
+import { COMMON_SPELLS } from '../../src/engine/spells';
+import type { Action, GameState, Spell } from '../../src/engine/types';
+import { V, diceLeft, hold, rig, rule, scene, slab, strikeBack, weapon, wounds, type Spec } from '../helpers';
+
+const bolt: Spell = { name: 'Bolt', cost: 1, kind: 'hits', range: 18, targets: 1, hits: 2, rules: [], gives: '' };
+const gift = (gives: string, kind: 'bless' | 'curse' = 'bless', targets = 1): Spell => ({ name: gives, cost: 1, kind, range: 12, targets, hits: 0, rules: [], gives });
+
+/** u0 is a Caster with 2 tokens, u1 a Tough 6 enemy 8" away. */
+function mage(spells: Spell[], a: Partial<Spec> = {}, b: Partial<Spec> = {}, tokens = 2) {
+  const s = scene({ p: 0, at: { x: 10, y: 10 }, rules: 'Caster(2)', w: [], ...a }, { p: 1, at: { x: 10, y: 18 }, tough: 6, ...b }, { p: 1, at: { x: 40, y: 40 } });
+  s.spells = [spells, [bolt]];
+  s.units[0].tokens = tokens;
+  return s;
+}
+const cast = (s: GameState, dice: number[], x: Partial<Extract<Action, { t: 'cast' }>> = {}) => {
+  rig(...dice);
+  const r = reduce(s, { t: 'cast', spell: 0, targets: ['u1'], boost: 0, ...x }, 0);
+  expect(diceLeft()).toBe(0);
+  return r;
+};
+
+describe('casting', () => {
+  rule('special.Caster', 'tokens each round, up to the limit', v => {
+    const s = mage([bolt], {}, { w: [] }, v.maxTokens - 1);
+    s.units[2].activated = true;
+    const r = hold(reduce(hold(s), { t: 'end' }, 0), 'u1', 1);
+    expect(r.round).toBe(2);
+    expect(r.units[0].tokens).toBe(v.maxTokens);
+    let g = newGame([BUILTIN[1], BUILTIN[0]], ['A', 'B'], 1);
+    expect(g.units.map(u => u.tokens).every(t => t === 0)).toBe(true);
+  });
+  rule('special.Caster', 'costs tokens, works on the roll, one try each', v => {
+    const h = hold(mage([bolt]));
+    expect(h.active?.stage).toBe('cast');
+    const ok = cast(h, [v.castOn, 1, 1]);
+    expect([wounds(ok, 1), ok.units[0].tokens]).toEqual([2, 1]);
+    const no = cast(h, [v.castOn - 1]);
+    expect([wounds(no, 1), no.units[0].tokens]).toEqual([0, 1]);
+    expect(no.active).toBeNull(); // Nothing else to cast or shoot.
+  });
+  rule('special.Caster', 'too few tokens, bad targets and bad numbers are refused', () => {
+    expect(hold(mage([{ ...bolt, cost: 3 }])).active).toBeNull();
+    const h = hold(mage([bolt]));
+    for (const x of [{ targets: ['u2'] }, { targets: ['u0'] }, { targets: [] }, { targets: ['u1', 'u1'] }, { targets: null as never }, { spell: 5 }, { boost: 2 }, { boost: -1 }, { boost: 0.5 }, { boost: NaN }])
+      expect(() => reduce(h, { t: 'cast', spell: 0, targets: ['u1'], boost: 0, ...x }, 0), JSON.stringify(x)).toThrow();
+  });
+  rule('special.Caster', 'needs range and sight for enemies', () => {
+    expect(hold(mage([{ ...bolt, range: 6 }])).active).toBeNull();
+    const s = mage([bolt]);
+    s.terrain = [slab('block', 10, 14, 4, 0.75)];
+    expect(hold(s).active).toBeNull();
+  });
+  rule('special.Caster', 'after moving, before melee and after a rush', () => {
+    const s = mage([bolt], { tough: 6, w: [weapon(0, 1)] });
+    const c = reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0);
+    expect(c.active).toMatchObject({ stage: 'cast', foe: 'u1' });
+    // The spell's wounds count towards the melee.
+    const f = cast(c, [4, 1, 6, /* then the charge */ 1]);
+    const r = strikeBack(f, [1, /* morale */ 1, 1]);
+    expect(r.units[1].shaken).toBe(true);
+    const run = reduce(mage([bolt]), { t: 'activate', unit: 'u0', action: 'rush', to: { x: 10, y: 11 } }, 0);
+    expect(run.active?.stage).toBe('cast');
+  });
+  rule('special.Caster', 'killing the charge target ends the melee early', () => {
+    const c = reduce(mage([bolt], { w: [weapon(0, 1)] }, { tough: 1 }), { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0);
+    expect(cast(c, [4, 1, 1]).pending[0]).toMatchObject({ t: 'consolidate', player: 0 });
+  });
+  rule('special.Caster', 'Shaken units do not cast', () => {
+    const s = mage([bolt]);
+    s.units[0].shaken = true;
+    expect(hold(s).active).toBeNull();
+  });
+  rule('special.Spell Amplifier', 'easier rolls', v => {
+    const h = hold(mage([bolt], { rules: 'Caster(1), Spell Amplifier' }));
+    expect(wounds(cast(h, [V('special.Caster').castOn - v.bonus, 1, 6]), 1)).toBe(1);
+    expect(wounds(cast(h, [V('special.Caster').castOn - v.bonus - 1]), 1)).toBe(0);
+  });
+});
+
+describe('tokens for and against', () => {
+  rule('house.dispel', 'extra tokens help, then the enemy may resist', () => {
+    const s = mage([bolt], {}, { rules: 'Caster(1)' }, 3);
+    s.units[1].tokens = 2;
+    const d = cast(hold(s), [], { boost: 1 });
+    expect(d.pending[0]).toMatchObject({ t: 'dispel', player: 1, boost: 1 });
+    expect(d.units[0].tokens).toBe(1);
+    const answer = (n: number, dice: number[]) => { rig(...dice); return reduce(d, { t: 'dispel', n }, 1); };
+    expect(wounds(answer(0, [3, 1, 6]), 1)).toBe(1);
+    expect(wounds(answer(2, [4]), 1)).toBe(0);
+    const hit = answer(2, [5, 1, 6]);
+    expect([wounds(hit, 1), hit.units[1].tokens]).toEqual([1, 0]);
+    for (const n of [3, -1, 0.5, NaN]) expect(() => reduce(d, { t: 'dispel', n }, 1)).toThrow();
+  });
+  rule('special.Caster', 'helpers must be in range', v => {
+    const at = (gap: number) => {
+      const s = mage([bolt]);
+      Object.assign(s.units[2].models[0], { x: 10 + 1 + gap, y: 10 });
+      s.units[2].tokens = 1;
+      return cast(hold(s), gap > v.helpRange ? [1] : []).pending.length;
+    };
+    expect(at(v.helpRange - 0.1)).toBe(1);
+    expect(at(v.helpRange + 0.1)).toBe(0);
+  });
+});
+
+describe('effects', () => {
+  rule('army.Spell Resistance', 'against spells', v => {
+    const h = hold(mage([bolt], {}, { rules: 'Spell Resistance' }));
+    expect(wounds(cast(h, [4, 1, 1, v.spellOn, v.spellOn - 1]), 1)).toBe(1);
+  });
+  rule('army.Shielded', 'does not help against spells', () => {
+    expect(wounds(cast(hold(mage([bolt], {}, { rules: 'Shielded' })), [4, 3, 3]), 1)).toBe(2);
+  });
+  rule('special.Caster', 'weapon rules on spells work, and cover does not help', () => {
+    const s = mage([{ ...bolt, rules: [{ n: 'AP', v: 1 }, { n: 'Surge' }] }]);
+    s.terrain = [slab('ruin', 10, 18, 2, 2)];
+    expect(wounds(cast(hold(s), [4, 6, 1, 4, 4, 5]), 1)).toBe(2);
+  });
+  rule('house.boon', 'lasts for one use', () => {
+    // u0 gives itself Precise, then shoots with it this activation. Next time it is gone.
+    const s = mage([gift('Precise')], { w: [weapon(24, 1)] });
+    const h = cast(hold(s), [4], { targets: ['u0'] });
+    expect(h.active?.stage).toBe('shoot');
+    rig(3, 1);
+    const r = reduce(h, { t: 'shoot', weapon: 0, target: 'u1' }, 0);
+    expect(wounds(r, 1)).toBe(1);
+    expect(r.units[0].boons).toEqual([]);
+  });
+  rule('house.boon', 'waits until it is needed', () => {
+    const s = mage([gift('Slow', 'curse')], {}, { w: [] });
+    const r = cast(hold(s), [4]);
+    expect(r.units[1].boons.map(b => b.n)).toEqual(['Slow']);
+    const max = V('action.advance').move - V('special.Slow').advance;
+    const go = (d: number) => reduce(r, { t: 'activate', unit: 'u1', action: 'advance', to: { x: 10, y: 18 + d } }, 1);
+    expect(() => go(max + 0.1)).toThrow();
+    expect(go(max).units[1].boons).toEqual([]);
+  });
+  rule('house.boon', 'a unit that has the rule already is no target', () => {
+    expect(hold(mage([gift('Precise')], { rules: 'Caster(1), Precise' })).active).toBeNull();
+  });
+  rule('special.Caster', 'several targets', () => {
+    const s = mage([gift('Exposed', 'curse', 2)]);
+    Object.assign(s.units[2].models[0], { x: 14, y: 18 });
+    expect(cast(hold(s), [4], { targets: ['u1', 'u2'] }).units.map(u => u.boons.length)).toEqual([0, 1, 1]);
+  });
+  rule('special.Caster', 'teams bring their own spells or use the common ones', () => {
+    const g = newGame([BUILTIN[1], BUILTIN[0]], ['A', 'B'], 1);
+    expect(g.spells).toEqual([BUILTIN[1].spells, COMMON_SPELLS]);
+  });
+});

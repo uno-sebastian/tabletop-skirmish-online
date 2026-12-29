@@ -1,0 +1,111 @@
+import { BOARD, type Pt, type Terrain, type Unit } from './types';
+import { baseRadius } from './rules';
+
+export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Distance from point p to segment ab. */
+export function segPt(a: Pt, b: Pt, p: Pt): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+  return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+}
+
+export function ptInside(p: Pt, t: Terrain): boolean {
+  return t.round ? dist(p, t) <= t.hw : Math.abs(p.x - t.x) <= t.hw && Math.abs(p.y - t.y) <= t.hh;
+}
+
+/** Is a base of radius r entirely inside? */
+export function baseInside(p: Pt, r: number, t: Terrain): boolean {
+  return t.round ? dist(p, t) + r <= t.hw + 1e-6
+    : Math.abs(p.x - t.x) + r <= t.hw + 1e-6 && Math.abs(p.y - t.y) + r <= t.hh + 1e-6;
+}
+
+/** Where a segment enters and leaves a rectangle, as fractions of its length, or null if it misses. */
+export function crossing(a: Pt, b: Pt, t: Terrain): [number, number] | null {
+  let lo = 0, hi = 1;
+  for (const [s, d, c, h] of [[a.x, b.x - a.x, t.x, t.hw], [a.y, b.y - a.y, t.y, t.hh]]) {
+    if (Math.abs(d) < 1e-9) {
+      if (Math.abs(s - c) > h) return null;
+    } else {
+      const t1 = (c - h - s) / d, t2 = (c + h - s) / d;
+      lo = Math.max(lo, Math.min(t1, t2));
+      hi = Math.min(hi, Math.max(t1, t2));
+      if (lo > hi) return null;
+    }
+  }
+  return [lo, hi];
+}
+const segCrossesRect = (a: Pt, b: Pt, t: Terrain) => crossing(a, b, t) !== null;
+
+/** Height of the ground at a point. */
+export const levelAt = (p: Pt, terrain: Terrain[]) =>
+  terrain.reduce((h, t) => (t.kind === 'high' && ptInside(p, t) ? Math.max(h, t.h ?? 0) : h), 0);
+
+export const segCrosses = (a: Pt, b: Pt, t: Terrain) =>
+  t.round ? segPt(a, b, t) <= t.hw : segCrossesRect(a, b, t);
+
+const ptRect = (p: Pt, t: Terrain) =>
+  Math.hypot(Math.max(0, Math.abs(p.x - t.x) - t.hw), Math.max(0, Math.abs(p.y - t.y) - t.hh));
+
+/** Clearance between a segment and a terrain piece. */
+export function segTerrain(a: Pt, b: Pt, t: Terrain): number {
+  if (t.round) return Math.max(0, segPt(a, b, t) - t.hw);
+  if (segCrossesRect(a, b, t)) return 0;
+  let d = Math.min(ptRect(a, t), ptRect(b, t));
+  for (const sx of [-1, 1]) for (const sy of [-1, 1])
+    d = Math.min(d, segPt(a, b, { x: t.x + sx * t.hw, y: t.y + sy * t.hh }));
+  return d;
+}
+
+export const inBoard = (p: Pt, r: number) =>
+  p.x >= r && p.y >= r && p.x <= BOARD - r && p.y <= BOARD - r;
+
+/** Hex packing, ordered so that dropping models from the end always leaves a coherent unit. */
+const HEX: [number, number][] = [[0, 0], [1, 0], [0.5, 0.866], [-0.5, 0.866], [-1, 0], [-0.5, -0.866], [0.5, -0.866]];
+
+export function formation(at: Pt, n: number, r: number): Pt[] {
+  const s = 2 * r + 0.2;
+  return HEX.slice(0, n).map(([x, y]) => ({ x: at.x + x * s, y: at.y + y * s }));
+}
+
+/** Base-to-base gap between the closest models of two units. */
+export function gap(a: Unit, b: Unit): number {
+  const rr = baseRadius(a.def) + baseRadius(b.def);
+  let d = Infinity;
+  for (const m of a.models) for (const n of b.models) d = Math.min(d, dist(m, n) - rr);
+  return Math.max(0, d);
+}
+
+/** Base-edge distance from a unit to a point. */
+export const gapTo = (u: Unit, p: Pt) =>
+  Math.max(0, Math.min(...u.models.map(m => dist(m, p))) - baseRadius(u.def));
+
+/**
+ * Can `from` see `to`? Solid blocks stop sight; woods can be seen into and out of, not through.
+ * Platforms stop sight between models that both stand lower than the platform.
+ */
+export function clearRay(from: Pt, to: Pt, terrain: Terrain[]): boolean {
+  let eye = -1;
+  for (const t of terrain) {
+    if (t.kind === 'high') {
+      if (ptInside(from, t) || ptInside(to, t) || !segCrosses(from, to, t)) continue;
+      if (eye < 0) eye = Math.max(levelAt(from, terrain), levelAt(to, terrain));
+      if (eye < (t.h ?? 0)) return false;
+    } else if (t.kind === 'block') {
+      if (segCrosses(from, to, t)) return false;
+    } else if (t.kind === 'woods') {
+      if (!ptInside(from, t) && !ptInside(to, t) && segCrosses(from, to, t)) return false;
+    }
+  }
+  return true;
+}
+
+/** Number of the 5 sample points on the target base visible from `from`. */
+export function visiblePoints(from: Pt, to: Pt, r: number, terrain: Terrain[]): number {
+  const k = r * 0.9;
+  let n = 0;
+  for (const [x, y] of [[0, 0], [k, 0], [-k, 0], [0, k], [0, -k]])
+    if (clearRay(from, { x: to.x + x, y: to.y + y }, terrain)) n++;
+  return n;
+}

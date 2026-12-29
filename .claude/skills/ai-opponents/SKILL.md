@@ -1,0 +1,48 @@
+---
+name: ai-opponents
+description: The computer opponents in Wargame Online - OPR's official solo AI, the tactical AI, the AI-against-AI simulator, and how to add or tune an opponent. Use when changing AI behaviour, adding a difficulty level, or comparing AIs or teams by simulation.
+---
+
+# Computer opponents
+
+| ID | File | What it is |
+| --- | --- | --- |
+| `official` | `src/ai/official.ts` | OPR's Solo & Co-Op Rules v3.6.0. The default |
+| `tactical` | `src/ai/tactical.ts` | Scores every move one step ahead. Stronger |
+
+## Contract
+
+An `AI` (`src/ai/shared.ts`) has `choose(state): Action`. It must:
+
+- be pure: same state, same action, and never change the state it is given
+- never read or advance `state.rng`. For randomness use `noise(state, 'label')`, which is repeatable
+- answer every kind of decision, including `state.pending`. The easy way to list them is to read `official.choose`
+- decide in well under a second on a phone. Aim for under 300 ms on a desktop
+
+`tests/ai/match.test.ts` checks the first two for every registered AI, and `tests/ai/games*.test.ts` plays full games under
+`referee.ts`.
+
+## The official AI must stay official
+
+It implements `rules/solo.json`. Don't make it smarter. If it plays badly but follows the rules, that is correct. Where the
+wording is open, the choice is recorded in the rule's `note`. Improvements belong in another AI.
+
+## Simulator
+
+```
+npm run sim -- --a official --b tactical --games 60 --seed 1 --teams meridian,mire --json out.json
+```
+
+- Each board is played twice with sides swapped, so keep `--games` even.
+- The same options always give the same results.
+- "too close to call" means the difference is within the 95% margin. Use more games before claiming an improvement.
+- Compare a new version with the old one, not only with `official`. Beating a weak opponent proves little.
+
+## Adding an opponent
+
+1. Create `src/ai/<name>.ts` exporting an `AI`, and add it to `AIS` in `src/ai/index.ts`. The menu, tests and simulator pick
+   it up from there. Leave `official` first, because the first is the default.
+2. For a variation on tactical: `tactical({ fear: 0.5 }, 'cautious')`, then override `name` and `blurb`.
+3. Run `npm test`, then the simulator against `tactical`.
+
+Planned work is in `docs/ai-roadmap.md`.

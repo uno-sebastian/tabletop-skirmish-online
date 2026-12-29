@@ -1,0 +1,33 @@
+{
+  "meta": {"title": "Grimdark Future: Firefight - Solo & Co-Op Rules", "version": "3.6.0", "published": "2026-10", "source": "https://www.onepagerules.com/games/grimdark-future-firefight", "wording": "Summaries in our own words. The official PDF wins any argument.", "replaces": "AI Rules v2.2, which was written for an older edition"},
+  "rules": [
+    {"id": "solo.random", "name": "Equal choices", "page": 1, "status": "implemented", "values": {}, "text": "When choices are equally good, pick one at random."},
+    {"id": "solo.objectives", "name": "AI objectives", "page": 1, "status": "implemented", "values": {"squares": 6}, "text": "Split the objective area into 6 equal parts. Roll for one and use its centre. If that isn't legal, roll another and slide towards it until it is."},
+    {"id": "solo.deploy.last", "name": "Players deploy first", "page": 1, "status": "implemented", "values": {}, "text": "The human deploys their whole army before the AI places anything.", "note": "The random deployment zone is skipped because the board is mirrored."},
+    {"id": "solo.deploy.groups", "name": "AI groups", "page": 1, "status": "implemented", "values": {"groups": 3, "sections": 3}, "text": "Split AI units at random into 3 equal groups. Each rolls for one of 3 sections of its table edge. Re-roll if all three match."},
+    {"id": "solo.deploy.position", "name": "AI placement", "page": 1, "status": "implemented", "values": {}, "text": "Place one random unit at a time in its section, as close as possible to the nearest objective, off difficult and dangerous ground unless it has Strider or Flying."},
+    {"id": "solo.challenge.activations", "name": "Challenge: extra activations", "page": 1, "status": "missing", "values": {"dieSize": 3}, "text": "Optional. The AI activates D3 units each turn."},
+    {"id": "solo.challenge.tied", "name": "Challenge: tied", "page": 1, "status": "missing", "values": {"hit": 1}, "text": "Optional. While tied on objectives, AI units get +1 to hit."},
+    {"id": "solo.challenge.losing", "name": "Challenge: losing", "page": 1, "status": "missing", "values": {"hit": 1, "defense": 1}, "text": "Optional. While behind on objectives, AI units get +1 to hit and +1 to Defense rolls."},
+    {"id": "solo.activate.section", "name": "Which unit acts", "page": 1, "status": "implemented", "values": {"sections": 3}, "text": "Roll for one of 3 table sections, moving on to the next with a unit that can act, then pick a random unit in it."},
+    {"id": "solo.activate.shaken", "name": "Shaken units last", "page": 1, "status": "implemented", "values": {}, "text": "Shaken AI units act only once all its other units have."},
+    {"id": "solo.shoot.closest", "name": "Shooting target", "page": 1, "status": "implemented", "values": {}, "text": "Shoot the closest valid target, preferring units that haven't activated."},
+    {"id": "solo.shoot.open", "name": "Open before cover", "page": 1, "status": "implemented", "values": {}, "text": "If the closest target is in cover and another is in the open, shoot the one in the open."},
+    {"id": "solo.charge.closest", "name": "Charge target", "page": 1, "status": "implemented", "values": {}, "text": "Charge the closest valid target, preferring units that haven't activated."},
+    {"id": "solo.strike-back", "name": "Strike back", "page": 1, "status": "implemented", "values": {}, "text": "Always strike back when charged."},
+    {"id": "solo.terrain.cover", "name": "Use cover", "page": 1, "status": "implemented", "values": {}, "text": "End moves in or behind cover when possible.", "note": "Read as: take cover if it costs no more than 3 inches of progress, or a shot."},
+    {"id": "solo.terrain.avoid", "name": "Avoid bad ground", "page": 1, "status": "implemented", "values": {}, "text": "Go around difficult and dangerous ground, unless an objective or a charge target is inside it, or a special rule ignores it."},
+    {"id": "solo.special.Ambush", "name": "Ambush", "page": 1, "status": "implemented", "values": {"round": 2}, "text": "Always kept in reserve, and always arrives at the start of round 2."},
+    {"id": "solo.special.Blast", "name": "Blast", "page": 1, "status": "implemented", "values": {}, "text": "Targets units with several models first."},
+    {"id": "solo.special.Caster", "name": "Caster", "page": 1, "status": "implemented", "values": {"dieSize": 3}, "text": "Casts after moving. Rolls D3+X, where X is its Caster level, to pick a spell from the list, then goes down the list, round to the start, until one can be cast.", "note": "The rules say nothing about helping or resisting spells, so this AI never spends tokens on either."},
+    {"id": "solo.special.Deadly", "name": "Deadly", "page": 1, "status": "implemented", "values": {}, "text": "Targets single models first."},
+    {"id": "solo.special.Indirect", "name": "Indirect", "page": 1, "status": "implemented", "values": {}, "text": "With an enemy in range of an Indirect weapon, always Hold and shoot."},
+    {"id": "solo.special.Relentless", "name": "Relentless", "page": 1, "status": "implemented", "values": {}, "text": "With an enemy in range, always Hold and shoot."},
+    {"id": "solo.special.Scout", "name": "Scout", "page": 1, "status": "implemented", "values": {}, "text": "Always deployed after everything else, using the same placement rules."},
+    {"id": "solo.tree.1", "name": "Step 1: on an objective?", "page": 1, "status": "implemented", "values": {"range": 3}, "text": "Is the unit within 3 inches of an objective the AI doesn't control? Yes: step 2. No: step 3."},
+    {"id": "solo.tree.2", "name": "Step 2: fight from the objective", "page": 1, "status": "implemented", "values": {"range": 3}, "text": "Can it shoot or charge without going more than 3 inches from the objective? Yes: Advance and shoot the closest, or charge the closest. No: Hold."},
+    {"id": "solo.tree.3", "name": "Step 3: anything to go for?", "page": 1, "status": "implemented", "values": {"range": 3}, "text": "Is there an objective the AI doesn't control with no unshaken AI unit within 3 inches? Yes: step 4. No: step 5."},
+    {"id": "solo.tree.4", "name": "Step 4: go for it", "page": 1, "status": "implemented", "values": {}, "text": "If moving towards it brings an enemy into range, Advance towards it and shoot, or charge the closest enemy towards it if that does more damage. Otherwise Rush towards it."},
+    {"id": "solo.tree.5", "name": "Step 5: hunt", "page": 1, "status": "implemented", "values": {}, "text": "If an enemy can be shot or charged, do that. Otherwise Rush towards the closest objective."}
+  ]
+}

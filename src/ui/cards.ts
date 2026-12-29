@@ -1,0 +1,39 @@
+import type { Spell, Unit, UnitDef } from '../engine/types';
+import { RULES, ruleText, totalWounds, val, woundsLeft } from '../engine/rules';
+import { esc, num } from './dom';
+
+const ruleChips = (rules: UnitDef['rules']) => rules
+  .map(r => `<abbr title="${esc(RULES[r.n]?.text)}">${esc(ruleText(r))}</abbr>`).join(', ');
+
+/** What a spell does, in one line. */
+export function spellText(x: Spell): string {
+  const who = num(x.targets) > 1 ? `Up to ${num(x.targets)} ${x.kind === 'bless' ? 'friends' : 'enemies'}` : x.kind === 'bless' ? 'One friend' : 'One enemy';
+  const n = num(x.hits);
+  const what = x.kind === 'hits' ? `${n} hit${n === 1 ? '' : 's'}${x.rules.length ? ` with ${ruleChips(x.rules)}` : ''}`
+    : `gets ${ruleChips([{ n: x.gives }])} once`;
+  return `${who} within ${num(x.range)}": ${what}`;
+}
+export const spellList = (list: Spell[]) => `<ol class="spells">${list.map(x =>
+  `<li><b>${esc(x.name)}</b> <small>${num(x.cost)} token${x.cost > 1 ? 's' : ''}</small><br>${spellText(x)}</li>`).join('')}</ol>`;
+
+export function unitCard(d: UnitDef, u?: Unit, spells?: Spell[]): string {
+  const state = u ? [
+    u.status === 'dead' ? 'Destroyed' : u.status === 'reserve' ? 'In reserve' : '',
+    u.shaken ? 'Shaken' : '', u.fatigued ? 'Fatigued' : '', u.activated && u.status === 'board' ? 'Activated' : '',
+    val(d, 'Caster') && u.status !== 'dead' ? `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'}` : '',
+    ...u.boons.map(b => `${esc(b.n)} from a spell`),
+  ].filter(Boolean) : [];
+  return `<article class="card ${u ? `p${num(u.owner)}` : ''}">
+    <header><h3>${esc(d.name)}${d.models > 1 ? ` <small>x${num(d.models)}</small>` : ''}</h3><span class="pts">${num(d.points)} pts</span></header>
+    <dl class="stats">
+      <div><dt>Quality</dt><dd>${num(d.quality)}+</dd></div>
+      <div><dt>Defense</dt><dd>${num(d.defense)}+</dd></div>
+      <div><dt>${u ? 'Wounds left' : 'Tough'}</dt><dd>${u ? `${num(woundsLeft(u))}/${num(totalWounds(d))}` : num(d.tough)}</dd></div>
+    </dl>
+    ${state.length ? `<p class="state">${state.join(' · ')}</p>` : ''}
+    ${d.rules.length ? `<p class="rules">${ruleChips(d.rules)}</p>` : ''}
+    <table><thead><tr><th>Weapon</th><th>Range</th><th>Attacks</th><th>Rules</th></tr></thead><tbody>
+    ${d.weapons.map((w, i) => `<tr class="${u?.spent.includes(i) ? 'spent' : ''}"><td>${w.count ? `${num(w.count)}x ` : ''}${esc(w.name)}</td>
+      <td>${w.range ? `${num(w.range)}"` : 'Melee'}</td><td>${num(w.attacks)}</td><td>${ruleChips(w.rules) || '–'}</td></tr>`).join('')}
+    </tbody></table>${spells && val(d, 'Caster') ? `<details class="help"><summary>Spells</summary>${spellList(spells)}</details>` : ''}</article>`;
+}

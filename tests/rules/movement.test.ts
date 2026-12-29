@@ -1,0 +1,236 @@
+import { describe, expect, test } from 'vitest';
+import { newGame, reduce } from '../../src/engine/game';
+import { baseRadius, moveLimit } from '../../src/engine/rules';
+import { canStand, chargePath, pathTo, reach, shift, type Path } from '../../src/engine/movement';
+import { dist, formation } from '../../src/engine/geometry';
+import { BUILTIN } from '../../src/data/teams';
+import { V, diceLeft, rig, rule, scene, slab, wounds, type Spec } from '../helpers';
+import type { GameState, Pt, Terrain, Unit } from '../../src/engine/types';
+
+const HERE = { x: 10, y: 10 };
+const one = (terrain: Terrain[] = [], a: Partial<Spec> = {}) => {
+  const s = scene({ p: 0, at: HERE, ...a }, { p: 1, at: { x: 40, y: 40 } });
+  s.terrain = terrain;
+  return s;
+};
+const can = (s: GameState, to: Pt, max: number) => pathTo(s, s.units[0], to, max);
+
+/**
+ * Checks a route without using the engine's own geometry: walks it in small steps and looks at
+ * every model at every step. Returns what is wrong, or null.
+ */
+function walk(s: GameState, u: Unit, path: Path, max: number): string | null {
+  const r = baseRadius(u.def), a = u.models[0], offs = u.models.map(m => ({ x: m.x - a.x, y: m.y - a.y }));
+  const flying = u.def.rules.some(x => x.n === 'Flying'), strider = u.def.rules.some(x => x.n === 'Strider');
+  // Height is paid model by model, and the slowest model sets the cost of each straight step.
+  const level = (m: Pt) => Math.max(0, ...s.terrain.filter(t => t.kind === 'high' && Math.abs(m.x - t.x) <= t.hw && Math.abs(m.y - t.y) <= t.hh).map(t => t.h!));
+  const free = V('special-move.jump').freeDrop;
+  let len = 0, difficult = false, dangerous = false, climb = 0;
+  for (let i = 1; i < path.pts.length; i++) {
+    const p = path.pts[i - 1], q = path.pts[i], d = Math.hypot(q.x - p.x, q.y - p.y), n = Math.max(1, Math.ceil(d / 0.05));
+    len += d;
+    if (!flying) climb += Math.max(...offs.map(o => {
+      let sum = 0, h = level({ x: p.x + o.x, y: p.y + o.y }), ground = 0;
+      const N = Math.max(1, Math.ceil(d / 0.01));
+      for (let k = 1; k <= N; k++) {
+        const now = level({ x: p.x + ((q.x - p.x) * k) / N + o.x, y: p.y + ((q.y - p.y) * k) / N + o.y });
+        if (now > h) sum += now - h; else if (h - now > free) sum += h - now;
+        h = now; ground++;
+      }
+      return ground ? sum : 0;
+    }));
+    for (let k = 0; k <= n; k++) for (const o of offs) {
+      const m = { x: p.x + ((q.x - p.x) * k) / n + o.x, y: p.y + ((q.y - p.y) * k) / n + o.y };
+      if (m.x < r - 0.01 || m.y < r - 0.01 || m.x > 48 - r + 0.01 || m.y > 48 - r + 0.01) return 'left the table';
+      const last = i === path.pts.length - 1 && k === n;
+      for (const t of s.terrain) {
+        const inside = t.round ? Math.hypot(m.x - t.x, m.y - t.y) < t.hw - 0.01 : Math.abs(m.x - t.x) < t.hw - 0.01 && Math.abs(m.y - t.y) < t.hh - 0.01;
+        if (t.kind === 'block' && (!flying || last)) {
+          const dx = Math.max(0, Math.abs(m.x - t.x) - t.hw), dy = Math.max(0, Math.abs(m.y - t.y) - t.hh);
+          if (Math.hypot(dx, dy) < r - 0.01) return 'went through a bulkhead';
+        }
+        if (inside && (t.kind === 'woods' || t.kind === 'rubble')) difficult = true;
+        if (inside && t.kind === 'mines') dangerous = true;
+      }
+      if (!flying || last) for (const e of s.units) if (e.id !== u.id && e.status === 'board') for (const f of e.models)
+        if (Math.hypot(m.x - f.x, m.y - f.y) - r - baseRadius(e.def) < V('move.spacing').gap - 0.01) return `too close to ${e.id}`;
+    }
+  }
+  if (path.jumps.length) return null; // Checked by the jump tests.
+  // Grazing a corner can be missed when sampling, so only being too cheap is an error there.
+  if (path.len < len + climb - 0.01 || path.len > len + climb + 8) return `claims ${path.len} but is ${len} plus ${climb} climbing`;
+  len = path.len;
+  if (len > max + 0.01) return 'too long';
+  if (!flying && !strider && difficult && len > V('terrain.difficult').max + 0.01) return 'too far through difficult ground';
+  if (!flying && dangerous && !path.dangerous) return 'hides dangerous ground';
+  return null;
+}
+
+describe('actions', () => {
+  rule('action.hold', 'stays put', v => {
+    const s = one();
+    const after = reduce(s, { t: 'activate', unit: 'u0', action: 'hold' }, 0);
+    expect(dist(after.units[0].models[0], HERE)).toBe(v.move);
+  });
+  for (const a of ['advance', 'rush'] as const) test(`${a} covers its exact distance`, () => {
+    const v = V(`action.${a}`);
+    const go = (d: number) => () => reduce(one(), { t: 'activate', unit: 'u0', action: a, to: { x: 10, y: 10 + d } }, 0);
+    expect(go(v.move)).not.toThrow();
+    expect(go(v.move + 0.05)).toThrow();
+  });
+  rule('action.advance', 'can shoot afterwards', () => {
+    const s = scene({ p: 0, at: HERE }, { p: 1, at: { x: 10, y: 30 } });
+    expect(reduce(s, { t: 'activate', unit: 'u0', action: 'advance', to: { x: 10, y: 14 } }, 0).active?.stage).toBe('shoot');
+  });
+  rule('action.rush', 'cannot shoot afterwards', () => {
+    const s = scene({ p: 0, at: HERE }, { p: 1, at: { x: 10, y: 30 } });
+    expect(reduce(s, { t: 'activate', unit: 'u0', action: 'rush', to: { x: 10, y: 14 } }, 0).active).toBeNull();
+  });
+  rule('action.charge', 'measured base to base', v => {
+    const at = (gap: number) => scene({ p: 0, at: HERE }, { p: 1, at: { x: 10, y: 11 + gap } });
+    const s = at(v.move), t = at(v.move + 0.1);
+    expect(chargePath(s, s.units[0], s.units[1], v.move)!.len).toBeCloseTo(v.move, 1);
+    expect(chargePath(t, t.units[0], t.units[1], v.move)).toBeNull();
+  });
+  rule('special.Fast', 'longer moves', v => {
+    const d = one([], { rules: 'Fast' }).units[0].def;
+    expect([moveLimit(d, 'advance'), moveLimit(d, 'rush'), moveLimit(d, 'charge')])
+      .toEqual([V('action.advance').move + v.advance, V('action.rush').move + v.rush, V('action.charge').move + v.rush]);
+  });
+  rule('special.Slow', 'shorter moves', v => {
+    const d = one([], { rules: 'Slow' }).units[0].def;
+    expect([moveLimit(d, 'advance'), moveLimit(d, 'rush'), moveLimit(d, 'charge')])
+      .toEqual([V('action.advance').move - v.advance, V('action.rush').move - v.rush, V('action.charge').move - v.rush]);
+  });
+  rule('special.Immobile', 'only holds', () => {
+    const s = scene({ p: 0, at: HERE, rules: 'Immobile' }, { p: 1, at: { x: 10, y: 14 } });
+    for (const a of ['advance', 'rush'] as const) expect(() => reduce(s, { t: 'activate', unit: 'u0', action: a, to: HERE }, 0)).toThrow();
+    expect(() => reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0)).toThrow();
+    expect(() => reduce(s, { t: 'activate', unit: 'u0', action: 'hold' }, 0)).not.toThrow();
+  });
+});
+
+describe('spacing', () => {
+  rule('move.spacing', 'cannot stop or pass within the gap, except to charge', v => {
+    const s = scene({ p: 0, at: HERE }, { p: 1, at: { x: 10, y: 16 } }, { p: 0, at: { x: 16, y: 10 } });
+    expect(can(s, { x: 10, y: 16 - 1 - v.gap }, 12)).not.toBeNull();
+    expect(can(s, { x: 10, y: 16 - 1 - v.gap + 0.1 }, 12)).toBeNull();
+    expect(can(s, { x: 16 - 1 - v.gap + 0.1, y: 10 }, 12)).toBeNull();
+    const past = can(s, { x: 10, y: 19 }, 12)!;
+    expect(past.len).toBeGreaterThan(9.05);
+    expect(walk(s, s.units[0], past, 12)).toBeNull();
+    expect(chargePath(s, s.units[0], s.units[1], 12)).not.toBeNull();
+  });
+  rule('move.coherency', 'every formation, whole or after losses', v => {
+    for (const r of [0.5, 0.63, 0.98]) for (let n = 2; n <= 5; n++) {
+      const m = formation(HERE, n, r);
+      m.forEach((p, i) => {
+        const gaps = m.filter((_, j) => j !== i).map(q => dist(p, q) - 2 * r);
+        expect(Math.min(...gaps)).toBeGreaterThanOrEqual(0);
+        expect(Math.min(...gaps)).toBeLessThanOrEqual(v.link);
+        expect(Math.max(...gaps)).toBeLessThanOrEqual(v.spread);
+      });
+    }
+  });
+  rule('house.formation', 'all models must fit through', () => {
+    const doorway = (n: number) => one([slab('block', 7, 14, 2.3, 0.75), slab('block', 13, 14, 2.3, 0.75)], { n });
+    // A gap 1.4" wide: a single 1" base fits, a group of 3 has to go round.
+    const solo = can(doorway(1), { x: 10, y: 17 }, 12), trio = can(doorway(3), { x: 10, y: 17.5 }, 14);
+    expect(solo!.len).toBeCloseTo(7, 1);
+    expect(trio === null || trio.len > 9).toBe(true);
+  });
+});
+
+describe('terrain', () => {
+  rule('house.solid', 'routes go around bulkheads and pay for it', () => {
+    const s = one([slab('block', 10, 14, 3, 0.75)]);
+    const p = can(s, { x: 10, y: 17 }, 12)!;
+    expect(p.len).toBeGreaterThan(8);
+    expect(walk(s, s.units[0], p, 12)).toBeNull();
+    expect(can(s, { x: 10, y: 14 }, 12)).toBeNull();
+    expect(can(s, { x: 10, y: 17 }, 8)).toBeNull();
+  });
+  for (const kind of ['rubble', 'woods'] as const) rule('terrain.difficult', `${kind} caps the whole move`, v => {
+    const s = one([slab(kind, 10, 13, 40, 1)]);
+    expect(can(s, { x: 10, y: 10 + v.max }, 12)!.difficult).toBe(true);
+    expect(can(s, { x: 10, y: 10 + v.max + 0.1 }, 12)).toBeNull();
+  });
+  rule('terrain.difficult', 'also when starting in it, but not when walking round', v => {
+    const inside = one([slab('rubble', 10, 10, 2, 2)]);
+    expect(can(inside, { x: 10, y: 10 + v.max + 0.1 }, 12)).toBeNull();
+    const beside = one([slab('rubble', 10, 14, 1.5, 1)]);
+    const p = can(beside, { x: 10, y: 18 }, 12)!;
+    expect(p.difficult).toBe(false);
+    expect(p.len).toBeGreaterThan(8);
+  });
+  rule('terrain.difficult', 'charges are capped too', v => {
+    const s = scene({ p: 0, at: HERE }, { p: 1, at: { x: 10, y: 11 + v.max + 1 } });
+    s.terrain = [slab('rubble', 10, 13, 40, 1)];
+    expect(chargePath(s, s.units[0], s.units[1], 12)).toBeNull();
+  });
+  rule('terrain.dangerous', 'one die per remaining wound', v => {
+    const s = one([slab('mines', 10, 13, 40, 1)], { n: 2, tough: 3 });
+    s.units[0].models[1].w = 1;
+    rig(v.woundOn, 2, 3, 4, 5);
+    const m = reduce(s, { t: 'activate', unit: 'u0', action: 'rush', to: { x: 10, y: 18 } }, 0);
+    expect(diceLeft()).toBe(0);
+    expect(wounds(m, 0)).toBe(2);
+  });
+  rule('terrain.dangerous', 'also when activating in it without moving', v => {
+    const s = one([slab('mines', 10, 10, 2, 2)]);
+    rig(v.woundOn);
+    expect(reduce(s, { t: 'activate', unit: 'u0', action: 'hold' }, 0).units[0].status).toBe('dead');
+  });
+  rule('house.centre', 'clipping the edge with a base is free', () => {
+    const s = one([slab('rubble', 13, 14, 2.6, 2)]);
+    expect(can(s, { x: 10, y: 20 }, 12)!.difficult).toBe(false);
+  });
+  rule('special.Strider', 'ignores difficult but not dangerous ground', () => {
+    const s = one([slab('rubble', 10, 14, 40, 1)], { rules: 'Strider' });
+    expect(can(s, { x: 10, y: 22 }, 12)).toMatchObject({ difficult: false });
+    const m = one([slab('mines', 10, 14, 40, 1)], { rules: 'Strider' });
+    expect(can(m, { x: 10, y: 22 }, 12)!.dangerous).toBe(true);
+  });
+  rule('special.Flying', 'crosses everything but must land somewhere legal', () => {
+    const s = one([slab('block', 10, 13, 8, 0.75), slab('rubble', 10, 15, 40, 0.5), slab('mines', 10, 17, 40, 0.5)], { rules: 'Flying' });
+    expect(can(s, { x: 10, y: 22 }, 12)).toMatchObject({ difficult: false, dangerous: false });
+    expect(can(s, { x: 10, y: 13 }, 12)).toBeNull();
+    const over = scene({ p: 0, at: HERE, rules: 'Flying' }, { p: 1, at: { x: 10, y: 14 }, n: 3 });
+    expect(can(over, { x: 10, y: 20 }, 12)!.len).toBeCloseTo(10);
+  });
+});
+
+test('a spot offered on the coarse grid is never refused (found by simulation)', () => {
+  const s = scene({ p: 0, at: { x: 14.5, y: 10 }, n: 3 }, { p: 0, at: { x: 11, y: 10 }, n: 3 });
+  s.terrain = [slab('block', 19, 11.5, 3, 0.75)];
+  const u = s.units[0], nodes = reach(s, u, 6, 'any', 1);
+  expect(nodes.some(n => n.x === 16 && n.y === 15)).toBe(true);
+  for (const n of nodes) expect(pathTo(s, u, n, 6), `(${n.x}, ${n.y})`).not.toBeNull();
+});
+
+// Generated boards: every offered destination must survive the independent check above.
+describe.each([['one small base', {}], ['group of five', { n: 5 }], ['large base', { tough: 6 }], ['Strider', { rules: 'Strider', n: 3 }], ['Flying', { rules: 'Flying' }]] as [string, Partial<Spec>][])('random boards: %s', (_, spec) => {
+  test.each([1, 2, 3, 4])('board %i', seed => {
+    const s = scene({ p: 0, at: HERE, ...spec }, { p: 1, at: { x: 24, y: 24 }, n: 3 }, { p: 0, at: { x: 30, y: 20 }, tough: 6 });
+    s.terrain = newGame([BUILTIN[0], BUILTIN[0]], ['A', 'B'], seed * 31).terrain;
+    const u = s.units[0];
+    let checked = 0;
+    for (let i = 0; i < 40 && checked < 3; i++) {
+      const to = { x: 4 + ((i * 13 + seed * 7) % 40), y: 4 + ((i * 17 + seed * 5) % 40) };
+      if (!canStand(s, u, to)) continue;
+      shift(u, to);
+      checked++;
+      // Both grids: players see the fine one, AIs use the coarse one.
+      for (const [max, step] of [[6, 0.5], [12, 0.5], [6, 1]]) {
+        // Nodes at the very end of the move are where the two grids can disagree.
+        const nodes = reach(s, u, max, 'any', step).sort((a, b) => b.g - a.g);
+        for (let k = 0; k < nodes.length; k += step === 1 && k < 25 ? 1 : Math.ceil(nodes.length / 12)) {
+          const p = pathTo(s, u, nodes[k], max);
+          expect(p, `offered (${nodes[k].x}, ${nodes[k].y}) but no route`).not.toBeNull();
+          expect(walk(s, u, p!, max), `${JSON.stringify(to)} to (${nodes[k].x}, ${nodes[k].y})`).toBeNull();
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});

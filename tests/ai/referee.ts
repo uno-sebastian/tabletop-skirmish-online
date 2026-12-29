@@ -1,0 +1,93 @@
+import { expect } from 'vitest';
+import type { Action, GameState, Player, Unit } from '../../src/engine/types';
+import { V } from '../helpers';
+
+/**
+ * Watches a game from outside. It re-checks each step with its own arithmetic and the numbers in
+ * rules/, never the engine's helpers, so an engine bug can't hide itself.
+ */
+const radius = (u: Unit) => (u.def.tough >= 6 ? 0.98 : u.def.tough >= 3 ? 0.63 : 0.5);
+const gap = (a: Unit, b: Unit) => Math.min(...a.models.flatMap(m => b.models.map(n => Math.hypot(m.x - n.x, m.y - n.y)))) - radius(a) - radius(b);
+const has = (u: Unit, n: string) => u.def.rules.some(r => r.n === n);
+const E = 0.02;
+
+export function referee(before: GameState, a: Action, after: GameState) {
+  const where = `round ${before.round} seq ${before.seq} ${JSON.stringify(a)}`;
+  const ok = (c: boolean, why: string) => { if (!c) expect.fail(`${why} (${where})`); };
+  const by: Player = before.pending[0]?.player ?? before.turn;
+  const live = after.units.filter(u => u.status === 'board');
+
+  for (const u of live) {
+    const old = before.units.find(x => x.id === u.id)!, r = radius(u);
+    ok(u.tokens >= 0 && u.tokens <= V('special.Caster').maxTokens, `${u.id} has ${u.tokens} tokens`);
+    ok(u.models.length > 0, `${u.id} has no models`);
+    ok(old.status !== 'board' || u.models.length <= old.models.length, `${u.id} gained models`);
+    ok(u.models.filter(m => m.w > 0).length <= 1, `${u.id} has several wounded models`);
+    for (const m of u.models) {
+      ok(m.w >= 0 && m.w < u.def.tough, `${u.id} has impossible wounds`);
+      ok(m.x > r - E && m.y > r - E && m.x < 48 - r + E && m.y < 48 - r + E, `${u.id} left the table`);
+      for (const t of after.terrain) if (t.kind === 'block')
+        ok(Math.hypot(Math.max(0, Math.abs(m.x - t.x) - t.hw), Math.max(0, Math.abs(m.y - t.y) - t.hh)) > r - E, `${u.id} is inside a bulkhead`);
+      const others = u.models.filter(n => n !== m).map(n => Math.hypot(m.x - n.x, m.y - n.y) - 2 * r);
+      if (others.length) ok(Math.min(...others) <= V('move.coherency').link + E && Math.max(...others) <= V('move.coherency').spread + E, `${u.id} is out of coherency`);
+    }
+    for (const v of live) if (u.id < v.id) ok(gap(u, v) > 0, `${u.id} overlaps ${v.id}`);
+
+    // Who may move, and how far. Routes are longer than straight lines, so this is a floor on honesty.
+    if (old.status === 'board') {
+      const d = Math.hypot(u.models[0].x - old.models[0].x, u.models[0].y - old.models[0].y);
+      if (d > E) {
+        ok(!has(u, 'Immobile'), `${u.id} is Immobile but moved`);
+        const p = before.pending[0];
+        let max = 0;
+        if (a.t === 'activate' && a.unit === u.id && a.action !== 'hold') {
+          const k = a.action === 'advance' ? 'advance' : 'rush';
+          const slowed = old.boons.some(b => b.n === 'Slow') && !has(u, 'Slow');
+          max = V(`action.${a.action}`).move + (has(u, 'Fast') ? V('special.Fast')[k] : 0) - (has(u, 'Slow') ? V('special.Slow')[k] : 0);
+          max += (has(u, 'Agile') || old.boons.some(b => b.n === 'Agile') ? V('army.Agile')[k] : 0) - (slowed ? V('special.Slow')[k] : 0);
+          ok(!old.shaken, `${u.id} moved while Shaken`);
+          ok(a.action === 'charge' || max >= d - E, `${u.id} moved ${d}`);
+        }
+        if (a.t === 'move' && p.unit === u.id) max = Math.max(max, V(p.t === 'push' ? 'special-move.push' : 'melee.consolidate').move);
+        // Falling back after melee.
+        if (before.active?.action === 'charge' || (a.t === 'activate' && a.action === 'charge')) max += 2.5;
+        // A failed jump or a push off a ledge also moves the unit to clear ground below.
+        if (after.log.slice(-12).some(l => l.text === `${u.def.name} falls 2"` || l.text === `${u.def.name} falls 4"`)) max += 10;
+        ok(d <= max + E, `${u.id} moved ${d.toFixed(2)}", allowed ${max}`);
+      }
+    }
+  }
+
+  if (a.t === 'activate' && (a.action === 'advance' || a.action === 'rush')) {
+    const u = after.units.find(x => x.id === a.unit)!, old = before.units.find(x => x.id === a.unit)!;
+    if (u.status === 'board') for (const v of live) if (v.id !== u.id)
+      ok(gap(u, v) >= Math.min(V('move.spacing').gap, gap(old, before.units.find(x => x.id === v.id)!)) - E, `${u.id} stopped too close to ${v.id}`);
+  }
+  if (a.t === 'activate') {
+    const old = before.units.find(x => x.id === a.unit)!;
+    ok(old.owner === by && !old.activated, `${a.unit} may not activate`);
+    ok(!before.active, 'two units active at once');
+  }
+  if (a.t === 'deploy' && before.phase === 'ambush') {
+    const u = after.units.find(x => x.id === a.unit)!;
+    for (const f of before.units) if (f.owner !== by && f.status === 'board') ok(gap(u, f) > V('special.Ambush').gap, 'ambushed too close');
+  }
+
+  for (const e of after.log) for (const d of e.dice ?? []) ok(Number.isInteger(d) && d >= 1 && d <= 6, `rolled a ${d}`);
+  ok(after.round <= V('mission.end').rounds, 'too many rounds');
+
+  // Alternation: the same side only goes again if the other has nothing left this round.
+  if (before.phase === 'play' && after.phase === 'play' && before.round === after.round && before.active && !after.active && after.turn === before.turn)
+    ok(!after.units.some(u => u.owner !== before.turn && u.status === 'board' && !u.activated), 'the other side was skipped');
+
+  // Objectives only change hands between rounds, and only as the rules say.
+  const ended = after.round > before.round && before.round > 0 || (after.phase === 'over' && !after.log.some(l => l.text.includes('wiped out')));
+  after.objectives.forEach((o, i) => {
+    const was = before.objectives[i];
+    if (!was) return;
+    if (!ended) return ok(o.owner === was.owner, `objective ${i} changed mid-round`);
+    const near = ([0, 1] as Player[]).map(p => live.some(u => u.owner === p && !u.shaken && u.ambushRound !== before.round
+      && Math.min(...u.models.map(m => Math.hypot(m.x - o.x, m.y - o.y))) - radius(u) <= V('mission.seize').range));
+    ok(o.owner === (near[0] && near[1] ? null : near[0] ? 0 : near[1] ? 1 : was.owner), `objective ${i} went to ${o.owner}`);
+  });
+}

@@ -1,0 +1,532 @@
+import {
+  ROUNDS, STATE_VERSION, other,
+  type Action, type GameState, type Player, type Pt, type Team, type Unit,
+} from './types';
+import { ambusher, atHalf, baseRadius, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
+import { formation, gap, gapTo } from './geometry';
+import { d6, rand, roll } from './rng';
+import { makeTerrain } from './terrain';
+import {
+  canDeploy, canPlaceObjective, canSlide, chargePath, dropTo, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
+} from './movement';
+import {
+  applyWounds, attack, canShoot, carriers, deadlyFirst, impact, ravage, retaliate, rollWild, shooters, strikers,
+} from './combat';
+import { COMMON_SPELLS, MAX_TOKENS, canCast, mendable, resolveSpell, spare, spellTargets, spendTokens } from './spells';
+
+export class RuleError extends Error {}
+const must: (c: unknown, m: string) => asserts c = (c, m) => { if (!c) throw new RuleError(m); };
+
+const spellsOf = (t: Team) => structuredClone(t.spells?.length ? t.spells : COMMON_SPELLS);
+export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null): GameState {
+  const s: GameState = {
+    v: STATE_VERSION, rng: seed | 0, seq: 0, phase: 'objectives', round: 0, turn: 0, first: 0,
+    finishedFirst: null, names, teams: [teams[0].name, teams[1].name], spells: [spellsOf(teams[0]), spellsOf(teams[1])], terrain: [], objectives: [],
+    objectivesTotal: 0, units: [], active: null, pending: [], passed: [false, false],
+    deployLast, winner: null, log: [],
+  };
+  s.terrain = makeTerrain(s);
+  teams.forEach((t, p) => t.units.forEach((def, i) => s.units.push({
+    id: `${p}-${i}`, owner: p as Player, def: withArmyRule(t, def), models: [], status: 'waiting',
+    activated: false, shaken: false, fatigued: false, ambushRound: 0, spent: [], hurt: 0,
+    moved: false, ran: false, tokens: 0, boons: [],
+  })));
+  s.objectivesTotal = Math.ceil(d6(s) / 2) + 2;
+  s.turn = rand(s) < 0.5 ? 0 : 1;
+  s.log.push({ k: 'head', text: `${s.objectivesTotal} objectives` });
+  s.log.push({ k: 'info', p: s.turn, text: `${names[s.turn]} places first` });
+  return s;
+}
+
+/** Whose decision the game is waiting on. */
+export const actor = (s: GameState): Player => s.pending[0]?.player ?? s.turn;
+export const unitOf = (s: GameState, id: string): Unit => {
+  const u = s.units.find(x => x.id === id);
+  must(u, 'No such unit');
+  return u;
+};
+const board = (s: GameState, p?: Player) =>
+  s.units.filter(u => u.status === 'board' && (p === undefined || u.owner === p));
+export const ready = (s: GameState, p: Player) => board(s, p).filter(u => !u.activated);
+
+/** Units the current player could place right now. */
+export function placeable(s: GameState, p: Player): Unit[] {
+  const mine = s.units.filter(u => u.owner === p);
+  if (s.phase === 'deploy') return mine.filter(u => u.status === 'waiting');
+  if (s.phase !== 'scout' && s.phase !== 'ambush') return [];
+  return mine.filter(u => u.status === 'reserve' && (s.phase === 'scout' ? unitHas(u, 'Scout') : ambusher(u)));
+}
+
+const rollOff = (s: GameState, why: string): Player => {
+  const p: Player = rand(s) < 0.5 ? 0 : 1;
+  s.log.push({ k: 'info', p, text: `${s.names[p]} wins the roll-off ${why}` });
+  return p;
+};
+
+/** Pure: returns the next state, or throws RuleError if `by` may not do this. */
+export function reduce(prev: GameState, a: Action, by: Player): GameState {
+  must(prev.phase !== 'over', 'The game is over');
+  must(actor(prev) === by, 'Not your turn');
+  const s = structuredClone(prev);
+  s.seq++;
+  apply(s, a, by);
+  if (s.log.length > 250) s.log.splice(0, s.log.length - 250);
+  return s;
+}
+
+function apply(s: GameState, a: Action, by: Player) {
+  if (s.pending.length) return resolvePending(s, a);
+  switch (a.t) {
+    case 'objective': {
+      must(s.phase === 'objectives' && canPlaceObjective(s, a.to), 'Objectives go outside both deployment zones, over 9" apart');
+      s.objectives.push({ x: a.to.x, y: a.to.y, owner: null });
+      s.turn = other(by);
+      if (s.objectives.length >= s.objectivesTotal) {
+        s.phase = 'deploy';
+        s.log.push({ k: 'head', text: 'Deployment' });
+        s.first = s.turn = rollOff(s, 'and deploys first');
+        nextPlacement(s, s.turn);
+      }
+      return;
+    }
+    case 'reserve': {
+      const u = unitOf(s, a.unit);
+      must(s.phase === 'deploy' && u.owner === by && u.status === 'waiting'
+        && (ambusher(u) || unitHas(u, 'Scout')), 'This unit cannot be held back');
+      u.status = 'reserve';
+      s.log.push({ k: 'info', p: by, text: `${u.def.name} held in reserve` });
+      if (!placeable(s, by).length) nextPlacement(s, other(by));
+      return;
+    }
+    case 'deploy': {
+      const u = unitOf(s, a.unit);
+      must(u.owner === by && placeable(s, by).includes(u) && canDeploy(s, u, a.to), 'Cannot deploy there');
+      u.models = formation(a.to, u.def.models, baseRadius(u.def)).map(p => ({ ...p, w: 0 }));
+      u.status = 'board';
+      if (s.phase === 'ambush') u.ambushRound = s.round;
+      s.log.push({ k: 'info', p: by, text: `${u.def.name} ${s.phase === 'ambush' ? 'arrives from ambush' : 'deploys'}` });
+      return nextPlacement(s, other(by));
+    }
+    case 'pass':
+      must(s.phase === 'ambush' || s.phase === 'scout', 'You cannot pass now');
+      s.passed[by] = true;
+      return nextPlacement(s, other(by));
+    case 'activate': return activate(s, a, by);
+    case 'shoot': {
+      const act = s.active;
+      must(act, 'Activate a unit first');
+      const u = unitOf(s, act.unit), t = unitOf(s, a.target), w = u.def.weapons[a.weapon];
+      must(canShoot(s, u, a.weapon, t), 'That shot is not possible');
+      const hold = act.action === 'hold';
+      act.wild ??= rollWild(s, u, false);
+      const n = shooters(s, u, w, t, hold);
+      act.fired.push(a.weapon);
+      if (!act.targets.includes(t.id)) act.targets.push(t.id);
+      if (has(w, 'Limited')) u.spent.push(a.weapon);
+      attack(s, u, w, n, t, { melee: false, charging: false, hold, wild: act.wild });
+      const more = u.def.weapons.some((_, i) => board(s, other(by)).some(e => canShoot(s, u, i, e)));
+      if (!more) endActivation(s);
+      return;
+    }
+    case 'cast': {
+      const act = s.active;
+      must(act?.stage === 'cast', 'Spells are cast after moving and before attacking');
+      const u = unitOf(s, act.unit), x = s.spells[by][a.spell];
+      must(canCast(s, u, a.spell), 'That spell cannot be cast');
+      const ids = Array.isArray(a.targets) ? a.targets : [], valid = spellTargets(s, u, x);
+      must(ids.length > 0 && ids.length <= x.targets && new Set(ids).size === ids.length
+        && ids.every(id => valid.some(t => t.id === id)), 'Choose valid targets');
+      u.tokens -= x.cost;
+      must(Number.isInteger(a.boost) && a.boost >= 0 && a.boost <= spare(s, u, by), 'Not enough spell tokens');
+      spendTokens(s, u, by, a.boost);
+      act.cast.push(a.spell);
+      if (a.boost) s.log.push({ k: 'info', p: by, text: `${a.boost} extra token${a.boost > 1 ? 's' : ''} behind ${x.name}` });
+      if (spare(s, u, other(by))) {
+        s.pending.push({ t: 'dispel', player: other(by), unit: u.id, spell: a.spell, targets: [...ids], boost: a.boost });
+        return;
+      }
+      resolveSpell(s, u, x, ids.map(id => unitOf(s, id)), a.boost);
+      return castOrAttack(s);
+    }
+    case 'mend': {
+      const act = s.active;
+      must(act?.stage === 'cast', 'Mend is used after moving and before attacking');
+      const u = unitOf(s, act.unit), t = unitOf(s, a.unit);
+      must(mendable(s, u).includes(t), 'That unit cannot be healed');
+      const m = t.models[t.models.length - 1], n = Math.min(m.w, Math.ceil(d6(s) / 2));
+      m.w -= n;
+      act.mended = true;
+      s.log.push({ k: 'info', p: by, text: `${u.def.name} heals ${n} on ${t.def.name}` });
+      return castOrAttack(s);
+    }
+    case 'end':
+      must(s.active, 'No unit is active');
+      if (s.active.stage === 'cast') return attackStage(s);
+      return endActivation(s);
+    default:
+      throw new RuleError('That is not possible right now');
+  }
+}
+
+/** Gives the next placement to `p`, or whoever still has something to place, or moves the phase on. */
+function nextPlacement(s: GameState, p: Player) {
+  const open = (q: Player) => !s.passed[q] && placeable(s, q).length > 0;
+  if (s.phase === 'deploy' && p === s.deployLast && open(other(p))) p = other(p);
+  if (open(p)) { s.turn = p; return; }
+  if (open(other(p))) { s.turn = other(p); return; }
+  s.passed = [false, false];
+  if (s.phase === 'deploy') {
+    s.phase = 'scout';
+    return nextPlacement(s, s.first);
+  }
+  if (s.phase === 'scout') return startRound(s, s.first);
+  beginTurns(s);
+}
+
+function startRound(s: GameState, first: Player) {
+  s.round++;
+  s.first = s.turn = first;
+  s.finishedFirst = null;
+  s.passed = [false, false];
+  s.log.push({ k: 'head', text: `Round ${s.round}` });
+  for (const u of s.units) {
+    u.activated = u.fatigued = u.moved = u.ran = false;
+    u.hurt = 0;
+    if (u.status !== 'dead') u.tokens = Math.min(MAX_TOKENS, u.tokens + val(u.def, 'Caster'));
+    if (u.shaken && u.status === 'board' && unitHas(u, 'Steadfast')) {
+      const d = d6(s);
+      u.shaken = d < 4;
+      s.log.push({ k: 'dice', p: u.owner, dice: [d], need: 4, text: `${u.def.name} is Steadfast${d < 4 ? '' : ' and recovers'}` });
+    }
+  }
+  s.phase = 'ambush';
+  if (s.round > 1) nextPlacement(s, first);
+  else beginTurns(s);
+}
+
+function beginTurns(s: GameState) {
+  s.phase = 'play';
+  passTurn(s, other(s.first));
+}
+
+/** Hands the turn over after `p` has acted, ending the round when nobody is left to activate. */
+function passTurn(s: GameState, p: Player) {
+  const q = other(p);
+  if (s.finishedFirst === null) {
+    if (!ready(s, p).length) s.finishedFirst = p;
+    else if (!ready(s, q).length) s.finishedFirst = q;
+  }
+  if (ready(s, q).length) s.turn = q;
+  else if (ready(s, p).length) s.turn = p;
+  else endRound(s);
+}
+
+function endRound(s: GameState) {
+  s.objectives.forEach((o, i) => {
+    const near = ([0, 1] as Player[]).map(p => board(s, p).some(u =>
+      !u.shaken && u.ambushRound !== s.round && gapTo(u, o) <= 3));
+    const now = near[0] && near[1] ? null : near[0] ? 0 : near[1] ? 1 : o.owner;
+    if (now !== o.owner) {
+      s.log.push(now === null
+        ? { k: 'info', text: `Objective ${i + 1} is contested` }
+        : { k: 'info', p: now, text: `${s.names[now]} seizes objective ${i + 1}` });
+    }
+    o.owner = now;
+  });
+  if (s.round >= ROUNDS) {
+    const [a, b] = score(s);
+    return finish(s, a === b ? 'draw' : a > b ? 0 : 1, `${a} to ${b} on objectives`);
+  }
+  startRound(s, s.finishedFirst ?? s.first);
+}
+
+export const score = (s: GameState): [number, number] =>
+  [s.objectives.filter(o => o.owner === 0).length, s.objectives.filter(o => o.owner === 1).length];
+
+function finish(s: GameState, w: GameState['winner'], why: string) {
+  s.phase = 'over';
+  s.winner = w;
+  s.active = null;
+  s.pending = [];
+  s.log.push({ k: 'head', text: w === 'draw' || w === null ? `Draw, ${why}` : `${s.names[w]} wins, ${why}` });
+}
+
+// ---- Activation ----
+
+function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Player) {
+  const u = unitOf(s, a.unit);
+  must(s.phase === 'play' && !s.active, 'You cannot activate a unit now');
+  must(u.owner === by && u.status === 'board' && !u.activated, 'That unit cannot activate');
+  s.active = {
+    unit: u.id, action: a.action, stage: 'cast', foe: a.action === 'charge' ? a.target : null,
+    fired: [], targets: [], melee: [], cast: [], mended: false, wild: null,
+  };
+
+  if (u.shaken) {
+    must(a.action === 'hold', 'Shaken units must stay idle');
+    s.log.push({ k: 'info', p: by, text: `${u.def.name} spends its activation recovering` });
+    u.shaken = false;
+    dangerous(s, u, inMines(s, u));
+    return endActivation(s);
+  }
+  if (a.action === 'hold') {
+    s.log.push({ k: 'info', p: by, text: `${u.def.name} holds` });
+    if (dangerous(s, u, inMines(s, u))) return endActivation(s);
+  } else {
+    must(!unitHas(u, 'Immobile'), 'Immobile units can only Hold');
+    const max = moveOf(u, a.action);
+    let path: Path | null;
+    let foe: Unit | null = null;
+    if (a.action === 'charge') {
+      foe = unitOf(s, a.target);
+      must(foe.owner !== by && foe.status === 'board', 'Invalid charge target');
+      must(u.def.weapons.some(w => isMelee(w)) || val(u.def, 'Impact'), 'This unit has no melee attacks');
+      path = chargePath(s, u, foe, max);
+    } else path = pathTo(s, u, a.to, max);
+    must(path, a.action === 'charge' ? 'Out of charge reach' : 'Out of reach');
+    const risky = inMines(s, u) || path.dangerous;
+    s.log.push({ k: 'info', p: by, text: foe ? `${u.def.name} charges ${foe.def.name}` : `${u.def.name} ${a.action === 'rush' ? 'rushes' : 'advances'} ${path.len.toFixed(1)}"` });
+    u.moved = true;
+    useBoons(u, 'move');
+    for (const j of path.jumps) if (!jump(s, u, path, j)) return endActivation(s);
+    shift(u, path.pts[path.pts.length - 1]);
+    if (dangerous(s, u, risky)) return endActivation(s);
+  }
+  castOrAttack(s);
+}
+
+/** One roll for the whole unit. Returns false if it fell. */
+function jump(s: GameState, u: Unit, path: Path, j: Jump): boolean {
+  const n = unitHas(u, 'Strider') ? Math.ceil(j.dice / 2) : j.dice;
+  const dice = roll(s, n), ok = dice.every(d => d >= 2);
+  s.log.push({ k: 'dice', p: u.owner, dice, need: 2, text: `${u.def.name} jumps${ok ? '' : ' and falls'}` });
+  if (ok) return true;
+  const a = path.pts[j.i], b = path.pts[j.i + 1];
+  shift(u, a);
+  fall(s, u, j.fall, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  return false;
+}
+
+/** Drops a unit to the ground near a point. One model takes the damage; the rest climb down after it. */
+function fall(s: GameState, u: Unit, height: number, near: Pt) {
+  const to = landing(s, u, near);
+  if (to) shift(u, to);
+  if (height < FALL_MIN) return;
+  const dice = roll(s, Math.ceil(height)), n = dice.filter(d => d <= 3).length;
+  s.log.push({ k: 'dice', p: u.owner, dice, need: 4, text: `${u.def.name} falls ${height}"` });
+  if (n) applyWounds(s, u, Array(n).fill(1));
+}
+
+/** Waits while there are spells to cast or friends to mend, then goes on to the attack. */
+function castOrAttack(s: GameState) {
+  const u = unitOf(s, s.active!.unit);
+  if (s.spells[u.owner].some((_, i) => canCast(s, u, i)) || mendable(s, u).length) return;
+  attackStage(s);
+}
+
+function attackStage(s: GameState) {
+  const act = s.active!, u = unitOf(s, act.unit), by = u.owner;
+  if (act.foe) {
+    const foe = unitOf(s, act.foe);
+    // A spell may already have finished the target.
+    if (foe.status !== 'board') return finishMelee(s, u, foe);
+    return startMelee(s, u, foe);
+  }
+  if (act.action === 'rush' && !unitHas(u, 'Quick Shot')) return endActivation(s);
+  act.stage = 'shoot';
+  // Nothing to shoot at: don't make the player click "end".
+  if (!u.def.weapons.some((_, i) => board(s, other(by)).some(e => canShoot(s, u, i, e)))) endActivation(s);
+}
+
+/** Rolls for dangerous ground. Returns true if the unit was wiped out. */
+function dangerous(s: GameState, u: Unit, yes: boolean): boolean {
+  if (!yes) return false;
+  const dice = roll(s, woundsLeft(u));
+  const n = dice.filter(d => d === 1).length;
+  s.log.push({ k: 'dice', p: u.owner, dice, need: 2, text: `${u.def.name} crosses dangerous ground` });
+  if (n) applyWounds(s, u, Array(n).fill(1));
+  return u.status === 'dead';
+}
+
+// ---- Melee ----
+
+type Which = 'all' | 'counter' | 'rest';
+
+function strike(s: GameState, u: Unit, t: Unit, charging: boolean, which: Which) {
+  const list = u.def.weapons
+    .map((w, i) => ({ w, i, rules: w.rules }))
+    .filter(e => isMelee(e.w) && !u.spent.includes(e.i))
+    .filter(e => which === 'all' || has(e.w, 'Counter') === (which === 'counter'))
+    .sort(deadlyFirst);
+  if (list.length && which !== 'rest') ravage(s, u, t, strikers(u, t, !charging));
+  const wild = list.length && t.status === 'board' ? rollWild(s, u, true) : null;
+  for (const { w, i } of list) {
+    if (t.status !== 'board' || u.status !== 'board') return;
+    const n = Math.min(carriers(u, w), strikers(u, t, !charging));
+    if (!n) continue;
+    if (has(w, 'Limited')) u.spent.push(i);
+    const before = t.hurt;
+    attack(s, u, w, n, t, { melee: true, charging, hold: false, wild });
+    retaliate(s, t, u, t.hurt - before);
+  }
+}
+
+const hasStrikes = (u: Unit, which: Which) => u.def.weapons.some((w, i) =>
+  isMelee(w) && !u.spent.includes(i) && (which === 'all' || has(w, 'Counter') === (which === 'counter')));
+
+function startMelee(s: GameState, u: Unit, t: Unit) {
+  const act = s.active!;
+  act.stage = 'melee';
+  act.melee = [u.id, t.id];
+  impact(s, u, t, strikers(u, t, false));
+  // Counter weapons go first, but only if their owner is fresh.
+  const countered = t.status === 'board' && !t.fatigued && !t.shaken && hasStrikes(t, 'counter');
+  if (countered) {
+    s.log.push({ k: 'info', p: t.owner, text: `${t.def.name} counters` });
+    strike(s, t, u, false, 'counter');
+  }
+  if (u.status === 'board' && t.status === 'board') strike(s, u, t, true, 'all');
+  u.fatigued = true;
+  if (u.status === 'board' && t.status === 'board' && hasStrikes(t, countered ? 'rest' : 'all')) {
+    s.pending.push({ t: 'strikeBack', player: t.owner, unit: t.id, target: u.id });
+    return;
+  }
+  if (countered) t.fatigued = true;
+  finishMelee(s, u, t);
+}
+
+function finishMelee(s: GameState, u: Unit, t: Unit) {
+  s.active!.stage = 'done';
+  const alive = [u, t].filter(x => x.status === 'board');
+  if (alive.length < 2) {
+    if (alive.length && !unitHas(alive[0], 'Immobile'))
+      s.pending.push({ t: 'consolidate', player: alive[0].owner, unit: alive[0].id });
+    else endActivation(s);
+    return;
+  }
+  separate(s, u, t);
+  const a = u.hurt + val(t.def, 'Fear'), b = t.hurt + val(u.def, 'Fear');
+  if (a === b) s.log.push({ k: 'info', text: 'The melee is a draw' });
+  else {
+    const [loser, winner] = a > b ? [u, t] : [t, u];
+    s.log.push({ k: 'info', p: winner.owner, text: `${winner.def.name} wins the melee` });
+    morale(s, loser, true, winner.owner);
+  }
+  if (!s.pending.length) endActivation(s);
+}
+
+// ---- Morale ----
+
+export function moraleQuality(s: GameState, u: Unit): number {
+  return Math.min(u.def.quality, ...board(s, u.owner)
+    .filter(h => unitHas(h, 'Hero') && !h.shaken && gap(h, u) <= 6).map(h => h.def.quality));
+}
+
+/** `attacker` gets to try a push if the unit becomes Shaken. */
+function morale(s: GameState, u: Unit, lostMelee: boolean, attacker: Player | null) {
+  let ok = false;
+  if (u.shaken) s.log.push({ k: 'bad', p: u.owner, text: `${u.def.name} is already Shaken and fails morale` });
+  else {
+    const mod = +unitHas(u, 'Bravery') + +(unitHas(u, 'Valiant') && !u.moved) - +unitHas(u, 'Wavering');
+    const need = Math.max(2, Math.min(6, moraleQuality(s, u) - mod)), d = d6(s);
+    ok = d >= need;
+    useBoons(u, 'morale');
+    s.log.push({ k: 'dice', p: u.owner, dice: [d], need, text: `${u.def.name} ${ok ? 'passes' : 'fails'} morale` });
+  }
+  if (!ok && unitHas(u, 'Fearless')) {
+    const d = d6(s);
+    ok = d >= 4;
+    s.log.push({ k: 'dice', p: u.owner, dice: [d], need: 4, text: `${u.def.name} is Fearless${ok ? ' and holds firm' : ''}` });
+  }
+  if (!ok && unitHas(u, 'No Retreat')) {
+    const dice = roll(s, woundsLeft(u)), n = dice.filter(d => d <= 3).length;
+    s.log.push({ k: 'dice', p: u.owner, dice, need: 4, text: `${u.def.name} will not retreat` });
+    if (n) applyWounds(s, u, Array(n).fill(1), { sure: true });
+    return;
+  }
+  if (ok) return;
+  if (lostMelee && atHalf(u)) {
+    u.status = 'dead';
+    u.models = [];
+    s.log.push({ k: 'bad', p: u.owner, text: `${u.def.name} routs` });
+    return;
+  }
+  if (u.shaken) return;
+  u.shaken = true;
+  s.log.push({ k: 'bad', p: u.owner, text: `${u.def.name} is Shaken` });
+  if (attacker === null || unitHas(u, 'Immobile')) return;
+  const d = d6(s);
+  s.log.push({ k: 'dice', p: attacker, dice: [d], need: 4, text: `${s.names[attacker]} tries to push ${u.def.name}` });
+  if (d >= 4) s.pending.push({ t: 'push', player: attacker, unit: u.id });
+}
+
+/** Runs end-of-activation morale once, then hands over when no decisions are left. */
+function endActivation(s: GameState) {
+  const act = s.active!;
+  const u = unitOf(s, act.unit);
+  act.stage = 'done';
+  for (const x of board(s)) {
+    if (!x.hurt || !atHalf(x) || act.melee.includes(x.id)) continue;
+    x.hurt = 0;
+    morale(s, x, false, x.owner === u.owner ? null : u.owner);
+  }
+  for (const x of s.units) x.hurt = 0;
+  if (s.pending.length) return;
+  for (const x of board(s)) {
+    const shot = x.id === u.id && act.fired.length > 0, fought = act.melee.includes(x.id);
+    if (x.ran || x.shaken || unitHas(x, 'Immobile') || !(unitHas(x, 'Hit & Run') ? shot || fought
+      : (shot && unitHas(x, 'Hit & Run Shooter')) || (fought && unitHas(x, 'Hit & Run Fighter')))) continue;
+    x.ran = true;
+    s.pending.push({ t: 'skirmish', player: x.owner, unit: x.id });
+    return;
+  }
+  for (const x of s.units) x.boons = x.boons.filter(b => !b.used);
+  u.activated = true;
+  s.active = null;
+  const left = ([0, 1] as Player[]).map(p => s.units.some(x => x.owner === p && x.status !== 'dead'));
+  if (!left[0] || !left[1])
+    return finish(s, left[0] ? 0 : left[1] ? 1 : 'draw', 'the enemy team is wiped out');
+  passTurn(s, u.owner);
+}
+
+/** Longest move for a pending decision. */
+export const NUDGE = { push: 2, consolidate: 3, skirmish: 3 };
+export const canNudge = (s: GameState, u: Unit, to: Pt, max: number, push = false) => canSlide(s, u, to, max, push);
+
+function resolvePending(s: GameState, a: Action) {
+  const p = s.pending[0];
+  const u = unitOf(s, p.unit);
+  if (p.t === 'strikeBack') {
+    must(a.t === 'strikeBack', 'Decide whether to strike back first');
+    const foe = unitOf(s, p.target);
+    s.pending.shift();
+    const countered = !u.fatigued && !u.shaken && hasStrikes(u, 'counter');
+    if (a.yes) {
+      strike(s, u, foe, false, countered ? 'rest' : 'all');
+      u.fatigued = true;
+    } else {
+      s.log.push({ k: 'info', p: u.owner, text: `${u.def.name} does not strike back` });
+      if (countered) u.fatigued = true;
+    }
+    return finishMelee(s, foe, u);
+  }
+  if (p.t === 'dispel') {
+    must(a.t === 'dispel', 'Decide whether to resist the spell first');
+    must(Number.isInteger(a.n) && a.n >= 0 && a.n <= spare(s, u, p.player), 'Not enough spell tokens');
+    s.pending.shift();
+    spendTokens(s, u, p.player, a.n);
+    if (a.n) s.log.push({ k: 'info', p: p.player, text: `${s.names[p.player]} spends ${a.n} to resist` });
+    resolveSpell(s, u, s.spells[u.owner][p.spell], p.targets.map(id => unitOf(s, id)), p.boost - a.n);
+    return castOrAttack(s);
+  }
+  must(a.t === 'move', p.t === 'push' ? 'Choose where to push the unit' : 'Choose where to move');
+  if (a.to) {
+    must(canNudge(s, u, a.to, NUDGE[p.t], p.t === 'push'), 'The unit cannot go there');
+    const drop = p.t === 'push' ? dropTo(s, u, a.to) : 0;
+    shift(u, a.to);
+    s.log.push({ k: 'info', p: p.player, text: p.t === 'push' ? `${u.def.name} is pushed back` : `${u.def.name} ${p.t === 'skirmish' ? 'slips away' : 'consolidates'}` });
+    if (drop) fall(s, u, drop, a.to);
+  }
+  s.pending.shift();
+  if (!s.pending.length) endActivation(s);
+}

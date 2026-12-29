@@ -1,0 +1,176 @@
+export type Player = 0 | 1;
+export interface Pt { x: number; y: number }
+
+export interface Rule { n: string; v?: number }
+
+/** range 0 = melee. `count` = how many models in the unit carry it (default: all). */
+export interface Weapon {
+  name: string;
+  range: number;
+  attacks: number;
+  count?: number;
+  rules: Rule[];
+}
+
+export interface UnitDef {
+  id: string;
+  name: string;
+  quality: number;
+  defense: number;
+  tough: number;
+  models: number;
+  points: number;
+  rules: Rule[];
+  weapons: Weapon[];
+}
+
+/** A spell either hits enemies or gives units a rule until its next use (see `BOONS`). */
+export interface Spell {
+  name: string;
+  cost: number;
+  kind: 'hits' | 'bless' | 'curse';
+  range: number;
+  /** How many units it can affect. */
+  targets: number;
+  /** For `hits`: hits on each target, with these weapon rules. */
+  hits: number;
+  rules: Rule[];
+  /** For `bless` and `curse`: the unit rule it gives. */
+  gives: string;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  blurb: string;
+  units: UnitDef[];
+  /** A unit rule that every unit in the team has. */
+  armyRule?: Rule;
+  /** Used by Casters. Without any, they use the common spells. */
+  spells?: Spell[];
+  builtin?: boolean;
+}
+
+/** Only living models are stored. Wounds only ever sit on the last one. */
+export interface Model extends Pt { w: number }
+
+export interface Unit {
+  id: string;
+  owner: Player;
+  def: UnitDef;
+  models: Model[];
+  status: 'waiting' | 'reserve' | 'board' | 'dead';
+  activated: boolean;
+  shaken: boolean;
+  fatigued: boolean;
+  /** Round this unit arrived from Ambush (0 = deployed normally). */
+  ambushRound: number;
+  /** Indices of Limited weapons already used. */
+  spent: number[];
+  /** Wounds taken during the current activation. */
+  hurt: number;
+  /** Moved during its activation this round. */
+  moved: boolean;
+  /** Used its Hit & Run move this round. */
+  ran: boolean;
+  /** Spell tokens. */
+  tokens: number;
+  /** Rules from spells, each lost after its next use. */
+  boons: { n: string; used?: boolean }[];
+}
+
+export type TerrainKind = 'block' | 'woods' | 'ruin' | 'rubble' | 'mines' | 'high';
+/** Rectangle by centre and half-size; `round` makes it an ellipse-free circle of radius hw. */
+export interface Terrain { kind: TerrainKind; x: number; y: number; hw: number; hh: number; round?: boolean; /** Height of `high` pieces, in inches. */ h?: number }
+
+export interface Objective extends Pt { owner: Player | null }
+
+export type ActionKind = 'hold' | 'advance' | 'rush' | 'charge';
+
+export type Wild = 'hit' | 'ap';
+
+export interface Active {
+  unit: string;
+  action: ActionKind;
+  /** `cast` comes after moving and before attacking, and is skipped when there is nothing to do. */
+  stage: 'cast' | 'shoot' | 'melee' | 'done';
+  /** Who is being charged. */
+  foe: string | null;
+  /** Spells already tried, and whether Mend was used. */
+  cast: number[];
+  mended: boolean;
+  /** This activation's Unpredictable result. */
+  wild: Wild | null;
+  fired: number[];
+  targets: string[];
+  /** Units in this activation's melee: they skip the normal end-of-activation morale test. */
+  melee: string[];
+}
+
+export type Pending =
+  | { t: 'strikeBack'; player: Player; unit: string; target: string }
+  | { t: 'push'; player: Player; unit: string }
+  | { t: 'consolidate'; player: Player; unit: string }
+  | { t: 'skirmish'; player: Player; unit: string }
+  /** `unit` is the caster; `player` may spend tokens against it. */
+  | { t: 'dispel'; player: Player; unit: string; spell: number; targets: string[]; boost: number };
+
+export interface LogEntry {
+  k: 'info' | 'head' | 'dice' | 'bad';
+  p?: Player;
+  text: string;
+  dice?: number[];
+  /** Lowest face that counts as a success, for colouring. */
+  need?: number;
+}
+
+export type Phase = 'objectives' | 'deploy' | 'scout' | 'ambush' | 'play' | 'over';
+
+export interface GameState {
+  v: number;
+  rng: number;
+  seq: number;
+  phase: Phase;
+  round: number;
+  turn: Player;
+  first: Player;
+  finishedFirst: Player | null;
+  names: [string, string];
+  teams: [string, string];
+  spells: [Spell[], Spell[]];
+  terrain: Terrain[];
+  objectives: Objective[];
+  objectivesTotal: number;
+  units: Unit[];
+  active: Active | null;
+  pending: Pending[];
+  passed: [boolean, boolean];
+  /** Solo rules: this side deploys only after the other has finished. */
+  deployLast: Player | null;
+  winner: Player | 'draw' | null;
+  log: LogEntry[];
+}
+
+export type Action =
+  | { t: 'objective'; to: Pt }
+  | { t: 'deploy'; unit: string; to: Pt }
+  | { t: 'reserve'; unit: string }
+  | { t: 'pass' }
+  | { t: 'activate'; unit: string; action: 'hold' }
+  | { t: 'activate'; unit: string; action: 'advance' | 'rush'; to: Pt }
+  | { t: 'activate'; unit: string; action: 'charge'; target: string }
+  | { t: 'shoot'; weapon: number; target: string }
+  | { t: 'cast'; spell: number; targets: string[]; boost: number }
+  | { t: 'dispel'; n: number }
+  | { t: 'mend'; unit: string }
+  /** Done casting, or done shooting. */
+  | { t: 'end' }
+  | { t: 'strikeBack'; yes: boolean }
+  | { t: 'move'; to: Pt | null };
+
+export const BOARD = 48;
+export const ZONE = 12;
+export const ROUNDS = 4;
+export const STATE_VERSION = 3;
+
+export const other = (p: Player): Player => (p === 0 ? 1 : 0);

@@ -1,0 +1,308 @@
+import type { GameState, Pt, Rule, Spell, Unit, Weapon, Wild } from './types';
+import { atHalf, baseRadius, has, isRanged, unitHas, useBoons, val } from './rules';
+import { baseInside, dist, gap, ptInside, visiblePoints } from './geometry';
+import { d6, roll } from './rng';
+
+export interface AttackOpts { melee: boolean; charging: boolean; hold: boolean; wild?: Wild | null }
+
+/** How many models in the unit still carry this weapon (carriers are removed last). */
+export const carriers = (u: Unit, w: Weapon) => Math.min(w.count ?? u.def.models, u.models.length);
+
+/** Carriers in range and line of sight of the target. */
+export function shooters(s: GameState, u: Unit, w: Weapon, t: Unit, hold: boolean): number {
+  const rr = baseRadius(u.def) + baseRadius(t.def);
+  const blind = hold && has(w, 'Indirect');
+  return u.models.slice(0, carriers(u, w)).filter(m =>
+    t.models.some(n => dist(m, n) - rr <= w.range
+      && (blind || visiblePoints(m, n, baseRadius(t.def), s.terrain) > 0))).length;
+}
+
+/** Is this model in cover terrain? Groups need the whole base inside, single models most of it. */
+export const inCoverTerrain = (s: GameState, u: Unit, m: Pt) => s.terrain.some(t => (t.kind === 'woods' || t.kind === 'ruin')
+  && (u.def.models > 1 ? baseInside(m, baseRadius(u.def), t) : ptInside(m, t)));
+
+export function inCover(s: GameState, u: Unit, t: Unit, w: Weapon, hold: boolean): boolean {
+  if (has(w, 'Blast') || has(w, 'Ignores Cover')) return false;
+  const ignoreSight = hold && has(w, 'Indirect');
+  const r = baseRadius(t.def);
+  const covered = t.models.filter(n => {
+    if (inCoverTerrain(s, t, n)) return true;
+    if (ignoreSight) return false;
+    const from = u.models.reduce((a, b) => (dist(b, n) < dist(a, n) ? b : a));
+    return visiblePoints(from, n, r, s.terrain) <= 2;
+  }).length;
+  return covered * 2 > t.models.length;
+}
+
+export function canShoot(s: GameState, u: Unit, i: number, t: Unit): boolean {
+  const a = s.active, w = u.def.weapons[i];
+  if (!a || a.unit !== u.id || a.stage !== 'shoot' || !w || !isRanged(w)) return false;
+  if (t.owner === u.owner || t.status !== 'board') return false;
+  if (a.fired.includes(i) || u.spent.includes(i)) return false;
+  if (!a.targets.includes(t.id) && a.targets.length >= 2) return false;
+  return shooters(s, u, w, t, a.action === 'hold') > 0;
+}
+
+const ignoresRegen = (w: Weapon) =>
+  ['Bane', 'Rending', 'Unstoppable', 'Ignores Regeneration', 'Disintegrate', 'Puncture'].some(n => has(w, n));
+
+interface Profile {
+  need: number;
+  mod: number;
+  fatigued: boolean;
+  extraOnSix: number;
+  /** Extra AP on natural 6s to hit. */
+  sixAp: number;
+  ap: number;
+  /** Bonus to the target's defense rolls. */
+  def: number;
+  cover: boolean;
+  /** The target re-rolls natural 6s to block. */
+  reroll: boolean;
+}
+
+/** One of these is rolled each time the unit attacks. */
+const isWild = (u: Unit, melee: boolean) =>
+  unitHas(u, 'Unpredictable') || unitHas(u, melee ? 'Unpredictable Fighter' : 'Unpredictable Shooter');
+
+/** Rolls for Unpredictable rules, or returns null when the unit has none. */
+export function rollWild(s: GameState, u: Unit, melee: boolean): Wild | null {
+  if (!isWild(u, melee)) return null;
+  const d = d6(s), w: Wild = d <= 3 ? 'ap' : 'hit';
+  s.log.push({ k: 'dice', p: u.owner, dice: [d], text: `${u.def.name} is unpredictable: ${w === 'ap' ? 'AP(+1)' : '+1 to hit'}` });
+  return w;
+}
+
+function profile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Profile {
+  const g = gap(u, t), far = !o.melee && g > 9;
+  const charge = o.melee && o.charging, thrust = charge && has(w, 'Thrust');
+  const big = t.def.tough >= 9, strong = !atHalf(t);
+  const cover = !o.melee && inCover(s, u, t, w, o.hold);
+  const n = (yes: boolean, x = 1) => (yes ? x : 0);
+  const penalty = n(far && unitHas(t, 'Stealth')) + n(unitHas(t, 'Evasive')) + n(o.melee && unitHas(t, 'Melee Evasion'))
+    + n(o.melee && unitHas(t, 'Dodge') && !t.fatigued) + n((!o.melee || o.charging) && unitHas(t, 'Screened') && !t.moved);
+  return {
+    need: has(w, 'Reliable') ? 2 : u.def.quality,
+    mod: n(thrust) + n(unitHas(u, 'Precise')) + n(!o.melee && unitHas(u, 'Good Shot')) - n(!o.melee && unitHas(u, 'Bad Shot'))
+      - n(unitHas(u, 'Imprecise')) - (has(w, 'Unstoppable') ? 0 : penalty) + n(o.wild === 'hit'),
+    fatigued: o.melee && (u.fatigued || u.shaken),
+    extraOnSix: n(has(w, 'Surge')) + n(charge && unitHas(u, 'Furious')) + n(far && unitHas(u, 'Relentless')),
+    sixAp: n(has(w, 'Rending'), 4) + n(has(w, 'Shatter'), 3) + n(has(w, 'Fracture'), 2),
+    ap: val(w, 'AP') + n(thrust) + n(charge && unitHas(u, 'Piercing Charge')) + n(far && unitHas(u, 'Piercing Marksman'))
+      + n(big && charge && unitHas(u, 'Melee Slayer'), 2) + n(big && (charge || (!o.melee && o.hold)) && unitHas(u, 'Slayer'), 2)
+      + n(has(w, 'Purge') && (t.shaken || t.fatigued), 2) + n(has(w, 'Destructive') && strong)
+      + n(has(w, 'Disintegrate') && big, 2) + n(has(w, 'Puncture') && t.def.defense <= 3, 2) + n(o.wild === 'ap'),
+    def: n(cover) + n(unitHas(t, 'Shielded')) - n(unitHas(t, 'Exposed')),
+    cover,
+    reroll: has(w, 'Bane') || has(w, 'Lacerate') || (has(w, 'Decimate') && strong) || (!o.melee && has(w, 'Smash') && g > w.range / 2),
+  };
+}
+
+/** The unmodified face needed: 6 always succeeds, 1 always fails. */
+const face = (need: number, mod: number) => Math.max(2, Math.min(6, need - mod));
+/** Fortified takes 1 off, but never below 0. */
+const apOn = (t: Unit, ap: number) => (unitHas(t, 'Fortified') ? Math.max(0, ap - 1) : ap);
+
+function average(u: Unit, w: Weapon, n: number, t: Unit, p: Profile): number {
+  const six = p.fatigued ? 0 : 1 / 6;
+  const dice = n * w.attacks * (1 + (unitHas(u, 'Predator') ? six : 0));
+  const pHit = p.fatigued ? 1 / 6 : (7 - face(p.need, p.mod)) / 6;
+  const blast = Math.min(Math.max(1, val(w, 'Blast')), t.models.length);
+  const fail = (ap: number) => {
+    const miss = 1 - (7 - face(t.def.defense, p.def - apOn(t, ap))) / 6;
+    return miss + (p.reroll ? miss / 6 : 0) + (has(w, 'Shred') ? 1 / 6 : 0);
+  };
+  const keen = p.sixAp ? six : 0;
+  let wounds = dice * blast * ((pHit - keen + p.extraOnSix * six) * fail(p.ap) + keen * fail(p.ap + p.sixAp));
+  wounds *= Math.min(Math.max(1, val(w, 'Deadly')), t.def.tough);
+  for (const need of ignoreRolls(t, !ignoresRegen(w), false)) wounds *= (need - 1) / 6;
+  return wounds;
+}
+
+/** Versatile Expert picks the better bonus for each attack. */
+function versatile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Profile {
+  const p = profile(s, u, w, t, o);
+  if (!unitHas(u, 'Versatile Expert')) return p;
+  const hit = { ...p, mod: p.mod + 1 }, ap = { ...p, ap: p.ap + 1 };
+  return average(u, w, 1, t, hit) >= average(u, w, 1, t, ap) ? hit : ap;
+}
+
+/** Average wounds this attack should cause, for the UI preview and the AI. */
+export function expected(s: GameState, u: Unit, w: Weapon, n: number, t: Unit, o: AttackOpts): number {
+  if (o.wild || !isWild(u, o.melee)) return average(u, w, n, t, versatile(s, u, w, t, o));
+  return (['hit', 'ap'] as Wild[]).reduce((a, wild) => a + average(u, w, n, t, versatile(s, u, w, t, { ...o, wild })) / 2, 0);
+}
+
+/** Rolls that ignore wounds, as the lowest successful face. */
+function ignoreRolls(t: Unit, regen: boolean, spell: boolean): number[] {
+  const out: number[] = [];
+  if (regen && unitHas(t, 'Regeneration')) out.push(5);
+  if (unitHas(t, 'Protected')) out.push(6);
+  if (unitHas(t, 'Spell Resistance')) out.push(spell ? 2 : 6);
+  return out;
+}
+
+export interface WoundOpts { regen?: boolean; spell?: boolean; /** Nothing can ignore these. */ sure?: boolean }
+
+/** Puts wounds on the unit. `packets` that don't carry over come from Deadly. Returns wounds suffered. */
+export function applyWounds(s: GameState, t: Unit, packets: number[], o: WoundOpts = {}): number {
+  let taken = 0;
+  for (let w of packets) {
+    if (!t.models.length) break;
+    for (const need of o.sure ? [] : ignoreRolls(t, o.regen !== false, !!o.spell)) {
+      if (!w) break;
+      const d = roll(s, w);
+      const saved = d.filter(x => x >= need).length;
+      s.log.push({ k: 'dice', p: t.owner, text: `${t.def.name} ignores ${saved}`, dice: d, need });
+      w -= saved;
+    }
+    const m = t.models[t.models.length - 1];
+    const dealt = Math.min(w, t.def.tough - m.w);
+    m.w += dealt;
+    taken += dealt;
+    if (m.w >= t.def.tough) t.models.pop();
+  }
+  t.hurt += taken;
+  if (!t.models.length) {
+    t.status = 'dead';
+    s.log.push({ k: 'bad', p: t.owner, text: `${t.def.name} destroyed` });
+  } else if (taken) {
+    s.log.push({ k: 'info', p: t.owner, text: `${t.def.name} takes ${taken} wound${taken > 1 ? 's' : ''}` });
+  }
+  return taken;
+}
+
+/** What the defender's rolls depend on. */
+interface Guard { def: number; cover: boolean; reroll: boolean; spell?: boolean }
+
+function blockHits(s: GameState, t: Unit, w: Weapon | null, hits: number[], g: Guard) {
+  if (!hits.length || !t.models.length) return;
+  const dice: number[] = [];
+  let fails = 0;
+  const need = (ap: number) => face(t.def.defense, g.def - apOn(t, ap));
+  for (const ap of hits) {
+    let d = d6(s);
+    if (d === 6 && g.reroll) d = d6(s);
+    dice.push(d);
+    if (d < need(ap)) fails++;
+    if (d === 1 && w && has(w, 'Shred')) fails++;
+  }
+  const same = hits.every(a => a === hits[0]);
+  s.log.push({
+    k: 'dice', p: t.owner, dice, need: same ? need(hits[0]) : undefined,
+    text: `${t.def.name} blocks${g.cover ? ' (cover)' : ''}: ${fails} wound${fails === 1 ? '' : 's'} through`,
+  });
+  const deadly = w ? val(w, 'Deadly') : 0;
+  applyWounds(s, t, Array(fails).fill(deadly || 1), { regen: !(w && ignoresRegen(w)), spell: g.spell });
+}
+
+/** Resolves one weapon's attack in full. Returns the units that were attacked. */
+export function attack(s: GameState, u: Unit, w: Weapon, n: number, t: Unit, o: AttackOpts): Unit[] {
+  const p = versatile(s, u, w, t, o);
+  const need = p.fatigued ? 6 : face(p.need, p.mod);
+  const dice = roll(s, n * w.attacks);
+  // Predator attacks can't make more of themselves.
+  if (unitHas(u, 'Predator') && !p.fatigued) dice.push(...roll(s, dice.filter(d => d === 6).length));
+  const hits: number[] = [];
+  for (const d of dice) {
+    if (d < need) continue;
+    const six = d === 6 && !p.fatigued;
+    hits.push(p.ap + (six ? p.sixAp : 0));
+    if (six) for (let i = 0; i < p.extraOnSix; i++) hits.push(p.ap);
+  }
+  useBoons(u, 'attack');
+  s.log.push({
+    k: 'dice', p: u.owner, dice, need,
+    text: `${u.def.name}: ${w.name} at ${t.def.name}, ${hits.length} hit${hits.length === 1 ? '' : 's'}`,
+  });
+  return land(s, w, t, hits, p);
+}
+
+/** Splits up Blast hits, then rolls to block. */
+function land(s: GameState, w: Weapon, t: Unit, hits: number[], g: Guard): Unit[] {
+  useBoons(t, 'defend');
+  const blast = val(w, 'Blast');
+  if (!blast) {
+    blockHits(s, t, w, hits, g);
+    return [t];
+  }
+  // Blast: multiply, then share evenly between the target and its neighbours, max one hit per model.
+  const pool = hits.flatMap(h => Array<number>(blast).fill(h)).sort((a, b) => b - a);
+  const group = [t, ...s.units.filter(x => x.id !== t.id && x.status === 'board' && x.owner === t.owner && gap(x, t) <= 3)];
+  const share = group.map(() => [] as number[]);
+  for (let moved = true; pool.length && moved;) {
+    moved = false;
+    group.forEach((g, i) => {
+      if (pool.length && share[i].length < g.models.length) { share[i].push(pool.shift()!); moved = true; }
+    });
+  }
+  const struck = group.filter((_, i) => share[i].length);
+  group.forEach((x, i) => {
+    if (!share[i].length) return;
+    useBoons(x, 'defend');
+    blockHits(s, x, w, share[i], { ...g, def: (unitHas(x, 'Shielded') && !g.spell ? 1 : 0) - (unitHas(x, 'Exposed') ? 1 : 0) });
+  });
+  return struck.length ? struck : [t];
+}
+
+/** Hits from a spell: no roll to hit, no cover, no Shielded. */
+const asWeapon = (x: Spell): Weapon => ({ name: x.name, range: x.range, attacks: x.hits, rules: x.rules });
+const spellGuard = (w: Weapon, t: Unit): Guard => ({
+  def: unitHas(t, 'Exposed') ? -1 : 0, cover: false, spell: true, reroll: has(w, 'Bane') || has(w, 'Lacerate'),
+});
+export function spellHits(s: GameState, x: Spell, t: Unit) {
+  const w = asWeapon(x);
+  const ap = val(w, 'AP'), six = (has(w, 'Rending') ? 4 : 0) + (has(w, 'Shatter') ? 3 : 0) + (has(w, 'Fracture') ? 2 : 0);
+  let list = Array<number>(x.hits).fill(ap);
+  // Spells hit automatically, so rules that need a natural 6 roll for it separately.
+  if (six || has(w, 'Surge')) {
+    const dice = roll(s, x.hits);
+    s.log.push({ k: 'dice', dice, need: 6, text: `${x.name} rolls for 6s` });
+    list = dice.flatMap(d => (d < 6 ? [ap] : [ap + six, ...(has(w, 'Surge') ? [ap] : [])]));
+  }
+  land(s, w, t, list, spellGuard(w, t));
+}
+export function spellWounds(x: Spell, t: Unit): number {
+  const w = asWeapon(x), g = spellGuard(w, t);
+  const miss = 1 - (7 - face(t.def.defense, g.def - apOn(t, val(w, 'AP')))) / 6;
+  let n = x.hits * (has(w, 'Surge') ? 7 / 6 : 1) * Math.min(Math.max(1, val(w, 'Blast')), t.models.length) * (miss + (g.reroll ? miss / 6 : 0) + (has(w, 'Shred') ? 1 / 6 : 0));
+  n *= Math.min(Math.max(1, val(w, 'Deadly')), t.def.tough);
+  for (const need of ignoreRolls(t, !ignoresRegen(w), true)) n *= (need - 1) / 6;
+  return n;
+}
+
+/** Hits without a weapon: Impact and Retaliate. */
+function plainHits(s: GameState, t: Unit, n: number) {
+  blockHits(s, t, null, Array(n).fill(0), { def: +unitHas(t, 'Shielded') - +unitHas(t, 'Exposed'), cover: false, reroll: false });
+}
+export function retaliate(s: GameState, u: Unit, t: Unit, wounds: number) {
+  const n = wounds * val(u.def, 'Retaliate');
+  if (!n || t.status !== 'board') return;
+  s.log.push({ k: 'info', p: u.owner, text: `${u.def.name} retaliates with ${n} hits` });
+  plainHits(s, t, n);
+}
+export function ravage(s: GameState, u: Unit, t: Unit, models: number) {
+  const x = val(u.def, 'Ravage');
+  if (!x || !models || u.fatigued || u.shaken) return;
+  const dice = roll(s, x * models), n = dice.filter(d => d === 6).length;
+  s.log.push({ k: 'dice', p: u.owner, dice, need: 6, text: `${u.def.name} ravages ${t.def.name}` });
+  if (n) applyWounds(s, t, Array(n).fill(1));
+}
+
+/** Impact hits: no weapon rules, plain Defense roll. */
+export function impact(s: GameState, u: Unit, t: Unit, models: number) {
+  const x = val(u.def, 'Impact');
+  if (!x || u.fatigued) return;
+  const dice = roll(s, x * models);
+  const hits = dice.filter(d => d >= 2).length;
+  s.log.push({ k: 'dice', p: u.owner, dice, need: 2, text: `${u.def.name} slams in, ${hits} hits` });
+  plainHits(s, t, hits);
+}
+
+/** Models of `u` close enough to strike. Defenders may step up to 3" first, so they reach further. */
+export function strikers(u: Unit, t: Unit, defending: boolean): number {
+  const rr = baseRadius(u.def) + baseRadius(t.def);
+  return u.models.filter(m => t.models.some(n => dist(m, n) - rr <= (defending && !unitHas(u, 'Immobile') ? 6 : 3))).length;
+}
+
+export const deadlyFirst = (a: { rules: Rule[] }, b: { rules: Rule[] }) => +has(b, 'Deadly') - +has(a, 'Deadly');

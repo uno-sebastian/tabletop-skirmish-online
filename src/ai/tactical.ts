@@ -1,0 +1,236 @@
+import { BOARD, ROUNDS, ZONE, type Action, type GameState, type Player, type Pt, type Spell, type Unit } from '../engine/types';
+import { BOONS, ambusher, has, isRanged, moveOf, totalWounds, unitHas, woundsLeft } from '../engine/rules';
+import { dist, gap, gapTo, ptInside } from '../engine/geometry';
+import { canDeploy, canPlaceObjective, chargePath, depth, foesOf, inMines, reach, type Node } from '../engine/movement';
+import { canShoot, carriers, expected, shooters, spellWounds } from '../engine/combat';
+import { actor, placeable, ready, unitOf } from '../engine/game';
+import { canCast, mendable, spare, spellTargets } from '../engine/spells';
+import { at, meleeOut, nudge, type AI } from './shared';
+
+/**
+ * Scores every sensible action for every ready unit on objective control, expected damage
+ * and safety, and plays the best. It looks one action ahead and no further.
+ */
+
+/** Tuning knobs. `npm run sim` shows whether a change helps. */
+export const WEIGHTS = {
+  /** Value of standing on an objective that is: already covered by a friend / held by an enemy unit / ours / free. */
+  covered: 2, contested: 22, ours: 9, free: 34,
+  /** Multiplier per round, and in the last round. */
+  perRound: 0.2, lastRound: 2.5,
+  /** Pull towards an objective out of reach. */
+  pull: 0.75,
+  cover: 4, mines: -15,
+  /** How much a shooter fears being charged. */
+  fear: 0.25,
+  chargeDealt: 1.25, chargeTaken: 0.8,
+};
+export type Weights = typeof WEIGHTS;
+
+/** Points' worth of removing `w` wounds from a unit. */
+const worth = (t: Unit, w: number) => {
+  const left = woundsLeft(t), f = Math.min(1, w / left);
+  return (t.def.points || 40) * (left / totalWounds(t.def)) * f * (f > 0.8 ? 1.25 : 1);
+};
+
+function shotValue(s: GameState, u: Unit, hold: boolean): number {
+  let v = 0;
+  u.def.weapons.forEach((w, i) => {
+    if (!isRanged(w) || u.spent.includes(i)) return;
+    let best = 0;
+    for (const t of foesOf(s, u)) {
+      const n = shooters(s, u, w, t, hold);
+      if (n) best = Math.max(best, worth(t, expected(s, u, w, n, t, { melee: false, charging: false, hold })));
+    }
+    v += best;
+  });
+  return v;
+}
+
+const reachOf = (u: Unit) => Math.max(0, ...u.def.weapons.map(w => w.range));
+const shooty = (s: GameState, u: Unit) => {
+  const foe = foesOf(s, u)[0];
+  // Units still off the board have no positions to measure from.
+  if (!foe || !u.models.length) return reachOf(u) >= 18;
+  const o = { melee: false, charging: false, hold: false };
+  const r = u.def.weapons.reduce((a, w) => a + (w.range >= 12 ? expected(s, u, w, carriers(u, w), foe, o) : 0), 0);
+  return r > meleeOut(s, u, foe, true) * 0.6;
+};
+
+/** How good it is for `u` to end its activation standing where it is now. */
+function standValue(s: GameState, u: Unit, gun: boolean, k: Weights): number {
+  let v = 0;
+  const late = s.round >= ROUNDS ? k.lastRound : 1 + s.round * k.perRound;
+  let pull = 0;
+  s.objectives.forEach(o => {
+    const d = gapTo(u, o);
+    const friends = s.units.some(x => x.status === 'board' && x.owner === u.owner && x.id !== u.id && !x.shaken && gapTo(x, o) <= 3);
+    const foes = foesOf(s, u).some(x => !x.shaken && gapTo(x, o) <= 3);
+    const mine = o.owner === u.owner;
+    // What this unit adds by being there: taking it, contesting it, or guarding it.
+    let w = friends ? k.covered : foes ? k.contested : mine ? k.ours : k.free;
+    if (u.ambushRound === s.round) w *= 0.3;
+    if (d <= 3) v += w * late;
+    else pull = Math.max(pull, w * late * k.pull * Math.max(0, 1 - (d - 3) / 34));
+  });
+  v += pull;
+  const p = u.models[0];
+  if (s.terrain.some(t => (t.kind === 'ruin' || t.kind === 'woods') && ptInside(p, t))) v += k.cover;
+  if (inMines(s, u)) v += k.mines;
+  for (const f of foesOf(s, u)) {
+    const g = gap(u, f);
+    if (!gun) v += Math.max(0, 6 - g / 5);
+    else if (g < moveOf(f, 'charge') && !f.shaken) v -= Math.min(8, worth(u, meleeOut(s, f, u, true)) * k.fear);
+  }
+  return v;
+}
+
+interface Option { score: number; action: Action }
+
+function bestActivation(s: GameState, u: Unit, k: Weights): Option {
+  if (u.shaken) return { score: 6, action: { t: 'activate', unit: u.id, action: 'hold' } };
+  const gun = shooty(s, u), hasGun = reachOf(u) > 0;
+  const here = standValue(s, u, gun, k);
+  let best: Option = { score: shotValue(s, u, true), action: { t: 'activate', unit: u.id, action: 'hold' } };
+  const consider = (score: number, action: Action) => { if (score > best.score) best = { score, action }; };
+  if (unitHas(u, 'Immobile')) return best;
+
+  const mines = inMines(s, u) ? 8 : 0;
+  const rank = (ns: Node[]) => ns
+    .map(n => ({ n, v: at(u, n, () => standValue(s, u, gun, k)) - here + mines }))
+    .sort((a, b) => b.v - a.v);
+  const adv = rank(reach(s, u, moveOf(u, 'advance'), 'noMines', 1));
+  // Shooting is costly to evaluate, so only try the best standing spots plus an even spread.
+  const pick = hasGun ? adv.filter((_, i) => i < 14 || i % Math.ceil(adv.length / 14) === 0) : adv.slice(0, 1);
+  for (const { n, v } of pick)
+    consider(v + (hasGun ? at(u, n, () => shotValue(s, u, false)) : 0), { t: 'activate', unit: u.id, action: 'advance', to: { x: n.x, y: n.y } });
+  const rush = rank(reach(s, u, moveOf(u, 'rush'), 'noMines', 1))[0];
+  if (rush) consider(rush.v, { t: 'activate', unit: u.id, action: 'rush', to: { x: rush.n.x, y: rush.n.y } });
+
+  const max = moveOf(u, 'charge');
+  for (const t of foesOf(s, u)) {
+    if (gap(u, t) > max) continue;
+    const out = meleeOut(s, u, t, true);
+    if (out <= 0) continue;
+    const left = Math.max(0, 1 - out / woundsLeft(t));
+    const back = meleeOut(s, t, u, false) * left;
+    const score = worth(t, out) * k.chargeDealt - worth(u, back) * k.chargeTaken + (out > back ? 8 : -6)
+      + s.objectives.reduce((a, o) => a + (gapTo(t, o) <= 3 ? 12 : 0), 0);
+    if (score <= best.score) continue;
+    const path = chargePath(s, u, t, max, false);
+    if (path && !path.dangerous) consider(score, { t: 'activate', unit: u.id, action: 'charge', target: t.id });
+  }
+  return best;
+}
+
+/** Cheap repeatable noise so the AI varies between games without using the game's dice. */
+const jitter = (s: GameState, i: number) => {
+  const x = Math.sin((s.seq + 1) * 12.9898 + i * 78.233 + s.terrain[0].x * 3.1) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+function placeObjective(s: GameState, me: Player): Action {
+  let best: Pt | null = null, top = -Infinity, i = 0;
+  for (let x = 3; x <= BOARD - 3; x += 1.5) for (let y = ZONE + 1; y <= BOARD - ZONE - 1; y += 1.5) {
+    const p = { x, y };
+    if (!canPlaceObjective(s, p)) continue;
+    const v = jitter(s, i++) * 14 - depth(me, y) * 0.5;
+    if (v > top) { top = v; best = p; }
+  }
+  return { t: 'objective', to: best ?? { x: BOARD / 2, y: BOARD / 2 } };
+}
+
+function place(s: GameState, me: Player): Action {
+  const list = placeable(s, me);
+  const u = list[0];
+  if (s.phase === 'deploy' && (ambusher(u) || unitHas(u, 'Scout'))) return { t: 'reserve', unit: u.id };
+  const gun = shooty(s, u) && reachOf(u) >= 18;
+  let best: Pt | null = null, top = -Infinity, i = 0;
+  for (let x = 1.5; x <= BOARD - 1.5; x += 1.5) for (let y = 1.5; y <= BOARD - 1.5; y += 1.5) {
+    const p = { x, y }, d = depth(me, y);
+    if (s.phase !== 'ambush' && d > ZONE + 9) continue;
+    if (!canDeploy(s, u, p)) continue;
+    const goal = Math.max(0, ...s.objectives.map(o => {
+      const crowd = s.units.filter(f => f.status === 'board' && f.owner === me && dist(f.models[0], p) < 9).length;
+      return (o.owner === me ? 20 : 40) - dist(o, p) - crowd * 7;
+    }));
+    let v = goal + (gun ? -d * 0.4 : d * 0.5) + jitter(s, i++) * 3;
+    if (s.terrain.some(t => (t.kind === 'ruin' || t.kind === 'woods') && ptInside(p, t))) v += 5;
+    if (s.terrain.some(t => t.kind === 'mines' && dist(t, p) < t.hw + 1.5)) v -= 30;
+    if (v > top) { top = v; best = p; }
+  }
+  return best ? { t: 'deploy', unit: u.id, to: best } : { t: 'pass' };
+}
+
+function nextShot(s: GameState, u: Unit): Action {
+  let best: Action = { t: 'end' }, top = 0;
+  const hold = s.active!.action === 'hold';
+  u.def.weapons.forEach((w, i) => {
+    for (const t of foesOf(s, u)) {
+      if (!canShoot(s, u, i, t)) continue;
+      const v = worth(t, expected(s, u, w, shooters(s, u, w, t, hold), t, { melee: false, charging: false, hold }))
+        * (s.active!.targets.includes(t.id) ? 1.15 : 1);
+      if (has(w, 'Limited') && v < 10 && s.round < ROUNDS) continue;
+      if (v > top) { top = v; best = { t: 'shoot', weapon: i, target: t.id }; }
+    }
+  });
+  return best;
+}
+
+/** What a spell is worth against or for one unit, if it works. */
+function spellValue(s: GameState, x: Spell, t: Unit): number {
+  if (x.kind === 'hits') return worth(t, spellWounds(x, t));
+  const near = Math.min(...foesOf(s, t).map(f => gap(f, t)));
+  const share = woundsLeft(t) / totalWounds(t.def), pts = (t.def.points || 40) * share;
+  switch (BOONS[x.gives]) {
+    case 'attack': return t.activated || near > 24 ? 0 : pts * 0.12;
+    case 'defend': return near > 24 ? 0 : pts * (foesOf(s, t).some(f => !f.activated) || x.kind === 'curse' ? 0.15 : 0.05);
+    case 'move': return t.activated ? 0 : pts * 0.06;
+    default: return pts * 0.04;
+  }
+}
+
+/** One token shifts the roll by 1, so it is worth a sixth of the spell. */
+const TOKEN = 4;
+
+function cast(s: GameState, u: Unit): Action {
+  const hurt = mendable(s, u).sort((a, b) => b.def.points - a.def.points)[0];
+  if (hurt) return { t: 'mend', unit: hurt.id };
+  let best: Action = { t: 'end' }, top = 0.8;
+  s.spells[u.owner].forEach((x, i) => {
+    if (!canCast(s, u, i)) return;
+    const list = spellTargets(s, u, x).map(t => ({ t, v: spellValue(s, x, t) })).filter(e => e.v > 0)
+      .sort((a, b) => b.v - a.v).slice(0, x.targets);
+    const v = list.reduce((a, e) => a + e.v, 0);
+    if (!list.length || v / x.cost <= top) return;
+    top = v / x.cost;
+    const extra = v / 6 > TOKEN ? Math.min(2, spare(s, u, u.owner) - x.cost) : 0;
+    best = { t: 'cast', spell: i, targets: list.map(e => e.t.id), boost: Math.max(0, extra) };
+  });
+  return best;
+}
+
+function dispel(s: GameState, p: { unit: string; spell: number; targets: string[] }, me: Player): Action {
+  const x = s.spells[unitOf(s, p.unit).owner][p.spell];
+  const v = p.targets.reduce((a, id) => a + spellValue(s, x, unitOf(s, id)), 0);
+  return { t: 'dispel', n: v / 6 > TOKEN ? Math.min(2, spare(s, unitOf(s, p.unit), me)) : 0 };
+}
+
+function choose(state: GameState, k: Weights): Action {
+  const s = structuredClone(state);
+  const me = actor(s), p = s.pending[0];
+  if (p?.t === 'strikeBack') return { t: 'strikeBack', yes: true };
+  if (p?.t === 'dispel') return dispel(s, p, me);
+  if (p) return nudge(s);
+  if (s.phase === 'objectives') return placeObjective(s, me);
+  if (s.phase !== 'play') return place(s, me);
+  if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit));
+  if (s.active) return nextShot(s, unitOf(s, s.active.unit));
+  return ready(s, me).map(u => bestActivation(s, u, k)).reduce((a, b) => (b.score > a.score ? b : a)).action;
+}
+
+export const tactical = (weights: Partial<Weights> = {}, id = 'tactical'): AI => ({
+  id, name: 'Tactical', deploysLast: false,
+  blurb: 'Weighs up every move for objectives, damage and safety. A tougher fight.',
+  choose: s => choose(s, { ...WEIGHTS, ...weights }),
+});

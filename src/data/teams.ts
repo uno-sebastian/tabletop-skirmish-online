@@ -1,0 +1,78 @@
+import type { Spell, Team, UnitDef, Weapon } from '../engine/types';
+import { RULES, withArmyRule } from '../engine/rules';
+import { parseRules, suggestPoints } from './points';
+
+/** The three built-in teams are original to this project, not copied from OPR army books. */
+
+const w = (name: string, range: number, attacks: number, rules = '', count?: number): Weapon =>
+  ({ name, range, attacks, rules: parseRules(rules, RULES, 'weapon').rules, ...(count ? { count } : {}) });
+
+const u = (id: string, name: string, models: number, quality: number, defense: number, tough: number,
+  rules: string, ...weapons: Weapon[]): UnitDef => {
+  return { id, name, models, quality, defense, tough, points: 0, rules: parseRules(rules, RULES, 'unit').rules, weapons };
+};
+
+const hits = (name: string, cost: number, range: number, n: number, rules = '', targets = 1): Spell =>
+  ({ name, cost, kind: 'hits', range, targets, hits: n, rules: parseRules(rules, RULES, 'weapon').rules, gives: '' });
+const gift = (kind: 'bless' | 'curse', name: string, cost: number, range: number, gives: string, targets = 1): Spell =>
+  ({ name, cost, kind, range, targets, hits: 0, rules: [], gives });
+
+/** Prices each unit with the team's army-wide rule included. */
+const priced = (t: Team): Team => ({ ...t, units: t.units.map(d => ({ ...d, points: suggestPoints(withArmyRule(t, d)) })) });
+
+const TEAMS: Team[] = [
+  {
+    id: 'meridian', name: 'Meridian Wardens', builtin: true,
+    blurb: 'Armoured garrison troops. Few models, hard to shift, steady at mid range.',
+    armyRule: { n: 'Steadfast' },
+    units: [
+      u('captain', 'Warden Captain', 1, 3, 3, 3, 'Hero, Fearless', w('Master Carbine', 24, 3, 'AP(1)'), w('Power Maul', 0, 3, 'AP(2)')),
+      u('line-a', 'Line Wardens', 3, 4, 3, 1, '', w('Warden Rifle', 24, 1, 'AP(1)'), w('Rifle Butt', 0, 1)),
+      u('line-b', 'Line Wardens', 3, 4, 3, 1, '', w('Warden Rifle', 24, 1, 'AP(1)'), w('Rifle Butt', 0, 1)),
+      u('lance', 'Lance Gunner', 1, 4, 3, 3, '', w('Arc Lance', 30, 1, 'AP(4), Deadly(3), Reliable'), w('Fists', 0, 1)),
+      u('breacher', 'Breacher', 1, 3, 2, 3, 'Slow', w('Scattergun', 12, 4, 'AP(1)'), w('Breaching Ram', 0, 2, 'AP(2), Counter')),
+    ],
+  },
+  {
+    id: 'mire', name: 'Mire Brood', builtin: true,
+    blurb: 'Fast swamp predators. Cross the board, hit first and drown them in claws.',
+    armyRule: { n: 'Agile' },
+    spells: [
+      gift('bless', 'Scent of Prey', 1, 12, 'Predator'),
+      hits('Stinging Swarm', 1, 18, 3),
+      gift('bless', 'Rising Mist', 2, 12, 'Evasive', 2),
+      hits('Caustic Rain', 2, 18, 2, 'Blast(3)'),
+      gift('curse', 'Rotting Armour', 3, 18, 'Exposed', 2),
+      hits('Drowning Grasp', 3, 12, 6, 'AP(1)'),
+    ],
+    units: [
+      u('matriarch', 'Brood Matriarch', 1, 3, 4, 6, 'Hero, Fear(1), Furious, Caster(1)', w('Acid Spit', 12, 2, 'AP(1), Assault'), w('Scything Limbs', 0, 5, 'AP(1), Rending')),
+      u('skitter-a', 'Skitterlings', 4, 4, 5, 1, 'Fast, Strider', w('Needle Claws', 0, 2, 'Surge')),
+      u('skitter-b', 'Skitterlings', 4, 4, 5, 1, 'Fast, Strider', w('Needle Claws', 0, 2, 'Surge')),
+      u('lurker', 'Bog Lurker', 1, 3, 4, 3, 'Ambush, Stealth, Strider', w('Hooked Talons', 0, 4, 'AP(1), Rending')),
+      u('spitter', 'Spore Spitters', 3, 4, 4, 1, 'Regeneration', w('Spore Mortar', 24, 1, 'Blast(3), Indirect'), w('Barbs', 0, 1)),
+    ],
+  },
+  {
+    id: 'cinder', name: 'Cinder Reclaimers', builtin: true,
+    blurb: 'Salvage crews with borrowed heavy guns. Fragile, flexible and full of tricks.',
+    armyRule: { n: 'Unpredictable Shooter' },
+    spells: [
+      gift('bless', 'Targeting Relay', 1, 12, 'Precise'),
+      hits('Arc Discharge', 1, 18, 2, 'AP(1)'),
+      gift('bless', 'Smoke Canisters', 2, 12, 'Evasive', 2),
+      hits('Drone Strike', 2, 18, 4, 'Surge'),
+      gift('curse', 'Magnet Mine', 3, 18, 'Slow', 3),
+      hits('Overcharged Beam', 3, 18, 2, 'AP(3), Deadly(3)'),
+    ],
+    units: [
+      u('boss', 'Crew Boss', 1, 3, 4, 3, 'Hero, Caster(1)', w('Twin Slugger', 18, 2, 'AP(1)'), w('Cutting Torch', 0, 2, 'AP(3)')),
+      u('scrap-a', 'Scrap Gang', 5, 4, 5, 1, '', w('Slug Gun', 18, 1), w('Crowbar', 0, 1), w('Rocket Tube', 24, 1, 'AP(2), Deadly(2)', 1)),
+      u('scrap-b', 'Scrap Gang', 5, 4, 5, 1, '', w('Slug Gun', 18, 1), w('Crowbar', 0, 1), w('Flame Jet', 12, 1, 'Reliable, Blast(3)', 1)),
+      u('longshot', 'Longshot', 1, 3, 5, 3, 'Scout, Stealth', w('Rail Rifle', 36, 1, 'AP(2), Bane, Deadly(3)'), w('Knife', 0, 1)),
+      u('hauler', 'Ember Hauler', 1, 4, 3, 6, 'Impact(3)', w('Rivet Cannon', 24, 3, 'AP(1)'), w('Crusher Claw', 0, 2, 'AP(1)')),
+    ],
+  },
+];
+
+export const BUILTIN: Team[] = TEAMS.map(priced);
