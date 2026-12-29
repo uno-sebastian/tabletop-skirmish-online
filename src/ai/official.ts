@@ -65,6 +65,7 @@ function place(s: GameState, me: Player): Action {
   const r = noise(s, 'place');
   const list = placeable(s, me);
   if (s.phase === 'deploy') {
+    if (!list.length) return { t: 'deployed' };
     const held = list.find(u => ambusher(u) || unitHas(u, 'Scout'));
     if (held) return { t: 'reserve', unit: held.id };
   }
@@ -277,7 +278,7 @@ function cast(s: GameState, u: Unit): Action {
 }
 
 export const official: AI = {
-  id: 'official', name: 'Official', deploysLast: true,
+  id: 'official', name: 'Official',
   blurb: "OPR's own solo rules. Predictable, and heads straight for objectives.",
   choose(state) {
     const s = structuredClone(state), me = actor(s), p = s.pending[0];

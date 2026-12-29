@@ -149,6 +149,7 @@ function placeObjective(s: GameState, me: Player): Action {
 
 function place(s: GameState, me: Player): Action {
   const list = placeable(s, me);
+  if (s.phase === 'deploy' && !list.length) return { t: 'deployed' };
   const u = list[0];
   if (s.phase === 'deploy' && (ambusher(u) || unitHas(u, 'Scout'))) return { t: 'reserve', unit: u.id };
   const gun = shooty(s, u) && reachOf(u) >= 18;
@@ -242,7 +243,7 @@ function choose(state: GameState, k: Weights): Action {
 }
 
 export const tactical = (weights: Partial<Weights> = {}, id = 'tactical'): AI => ({
-  id, name: 'Tactical', deploysLast: false,
+  id, name: 'Tactical',
   blurb: 'Weighs up every move for objectives, damage and safety. A tougher fight.',
   choose: s => choose(s, { ...WEIGHTS, ...weights }),
 });

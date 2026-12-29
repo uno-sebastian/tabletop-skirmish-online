@@ -5,9 +5,9 @@ import {
 import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val, woundsLeft } from '../engine/rules';
 import { dist, gap, gapTo, ptInside, visiblePoints } from '../engine/geometry';
 import { infoOf } from '../engine/terrain';
-import { canDeploy, canPlaceObjective, chargePath, dropTo, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
+import { canDeploy, canPlaceObjective, chargePath, depth, dropTo, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
 import { canShoot, carriers, expected, inCover, shooters, targetsFrom } from '../engine/combat';
-import { NUDGE, RuleError, actor, canNudge, placeable, score } from '../engine/game';
+import { NUDGE, RuleError, actor, arranging, canNudge, placeable, score } from '../engine/game';
 import { esc, num, render } from './dom';
 import { spellText, unitCard } from './cards';
 import { clash, duel, fallen, journey, moved, newLines, part, why, type Clash, type Fall } from './rolls';
@@ -157,7 +157,9 @@ export class GameView {
     // The other player may have left, which takes away the rematch.
     if (this.finale) this.finale.querySelector('.acts')!.innerHTML = this.endActs(true);
     const next = this.ses.state, last = this.queue[this.queue.length - 1] ?? this.shown;
-    if (next.seq !== last.seq) {
+    // Arranging an army has nothing to play out, and the next unit may be picked up at once.
+    if (next.seq !== last.seq && !this.queue.length && arranging(this.shown) && arranging(next)) this.adopt(next);
+    else if (next.seq !== last.seq) {
       this.queue.push(next);
       // The camera may still be on its way back. What was just decided can't be decided twice.
       if (this.playing) this.drawText();
@@ -410,7 +412,8 @@ export class GameView {
       const u = this.unit(this.sel);
       if (s.active) this.sel = s.active.unit;
       else if (!u || u.owner !== actor(s) || u.activated || u.status === 'dead' || s.phase !== 'play') this.sel = null;
-      if (this.mine) {
+      // Against the AI, players choose every unit themselves.
+      if (this.mine && this.ses.mode !== 'ai') {
         const list = placeable(s, actor(s));
         if (list.length) this.sel = list[0].id;
       }
@@ -458,13 +461,19 @@ export class GameView {
     if (act) this.root.querySelector<HTMLElement>(`[data-act=${act}]`)?.click();
   }
 
+  /** May the player to act put this unit down now? While arranging an army, that includes units already on the board. */
+  private canPlace(u: Unit): boolean {
+    const by = actor(this.s);
+    return arranging(this.s) ? u.owner === by : placeable(this.s, by).includes(u);
+  }
+
   private canDrag(id: string): boolean {
     if (id === OBJECTIVE) return this.mine && this.s.phase === 'objectives' && this.ghost?.action.t === 'objective';
     const s = this.s, u = this.unit(id);
     if (!u || !this.mine) return false;
     const pend = s.pending[0];
     if (pend) return pend.unit === id && pend.t !== 'strikeBack' && pend.t !== 'dispel';
-    if (s.phase !== 'play') return placeable(s, actor(s)).includes(u);
+    if (s.phase !== 'play') return this.canPlace(u);
     return !s.active && u.owner === actor(s) && u.status === 'board' && !u.activated && !u.shaken && !unitHas(u, 'Immobile');
   }
 
@@ -478,6 +487,7 @@ export class GameView {
     if (this.sel !== id && !s.pending.length) { this.sel = id; this.mode = null; }
     this.look = null; this.error = ''; this.tape = null;
     this.tip(null);
+    if (arranging(s)) return this.arrange(u, p, done);
     if (s.pending.length || s.phase !== 'play') {
       this.ghost = null;
       this.tryBoard(p, null);
@@ -485,6 +495,17 @@ export class GameView {
     const g = this.ghost as Ghost | null;
     this.held = done ? null : { unit: id, to: g?.to ?? p, bad: g ? '' : this.error };
     if (done) { this.before = null; this.draw(); } else this.drawTable();
+  }
+  /** Carries a unit while its army is being arranged. It stays where it is dropped, on the board or back on the shelf. */
+  private arrange(u: Unit, p: Pt, done: boolean) {
+    const shelf = depth(u.owner, p.y) < 0;
+    this.ghost = null;
+    this.error = shelf || canDeploy(this.s, u, p) ? '' : this.whyNotDeploy();
+    if (!done) { this.held = { unit: u.id, to: p, bad: this.error }; return this.drawTable(); }
+    this.before = this.held = this.sel = null;
+    if (!this.error && !shelf) return this.send({ t: 'deploy', unit: u.id, to: p });
+    if (shelf && u.status === 'board') return this.send({ t: 'recall', unit: u.id });
+    this.draw();
   }
   private dragObjective(p: Pt, done: boolean) {
     this.error = canPlaceObjective(this.s, p) ? '' : NOT_THERE;
@@ -566,8 +587,8 @@ export class GameView {
   }
 
   private onBoard(p: Pt, hit: Unit | null) {
-    if (hit && hit.status !== 'board') {
-      if (this.mine && placeable(this.s, actor(this.s)).includes(hit)) { this.sel = hit.id; this.look = null; this.ghost = null; } else this.look = hit.id;
+    if (hit && (hit.status !== 'board' || (this.mine && arranging(this.s)))) {
+      if (this.mine && this.canPlace(hit)) { this.sel = hit.id; this.look = null; this.ghost = null; } else this.look = hit.id;
       return this.draw();
     }
     this.error = '';
@@ -613,8 +634,10 @@ export class GameView {
     const u = this.unit(this.sel);
     if (s.phase !== 'play') {
       if (hit) return false;
-      if (!u || !placeable(s, by).includes(u)) return true;
+      if (!u || !this.canPlace(u)) return false;
       if (!canDeploy(s, u, p)) { this.error = this.whyNotDeploy(); this.ghost = null; return true; }
+      // Nothing is final yet, so there is nothing to confirm.
+      if (arranging(s)) { this.send({ t: 'deploy', unit: u.id, to: p }); return true; }
       this.ghost = { to: p, path: null, action: { t: 'deploy', unit: u.id, to: p }, note: 'Deploy here' };
       return true;
     }
@@ -713,7 +736,7 @@ export class GameView {
       case 'panel': this.open = !this.open; keep('panel', this.open ? 'open' : 'shut'); this.fit(); break;
       case 'look': {
         const t = this.unit(id);
-        if (this.mine && t && placeable(this.s, actor(this.s)).includes(t)) { this.sel = id; this.look = null; this.ghost = null; }
+        if (this.mine && t && this.canPlace(t)) { this.sel = id; this.look = null; this.ghost = null; }
         else if (this.mine && t && t.owner === actor(this.s) && this.s.phase === 'play' && !this.s.active && !t.activated && t.status === 'board') {
           this.sel = id; this.look = null; this.mode = null; this.ghost = null;
         } else this.look = id;
@@ -742,6 +765,8 @@ export class GameView {
           case 'end': return this.send({ t: 'end' });
           case 'pass': return this.send({ t: 'pass' });
           case 'reserve': if (u) return this.send({ t: 'reserve', unit: u.id }); break;
+          case 'keep': return this.send({ t: this.unit(id)?.status === 'reserve' ? 'recall' : 'reserve', unit: id });
+          case 'deployed': return this.send({ t: 'deployed' });
           case 'strike': return this.send({ t: 'strikeBack', yes: id === 'yes' });
           case 'stay': return this.send({ t: 'move', to: null });
         }
@@ -760,6 +785,9 @@ export class GameView {
     this.drawBar();
     this.drawTools();
     render(this.q('.prompt'), this.promptHtml());
+    // A slim bar while an army is arranged, because the usual box covers part of the deployment zone.
+    const game = this.q('.game'), slim = arranging(this.s);
+    if (game.classList.contains('arranging') !== slim) { game.classList.toggle('arranging', slim); this.fit(); }
     const u = this.unit(this.look ?? this.sel);
     render(this.q('.detail'), u ? unitCard(u.def, u, this.s.spells[u.owner]) : this.legendHtml());
     render(this.q('.tabs'), (['log', 'units'] as const).map(t =>
@@ -793,7 +821,7 @@ export class GameView {
   private fit() {
     this.root.querySelector('.game')!.classList.toggle('wide', !this.open);
     const p = this.q('.panel') as HTMLElement;
-    this.table?.cover(this.open && innerWidth > 960 ? p.offsetWidth : 0);
+    this.table?.cover(this.open && innerWidth > 960 ? p.offsetWidth : 0, arranging(this.s) ? (this.q('.prompt') as HTMLElement).offsetHeight + 12 : 0);
   }
 
   private reachOf(u: Unit, mode: 'advance' | 'rush'): Pt[] {
@@ -922,6 +950,7 @@ export class GameView {
     if (s.phase === 'objectives') return head('place an objective', `${g ? 'Drag it to adjust' : 'Click the glowing area to try a spot'}. ${s.objectives.length} of ${num(s.objectivesTotal)} placed.`) + err
       + (g ? `<div class="acts"><button class="main" data-act="confirm">Place it here</button><button data-act="cancel">Cancel</button></div>` : '')
       + '<p class="aside">(double-click the board to place it right away)</p>';
+    if (arranging(s)) return this.arrangeHtml(head, err);
     if (s.phase !== 'play') {
       const list = placeable(s, by);
       const t = { deploy: 'deploy a unit', scout: 'deploy a Scout', ambush: 'bring in an Ambush unit', over: '' }[s.phase as 'deploy'];
@@ -956,6 +985,16 @@ export class GameView {
       }).join('')}</div>`;
     } else if (this.mode) hint = 'Click a shaded spot, or drag the unit there.';
     return head(esc(u.def.name), hint) + menu + err + targets + confirm;
+  }
+
+  private arrangeHtml(head: (t: string, p: string) => string, err: string): string {
+    const s = this.s, mine = s.units.filter(u => u.owner === actor(s)), left = mine.filter(u => u.status === 'waiting').length;
+    const later = mine.filter(u => ambusher(u) || unitHas(u, 'Scout'));
+    return head('deploy all your units', `Drag them within ${ZONE}" of your edge and rearrange them freely. ${esc(s.names[other(actor(s))])} deploys after you confirm.`) + err
+      + (later.length ? `<div class="pick">${later.map(u => `<button data-act="keep" data-id="${esc(u.id)}" aria-pressed="${u.status === 'reserve'}">Hold ${esc(u.def.name)} in reserve
+        <small>${unitHas(u, 'Scout') ? 'Scout, deploys last' : 'arrives from round 2'}</small></button>`).join('')}</div>` : '')
+      + `<p class="note">${left ? `${left} unit${left > 1 ? 's' : ''} left to place` : 'Everyone is in place'}</p>
+      <div class="acts"><button class="main" data-act="deployed" ${left ? 'disabled' : ''}>Confirm</button></div>`;
   }
 
   private castHtml(head: (t: string, p: string) => string, err: string): string {

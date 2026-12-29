@@ -213,6 +213,9 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 .prompt { display: grid; gap: .6rem; align-content: start; } .prompt h2 { font-size: 1.6rem; } .prompt h2.p0 { color: var(--red-lit); } .prompt h2.p1 { color: var(--blue-lit); }
 .note { font-weight: 600; } .modes, .pick { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; } .modes button, .pick button { text-align: left; } .modes small, .pick small { display: block; }
 .pick:empty { display: none; }
+.arranging .prompt { right: .75rem; width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem .8rem; } .arranging .prompt > p:not(.note, .error) { flex: 1 1 16rem; }
+.arranging .prompt h2 { font-size: 1.35rem; } .arranging .prompt .error { order: -1; flex: 1 0 100%; } .arranging .prompt .pick { display: flex; flex-wrap: wrap; } .arranging .prompt .acts { margin-left: auto; }
+@media (min-width: 60.01rem) { .arranging:not(.wide) .prompt { right: 22.5rem; } }
 .detail { flex: none; }
 .legend { list-style: none; font-size: .92rem; display: grid; gap: .35rem; color: var(--fog); } .legend b { color: var(--pale); }
 .tabs { display: flex; gap: .4rem; flex: none; position: sticky; top: 0; z-index: 1; background: #1d222b; border-radius: 4px; } .tabs .hide { margin-left: auto; } .tabs button { min-height: 2.2rem; padding: .3rem .7rem; }
@@ -229,6 +232,7 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
   .side small { display: none; } .bar { flex-wrap: wrap; gap: .3rem; left: .4rem; right: .4rem; top: .4rem; } .round { font-size: 1rem; padding: .6rem; } .side b { font-size: 1.2rem; min-width: 1.6rem; } .side span { font-size: .9rem; }
   .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; }
   .prompt { left: .4rem; bottom: .4rem; width: calc(100vw - .8rem); max-height: 38dvh; padding: .6rem; } .prompt h2 { font-size: 1.3rem; }
+  .arranging .prompt { right: .4rem; width: auto; padding: .5rem .6rem; gap: .4rem .6rem; }
   .show-panel { right: .4rem; top: 6.2rem; }
   .panel { right: .4rem; top: 6.2rem; bottom: auto; width: min(23rem, calc(100vw - .8rem)); max-height: 55dvh; z-index: 4; }
   .tray { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; }

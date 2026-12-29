@@ -10,8 +10,6 @@ export interface AI {
   id: string;
   name: string;
   blurb: string;
-  /** Solo rules: the human deploys everything before this AI does. */
-  deploysLast: boolean;
   choose(s: GameState): Action;
 }
 

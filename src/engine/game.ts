@@ -57,6 +57,9 @@ export function placeable(s: GameState, p: Player): Unit[] {
   return mine.filter(u => u.status === 'reserve' && (s.phase === 'scout' ? unitHas(u, 'Scout') : ambusher(u)));
 }
 
+/** The side to act places its whole army at once, moving units around freely until it says it is done. */
+export const arranging = (s: GameState) => s.phase === 'deploy' && s.deployLast !== null && s.turn !== s.deployLast;
+
 const rollOff = (s: GameState, why: string): Player => {
   const p: Player = rand(s) < 0.5 ? 0 : 1;
   s.log.push({ k: 'info', p, text: `${s.names[p]} wins the roll-off ${why}` });
@@ -84,29 +87,46 @@ function apply(s: GameState, a: Action, by: Player) {
       if (s.objectives.length >= s.objectivesTotal) {
         s.phase = 'deploy';
         s.log.push({ k: 'head', text: 'Deployment' });
-        s.first = s.turn = rollOff(s, 'and deploys first');
+        s.first = s.turn = rollOff(s, s.deployLast === null ? 'and deploys first' : 'and takes the first turn');
         nextPlacement(s, s.turn);
       }
       return;
     }
     case 'reserve': {
-      const u = unitOf(s, a.unit);
-      must(s.phase === 'deploy' && u.owner === by && u.status === 'waiting'
+      const u = unitOf(s, a.unit), free = arranging(s);
+      must(s.phase === 'deploy' && u.owner === by && (u.status === 'waiting' || (free && u.status === 'board'))
         && (ambusher(u) || unitHas(u, 'Scout')), 'This unit cannot be held back');
       u.status = 'reserve';
+      u.models = [];
+      if (free) return;
       s.log.push({ k: 'info', p: by, text: `${u.def.name} held in reserve` });
       if (!placeable(s, by).length) nextPlacement(s, other(by));
       return;
     }
     case 'deploy': {
-      const u = unitOf(s, a.unit);
-      must(u.owner === by && placeable(s, by).includes(u) && canDeploy(s, u, a.to), 'Cannot deploy there');
+      const u = unitOf(s, a.unit), free = arranging(s);
+      must(u.owner === by && (free || placeable(s, by).includes(u)) && canDeploy(s, u, a.to), 'Cannot deploy there');
       u.models = formation(a.to, u.def.models, baseRadius(u.def)).map(p => ({ ...p, w: 0 }));
       u.status = 'board';
+      if (free) return;
       if (s.phase === 'ambush') u.ambushRound = s.round;
       s.log.push({ k: 'info', p: by, text: `${u.def.name} ${s.phase === 'ambush' ? 'arrives from ambush' : 'deploys'}` });
       return nextPlacement(s, other(by));
     }
+    case 'recall': {
+      const u = unitOf(s, a.unit);
+      must(arranging(s) && u.owner === by, 'This unit cannot be taken back');
+      u.status = 'waiting';
+      u.models = [];
+      return;
+    }
+    case 'deployed':
+      must(arranging(s), 'You are not deploying now');
+      must(!placeable(s, by).length, 'Some units are still on the shelf');
+      // Only the final arrangement is worth a place in the log.
+      for (const u of s.units) if (u.owner === by)
+        s.log.push({ k: 'info', p: by, text: `${u.def.name} ${u.status === 'reserve' ? 'held in reserve' : 'deploys'}` });
+      return nextPlacement(s, other(by));
     case 'pass':
       must(s.phase === 'ambush' || s.phase === 'scout', 'You cannot pass now');
       s.passed[by] = true;

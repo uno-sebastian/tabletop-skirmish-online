@@ -1,10 +1,11 @@
 import { describe, expect } from 'vitest';
 import { decide, deploySections, official, pickUnit, shotTarget } from '../../src/ai/official';
+import { tactical } from '../../src/ai/tactical';
 import { actor, newGame, placeable, reduce } from '../../src/engine/game';
 import { gap, gapTo, ptInside } from '../../src/engine/geometry';
 import { chargePath, pathTo, shift } from '../../src/engine/movement';
 import { BUILTIN } from '../../src/data/teams';
-import { BOARD, ZONE, type GameState, type Objective, type Spell, type Unit } from '../../src/engine/types';
+import { BOARD, ZONE, type Action, type GameState, type Objective, type Spell, type Unit } from '../../src/engine/types';
 import { V, rule, scene, slab, weapon, type Spec } from '../helpers';
 
 const obj = (x: number, y: number, owner: 0 | 1 | null = null): Objective => ({ x, y, owner });
@@ -218,12 +219,54 @@ describe('setting up', () => {
     for (let i = 0; i < 15; i++) play(newGame([mire, cinder], ['A', 'B'], i), x => x.phase !== 'objectives'); // Always legal.
   });
   rule('solo.deploy.last', 'the human finishes first', () => {
-    expect(official.deploysLast).toBe(true);
-    let s = play(newGame([cinder, cinder], ['A', 'B'], 2, 1), x => x.phase === 'deploy');
-    while (s.phase === 'deploy') {
-      if (actor(s) === 1) expect(placeable(s, 0)).toEqual([]);
-      s = reduce(s, official.choose(s), actor(s));
+    for (const ai of [official, tactical()]) for (const seed of [2, 3]) {
+      let s = play(newGame([cinder, cinder], ['A', 'B'], seed, 1), x => x.phase === 'deploy'), confirmed = false;
+      expect(actor(s)).toBe(0);
+      while (s.phase === 'deploy') {
+        const a = ai.choose(s);
+        if (actor(s) === 1) { expect(placeable(s, 0)).toEqual([]); expect(confirmed).toBe(true); }
+        else expect(s.units.some(u => u.owner === 1 && u.status !== 'waiting')).toBe(false);
+        confirmed ||= a.t === 'deployed';
+        s = reduce(s, a, actor(s));
+      }
     }
+  });
+  rule('solo.deploy.last', 'units can be rearranged until confirmed', () => {
+    let s = play(newGame([mire, cinder], ['A', 'B'], 2, 1), x => x.phase === 'deploy');
+    s.terrain = [];
+    const go = (a: Action) => { s = reduce(s, a, 0); }, unit = (id: string) => s.units.find(u => u.id === id)!;
+    const has = (n: string) => s.units.find(u => u.owner === 0 && u.def.rules.some(r => r.n === n))!.id;
+    const lurker = has('Ambush'), plain = s.units.find(u => u.owner === 0 && !u.def.rules.some(r => r.n === 'Ambush' || r.n === 'Scout'))!.id;
+    go({ t: 'deploy', unit: plain, to: { x: 24, y: 42 } });
+    // Less than its own width away, so it must not get in its own way.
+    go({ t: 'deploy', unit: plain, to: { x: 24.5, y: 42 } });
+    expect(unit(plain).models[0].x).toBeCloseTo(24.5);
+    expect(() => go({ t: 'deploy', unit: plain, to: { x: 24, y: 20 } })).toThrow('Cannot deploy there');
+    expect(() => go({ t: 'deploy', unit: lurker, to: { x: 24.5, y: 42 } })).toThrow('Cannot deploy there');
+    expect(() => go({ t: 'deploy', unit: '1-0', to: { x: 10, y: 42 } })).toThrow();
+    expect(() => go({ t: 'reserve', unit: plain })).toThrow('cannot be held back');
+    expect(() => go({ t: 'deployed' })).toThrow('still on the shelf');
+    go({ t: 'recall', unit: plain });
+    expect(unit(plain)).toMatchObject({ status: 'waiting', models: [] });
+    // Into reserve, from there to the board, and back again.
+    go({ t: 'reserve', unit: lurker });
+    go({ t: 'deploy', unit: lurker, to: { x: 6, y: 42 } });
+    expect(unit(lurker).status).toBe('board');
+    go({ t: 'reserve', unit: lurker });
+    expect(unit(lurker)).toMatchObject({ status: 'reserve', models: [] });
+    expect(actor(s)).toBe(0);
+    while (actor(s) === 0) go(official.choose(s));
+    expect(s.log.filter(l => l.text === `${unit(plain).def.name} deploys` && l.p === 0)).toHaveLength(s.units.filter(u => u.owner === 0 && u.def.name === unit(plain).def.name).length);
+    expect(() => reduce(s, { t: 'recall', unit: '1-0' }, 1)).toThrow();
+  });
+  rule('setup.deployment', 'nothing can be taken back when players alternate', () => {
+    let s = play(newGame([cinder, cinder], ['A', 'B'], 2), x => x.phase === 'deploy');
+    const p = actor(s), a: Action = { t: 'deploy', unit: `${p}-0`, to: { x: 24, y: p ? 4 : 44 } };
+    s.terrain = [];
+    expect(() => reduce(s, { t: 'deployed' }, p)).toThrow();
+    s = reduce(s, a, p);
+    expect(actor(s)).not.toBe(p);
+    expect(() => reduce(s, { t: 'recall', unit: `${actor(s)}-0` }, actor(s))).toThrow();
   });
   rule('solo.deploy.groups', 'three even groups, never all in one section', v => {
     for (let i = 0; i < 30; i++) {

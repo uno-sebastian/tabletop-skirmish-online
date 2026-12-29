@@ -118,6 +118,70 @@ test('deploy by dragging a unit from the shelf', async ({ page }) => {
   clean();
 });
 
+test('against the AI, deploy everything freely and then confirm', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play the AI' }).click();
+  await page.locator('#t0').selectOption('mire');
+  await page.getByLabel('Opponent').selectOption('tactical');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  const resume = async () => {
+    await page.reload();
+    await page.getByRole('button', { name: 'Resume game' }).click();
+    await page.locator('.table[data-ready]').waitFor();
+  };
+  await page.evaluate(() => {
+    const s = (window as any).game.state;
+    Object.assign(s, { seq: s.seq + 1, terrain: s.terrain.filter((t: any) => t.y > 14 && t.y < 34), phase: 'deploy', turn: 0, objectives: [{ x: 24, y: 24, owner: null }], objectivesTotal: 1 });
+    localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'ai', state: s, ai: 'tactical' }));
+  });
+  await resume();
+  const home = async (id: string) => {
+    await page.evaluate(() => (window as any).table.settled());
+    return page.evaluate(id => { const g = (window as any).table.minis.get(`${id}/0`).goal; return [g.x, g.z] as [number, number]; }, id);
+  };
+  const unit = async (id: string) => (await state(page)).units.find((u: any) => u.id === id);
+  const prompt = page.locator('.prompt'), confirm = prompt.getByRole('button', { name: 'Confirm' });
+  await expect(prompt).toContainText('Deploy all your units');
+  // Nothing is chosen for the player, and any unit can go first.
+  expect(await page.evaluate(() => (window as any).table.view.marks.rings.size)).toBeGreaterThan(1);
+  expect(await page.evaluate(() => [...(window as any).table.view.marks.rings.values()].includes('sel'))).toBe(false);
+  await expect(confirm).toBeDisabled();
+  const all = (await state(page)).units.filter((u: any) => u.owner === 0), named = (n: string) => all.find((u: any) => u.def.rules.some((r: any) => r.n === n)).id;
+  const lurker = named('Ambush'), others = all.map((u: any) => u.id).filter((id: string) => id !== lurker), last = others.at(-1);
+  await drag(page, await home(last), [24, 24]);
+  await expect(page.locator('.error')).toContainText('Deploy within 12"');
+  expect((await unit(last)).status).toBe('waiting');
+  await drag(page, await home(last), [24, 42]);
+  expect((await unit(last)).status).toBe('board');
+  // Move it, by dragging and by clicking, then put it back on the shelf.
+  await drag(page, await home(last), [30, 40]);
+  expect((await unit(last)).models[0].x).toBeCloseTo(30, 0);
+  await tap(page, ...await home(last));
+  await tap(page, 20, 40);
+  expect((await unit(last)).models[0].x).toBeCloseTo(20, 0);
+  await drag(page, await home(last), [20, 52]);
+  expect((await unit(last)).status).toBe('waiting');
+
+  const hold = prompt.locator(`[data-act=keep][data-id="${lurker}"]`);
+  await hold.click();
+  await expect(hold).toHaveAttribute('aria-pressed', 'true');
+  await hold.click();
+  expect((await unit(lurker)).status).toBe('waiting');
+  await hold.click();
+  for (const [i, id] of others.entries()) await drag(page, await home(id), [5 + (i % 5) * 9, 45 - Math.floor(i / 5) * 5]);
+  expect((await state(page)).units.filter((u: any) => u.owner === 0 && u.status === 'waiting')).toEqual([]);
+  // An unconfirmed layout survives a reload, and the AI has not moved.
+  await resume();
+  expect((await unit(others[0])).status).toBe('board');
+  expect((await state(page)).units.some((u: any) => u.owner === 1 && u.status !== 'waiting')).toBe(false);
+  await confirm.click();
+  await expect.poll(async () => (await state(page)).units.filter((u: any) => u.owner === 1 && u.status === 'waiting').length, { timeout: 20_000 }).toBe(0);
+  expect((await unit(lurker)).status).toBe('reserve');
+  clean();
+});
+
 test('throw the dice by hand, without giving away the result', async ({ page }) => {
   const clean = strict(page, 'throw');
   await page.goto('/');

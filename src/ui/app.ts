@@ -123,7 +123,7 @@ function setupLocal(mode: LocalMode) {
     if (name && name !== 'You' && name !== 'Player 1') setPlayerName(name);
     const foe = ai ? findAI(field('foe')) : null;
     const names: [string, string] = [name || 'Player 1', ai ? 'Computer' : field('n1').trim() || 'Player 2'];
-    playLocal(mode, newGame([a, b], names, seed(), foe?.deploysLast ? 1 : null, pickedMap(root)), [a, b], foe?.id);
+    playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root)), [a, b], foe?.id);
   });
   wireBriefs(signal);
   const balance = () => {
@@ -171,7 +171,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
     mode, me: mode === 'ai' ? 0 : null, state, notice: '',
     send: a => commit(reduce(ses.state, a, actor(ses.state))),
     quit: menu,
-    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), ses.state.deployLast, ses.state.map), teams, foe.id),
+    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), mode === 'ai' ? 1 : null, ses.state.map), teams, foe.id),
   };
   leave = () => { clearTimeout(timer); view.destroy(); leave = () => {}; };
   view = new GameView(root, ses);

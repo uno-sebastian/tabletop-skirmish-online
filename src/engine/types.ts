@@ -155,7 +155,7 @@ export interface GameState {
   active: Active | null;
   pending: Pending[];
   passed: [boolean, boolean];
-  /** Solo rules: this side deploys only after the other has finished. */
+  /** Solo rules: this side deploys only after the other has arranged its whole army and confirmed, see `arranging`. */
   deployLast: Player | null;
   winner: Player | 'draw' | null;
   log: LogEntry[];
@@ -165,6 +165,9 @@ export type Action =
   | { t: 'objective'; to: Pt }
   | { t: 'deploy'; unit: string; to: Pt }
   | { t: 'reserve'; unit: string }
+  /** While arranging: back to the shelf, and done arranging. */
+  | { t: 'recall'; unit: string }
+  | { t: 'deployed' }
   | { t: 'pass' }
   | { t: 'activate'; unit: string; action: 'hold' }
   | { t: 'activate'; unit: string; action: 'advance' | 'rush'; to: Pt }

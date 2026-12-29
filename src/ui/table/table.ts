@@ -210,6 +210,7 @@ export class Table {
   private stream: { heads: Mesh[]; a: Vector3; b: Vector3; lift: number } | null = null;
   private streamKey = '';
   private right = 0;
+  private bottom = 0;
   private framed = false;
   private sun = new DirectionalLight('#ffe7c2', 3);
   /** Slow frames in a row, and how far the quality has been turned down for them. */
@@ -363,11 +364,12 @@ export class Table {
     if (!this.framed) { this.framed = true; this.home(false); }
     this.dirty = true;
   }
-  /** Tells the table how many pixels on the right are covered. */
-  cover(right: number) {
-    if (right === this.right) return;
-    this.right = right;
-    this.resize();
+  /** Tells the table how many pixels on the right are covered, and how many at the bottom to keep the shelf clear of. */
+  cover(right: number, bottom = 0) {
+    const lift = bottom > 0 && bottom !== this.bottom;
+    this.bottom = bottom;
+    if (right !== this.right) { this.right = right; this.resize(); }
+    if (lift) this.home('ready' in this.box.dataset);
   }
 
   /** Moves the camera so the whole table is in view, from a player's seat or from straight above. */
@@ -375,7 +377,7 @@ export class Table {
     const at = new Vector3(BOARD / 2, 0, BOARD / 2), near = this.side ? -1 : 1, tall = this.box.clientHeight > this.box.clientWidth;
     const packed = !this.view || this.view.state.units.some(u => u.owner === this.side && (u.status === 'waiting' || u.status === 'reserve'));
     const to = new Spherical(20, above ? 0.001 : tall ? 0.42 : 0.8, this.side ? Math.PI : 0);
-    const cam = this.camera.clone(), k = 1 - this.right / Math.max(1, this.box.clientWidth), p = new Vector3();
+    const cam = this.camera.clone(), k = 1 - this.right / Math.max(1, this.box.clientWidth), foot = this.bottom / Math.max(1, this.box.clientHeight), p = new Vector3();
     cam.clearViewOffset();
     for (; to.radius < 200; to.radius += 1) {
       cam.position.setFromSpherical(to).add(at);
@@ -385,9 +387,9 @@ export class Table {
       const ends = [-1, 1].map(e => BOARD / 2 + near * e * (BOARD / 2 + (e > 0 && packed ? FRAME + SIDE : FRAME)));
       const seen = ends.flatMap(z => [-1, BOARD + 1].map(x => p.set(x, 0, z).project(cam).clone())), ys = seen.map(v => v.y);
       const top = Math.max(...ys), low = Math.min(...ys);
-      if (seen.every(v => Math.abs(v.x) < k * 0.98) && top - low < 1.84) {
+      if (seen.every(v => Math.abs(v.x) < k * 0.98) && top - low < 1.84 - 2 * foot) {
         // Slide the table to the middle of the space it has.
-        const shift = (0.04 + (top + low) / 2) * Math.tan((cam.fov * Math.PI) / 360) * to.radius;
+        const shift = (0.04 - foot + (top + low) / 2) * Math.tan((cam.fov * Math.PI) / 360) * to.radius;
         at.z -= near * shift / (above ? 1 : Math.cos(to.phi));
         break;
       }
@@ -818,7 +820,7 @@ export class Table {
       const face = marks.aim?.unit === u.id ? marks.aim.at : null;
       const lead = this.minis.get(`${u.id}/0`), was = lead && { x: lead.goal.x, y: lead.goal.z };
       const step = was && at[0] ? dist(was, at[0]) : 0;
-      if (lead && u.status === 'board' && step > 1 && (pose ? pose.walk : before !== state && before?.units.find(k => k.id === u.id)?.status === 'board')) this.trail(pose?.route && pose.route.length > 1 ? pose.route : [was!, at[0]], u.owner);
+      if (lead && state.phase !== 'deploy' && u.status === 'board' && step > 1 && (pose ? pose.walk : before !== state && before?.units.find(k => k.id === u.id)?.status === 'board')) this.trail(pose?.route && pose.route.length > 1 ? pose.route : [was!, at[0]], u.owner);
       at.forEach((p, i) => {
         const key = `${u.id}/${i}`;
         live.add(key);
@@ -830,6 +832,7 @@ export class Table {
         const off = away && !pose, y = off ? -0.1 : this.scenery.stand(p, m.r) + (pose?.held ? 0.7 : 0);
         const goal = new Vector3(num(p.x), y, num(p.y));
         if (face && dist(face, p) > 0.3) m.turn = Math.atan2(face.x - p.x, face.y - p.y);
+        else if (state.phase === 'deploy') m.turn = u.owner ? 0 : Math.PI;
         else if (!off && was && step > 0.4 && !pose?.held) m.turn = Math.atan2(at[0].x - was.x, at[0].y - was.y);
         else if (off) m.turn = u.owner ? 0 : Math.PI;
         if (goal.distanceTo(m.goal) < 0.01 && !fresh) return;

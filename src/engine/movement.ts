@@ -437,7 +437,8 @@ export function canDeploy(s: GameState, u: Unit, to: Pt): boolean {
     inBoard(m, r) && solid.every(t => segTerrain(m, m, t) >= r) && !pressed(m, r, high));
   if (!legal) return false;
   const near = (o: Unit) => gap(ghost, o);
-  if (onBoard(s).some(o => near(o) < 1)) return false;
+  // A unit that is already down may be moved while its side arranges its army.
+  if (onBoard(s).some(o => o.id !== u.id && near(o) < 1)) return false;
   const foes = onBoard(s).filter(o => o.owner !== u.owner);
   const limit = s.phase === 'deploy' ? ZONE : s.phase === 'scout' ? ZONE + 9 : BOARD;
   if (models.some(m => depth(u.owner, m.y) + r > limit + EPS)) return false;
