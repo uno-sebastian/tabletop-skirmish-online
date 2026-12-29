@@ -56,7 +56,7 @@ function menu() {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   const save = loadGame();
   const item = (act: string, t: string, d: string) => `<button data-act="${act}"><b>${t}</b><span>${d}</span></button>`;
-  screen(`<main class="menu"><div class="title"><h1>Wargame Online</h1>
+  screen(`<main class="menu"><div class="title"><h1>Tabletop Skirmish Online</h1>
       <p>Small squads, big guns, four rounds. Plays Grimdark Future: Firefight in your browser.</p></div>
     <nav aria-label="Main menu"><section class="here"><h2>Play here</h2>
       ${save ? item('resume', 'Resume game', `Round ${num(save.state.round)}, ${esc(save.state.teams[0])} v ${esc(save.state.teams[1])}`) : ''}

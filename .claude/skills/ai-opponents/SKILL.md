@@ -1,6 +1,6 @@
 ---
 name: ai-opponents
-description: The computer opponents in Wargame Online - OPR's official solo AI, the tactical AI, the AI-against-AI simulator, and how to add or tune an opponent. Use when changing AI behaviour, adding a difficulty level, or comparing AIs or teams by simulation.
+description: The computer opponents in Tabletop Skirmish Online - OPR's official solo AI, the tactical AI, the AI-against-AI simulator, and how to add or tune an opponent. Use when changing AI behaviour, adding a difficulty level, or comparing AIs or teams by simulation.
 ---
 
 # Computer opponents

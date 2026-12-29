@@ -1,4 +1,6 @@
-# Wargame Online
+# Tabletop Skirmish Online
+
+**[Play it here](https://uno-sebastian.github.io/tabletop-skirmish-online/)**
 
 Play [Grimdark Future: Firefight](https://www.onepagerules.com/games/grimdark-future-firefight) in the browser:
 against the AI, on one device, or online with a friend. It is a static site with no server of its own.
@@ -34,6 +36,8 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - Pick a miniature up and drag it to move, charge or deploy. The tape shows the distance and what the move would be, and signs
   above enemies show who could be shot from there or charged. Clicking a unit shows the same from where it stands, with a
   dashed ring for the reach of each weapon. Right-click while dragging puts it back.
+- Against the AI you deploy your whole team at once: drag units from the shelf, rearrange them freely, then press Confirm. The AI
+  deploys after that. With two players, you take turns placing one unit each.
 - Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
 - **M** measures between any two points or miniatures. **P** hides the battle log.
 - Grab your dice with the mouse, swing them and let go while moving: they fly the way your hand was going. A plain click only
@@ -52,8 +56,8 @@ Units can climb on containers and platforms, shoot from them and jump between th
 
 ## Deploy
 
-`.github/workflows/deploy.yml` tests, builds and publishes every push to `main`. In the GitHub repository, set
-**Settings > Pages > Source** to **GitHub Actions** once.
+`.github/workflows/deploy.yml` runs the unit tests, the browser tests and the build on every pull request and every push to `main`.
+A push to `main` is published only if all of them pass. In a fork, set **Settings > Pages > Source** to **GitHub Actions** once.
 
 ## How it fits together
 

@@ -1,6 +1,6 @@
 ---
 name: app-architecture
-description: How Wargame Online fits together - game state, turn flow, game modes, PeerJS online play, the board UI, and which tests cover what. Use before adding a feature, changing screens or online play, or tracking down a bug.
+description: How Tabletop Skirmish Online fits together - game state, turn flow, game modes, PeerJS online play, the board UI, and which tests cover what. Use before adding a feature, changing screens or online play, or tracking down a bug.
 ---
 
 # How the app works
@@ -14,6 +14,8 @@ action, and returns the copy, or throws `RuleError` with a message fit to show t
 - `actor(state)` says whose decision it is. Don't use `state.turn` for this: strike-back, dispel, push and consolidate decisions
   sit in `state.pending` and may belong to the other player.
 - Phases: `objectives`, `deploy`, `scout`, then each round `ambush` and `play`, finally `over`.
+- Deployment alternates, unless `GameState.deployLast` names a side, as in every game against the AI. Then the other side is `arranging`: it can `deploy`
+  units again and again, `reserve` or `recall` them, and ends with `deployed`. The state holds the unfinished layout, so it survives a reload.
 - An activation: `activate`, then `cast` or `mend` if possible, then `shoot` any number of times or a melee, then `end`.
   `active.stage` says which part it is in. Stages with nothing to do are skipped.
 - `endActivation` runs morale, then waits if a push is pending. `passTurn` hands over or ends the round.
@@ -100,7 +102,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 
 - Buttons use `data-act` and `data-id`, handled by one click listener per screen.
 - Escape all text with `esc()` and coerce all numbers with `num()`. Names and even coordinates can come from another player.
-- First click previews, Confirm or a second click commits. Keep this: it prevents misclicks on phones. Objectives need a real
+- First click previews, Confirm or a second click commits (except while arranging an army, where one Confirm ends it all). Keep this: it prevents misclicks on phones. Objectives need a real
   double click instead of a second click, because people click around a lot while choosing a spot.
 - Dialogs are `<dialog>` elements inside `.game`. The AI waits until the welcome is closed (`whenIdle`).
 - In development, `window.game` is the current session: `game.state`, `game.send(...)`, `window.table` is the 3D table and `window.tray` the dice tray.

@@ -1,6 +1,6 @@
 ---
 name: army-builder
-description: How teams, units, weapons and points work in Wargame Online, including the team editor, saved and imported team files, and the three built-in teams. Use when changing or balancing teams, adding a unit, editing the team builder, or explaining army rules.
+description: How teams, units, weapons and points work in Tabletop Skirmish Online, including the team editor, saved and imported team files, and the three built-in teams. Use when changing or balancing teams, adding a unit, editing the team builder, or explaining army rules.
 ---
 
 # Teams and the army builder

@@ -1,4 +1,4 @@
-# Wargame Online
+# Tabletop Skirmish Online
 
 Browser version of OPR's Grimdark Future: Firefight. Static site (Vite, TypeScript, no framework), peer-to-peer online play.
 

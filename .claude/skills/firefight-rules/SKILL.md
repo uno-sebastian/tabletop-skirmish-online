@@ -1,6 +1,6 @@
 ---
 name: firefight-rules
-description: Check, fix or add Grimdark Future Firefight game rules in Wargame Online using the rules data files. Use for any question about whether the game follows the official rules, for rules bugs, for adding a special rule or terrain type, and when OPR publishes a new rules version.
+description: Check, fix or add Grimdark Future Firefight game rules in Tabletop Skirmish Online using the rules data files. Use for any question about whether the game follows the official rules, for rules bugs, for adding a special rule or terrain type, and when OPR publishes a new rules version.
 ---
 
 # Working with the rules
