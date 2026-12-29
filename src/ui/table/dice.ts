@@ -309,7 +309,9 @@ export class DiceTray {
     }
     if (over) { const at = this.table.reach(e.clientX, e.clientY, board.lift); board.carry(at.x, at.z); }
     else { const at = this.spot(e, this.loose!.lift); this.loose!.carry(at.x, at.z); }
-    p.trail.push({ x: e.clientX, y: e.clientY, t: now });
+    // A slow device hands over several moves as one, with the points in between inside it.
+    const all = e.getCoalescedEvents?.() ?? [];
+    for (const q of all.length ? all : [e]) p.trail.push({ x: q.clientX, y: q.clientY, t: q.timeStamp });
     // Always keep one point older than the window to measure from.
     while (p.trail.length > 2 && now - p.trail[1].t > WINDOW) p.trail.shift();
   }

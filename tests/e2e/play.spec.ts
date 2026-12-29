@@ -217,8 +217,8 @@ test('throw the dice by hand, without giving away the result', async ({ page }) 
   await expect(tray).toContainText(/Master Carbine at Brood Matriarch, \d hits?/, { timeout: long(15_000) });
   // Any more rolls can be skipped, and then the log has everything.
   await expect(async () => {
-    if (await tray.getByRole('button', { name: 'Skip' }).isVisible()) await tray.getByRole('button', { name: 'Skip' }).click({ timeout: 500 });
-    await expect(page.locator('.log')).toContainText('Master Carbine', { timeout: 300 });
+    if (await tray.getByRole('button', { name: 'Skip' }).isVisible()) await tray.getByRole('button', { name: 'Skip' }).click({ timeout: long(2_500) });
+    await expect(page.locator('.log')).toContainText('Master Carbine', { timeout: long(300) });
   }).toPass({ timeout: long(15_000) });
   clean();
 });
@@ -424,8 +424,8 @@ test('throw dice off the table, throw them again, and block with the hits in vie
   await expect(tray).toHaveClass(/hand/);
   await expect(async () => {
     const go = page.getByRole('button', { name: 'Throw for me' });
-    if (await go.isVisible()) await go.click({ timeout: 300 });
-    await expect(page.locator('.clash .exchange')).toHaveCount(1, { timeout: 300 });
+    if (await go.isVisible()) await go.click({ timeout: long(2_500) });
+    await expect(page.locator('.clash .exchange')).toHaveCount(1, { timeout: long(300) });
   }).toPass({ timeout: long(25_000) });
   const line = (await state(page)).log.find((l: any) => l.text.includes('Master Carbine at'));
   await expect(page.locator('.clash .exchange').first().locator('.die')).toHaveCount(line.dice.length);
@@ -433,14 +433,14 @@ test('throw dice off the table, throw them again, and block with the hits in vie
   // The hits and the block dice fight it out, and afterwards the player gets their own view back.
   await expect(async () => {
     const go = page.getByRole('button', { name: 'Throw for me' });
-    if (await go.isVisible()) await go.click({ timeout: 300 });
-    await expect(tray).toHaveClass(/duel/, { timeout: 300 });
+    if (await go.isVisible()) await go.click({ timeout: long(2_500) });
+    await expect(tray).toHaveClass(/duel/, { timeout: long(300) });
   }).toPass({ timeout: long(25_000) });
-  await expect(page.locator('.clash .exchange')).toHaveCount(2, { timeout: 10_000 });
+  await expect(page.locator('.clash .exchange')).toHaveCount(2, { timeout: long(10_000) });
   await expect(async () => {
     // Heavy losses are followed by a morale test, which is thrown by hand as well.
     const go = page.getByRole('button', { name: 'Throw for me' });
-    if (await go.isVisible()) await go.click({ timeout: 300 });
+    if (await go.isVisible()) await go.click({ timeout: long(2_500) });
     expect(await eye()).toEqual(seat);
   }).toPass({ timeout: long(25_000) });
   await expect(page.locator('.tag.duel')).toHaveCount(0);

@@ -131,7 +131,11 @@ describe('dice that don\'t count', () => {
   test('a swing counts even when its points are far apart, and a stop is a stop', () => {
     const from = (...p: [number, number][]) => earlier(p.map(([x, t]) => ({ x, y: 0, t })), 70).x;
     expect(from([0, 0], [10, 20], [20, 40], [30, 60], [40, 80])).toBeCloseTo(5);
-    expect(from([0, 0], [300, 300], [300, 301])).toBeCloseTo(231);
+    expect(from([0, 0], [80, 80], [80, 81])).toBeCloseTo(11);
+    // However long the hand waited before it swung, the swing is just as fast.
+    for (const wait of [300, 2000, 6000]) expect(from([0, 0], [300, wait], [300, wait + 1])).toBeCloseTo(93);
+    // Two points far apart, let go at the second: all of the swing's last part counts.
+    expect(from([0, 0], [300, 5000])).toBeCloseTo(90);
     expect(from([0, 0], [300, 300], [300, 900])).toBeCloseTo(300);
     expect(from([7, 0])).toBe(7);
   });

@@ -50,14 +50,17 @@ export function pile(n: number, size: number): Vector3[] {
 export const ROOM = -1.6;
 
 export interface TrailPoint { x: number; y: number; t: number }
+/** The longest a hand can take from one point of its trail to the next, in milliseconds. */
+const SWING = 100;
 /**
  * Where the hand was `ms` before the last point of its trail. Between two points it is taken to have moved evenly, so a
- * swing still counts on a slow device, where points are far apart.
+ * swing still counts on a slow device, where points are far apart. A hand at rest leaves no points at all, so after a long
+ * gap it is taken to have waited first, and only then moved.
  */
 export function earlier(trail: TrailPoint[], ms: number): TrailPoint {
   const end = trail[trail.length - 1], t = end.t - ms, i = trail.findIndex(p => p.t > t);
   if (i < 1) return trail[0];
-  const a = trail[i - 1], b = trail[i], k = (t - a.t) / (b.t - a.t);
+  const a = trail[i - 1], b = trail[i], since = Math.max(a.t, b.t - SWING), k = Math.max(0, (t - since) / (b.t - since));
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, t };
 }
 
