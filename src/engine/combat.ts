@@ -43,6 +43,14 @@ export function canShoot(s: GameState, u: Unit, i: number, t: Unit): boolean {
   return shooters(s, u, w, t, a.action === 'hold') > 0;
 }
 
+/** Enemies the unit could shoot at after moving to `to` with this action. For showing while a move is being planned. */
+export function targetsFrom(s: GameState, u: Unit, to: Pt, action: 'hold' | 'advance' | 'rush'): string[] {
+  if (action === 'rush' && !unitHas(u, 'Quick Shot')) return [];
+  const a = u.models[0], there = { ...u, models: u.models.map(m => ({ ...m, x: m.x + to.x - a.x, y: m.y + to.y - a.y })) };
+  return s.units.filter(t => t.owner !== u.owner && t.status === 'board'
+    && u.def.weapons.some((w, i) => isRanged(w) && !u.spent.includes(i) && shooters(s, there, w, t, action === 'hold') > 0)).map(t => t.id);
+}
+
 const ignoresRegen = (w: Weapon) =>
   ['Bane', 'Rending', 'Unstoppable', 'Ignores Regeneration', 'Disintegrate', 'Puncture'].some(n => has(w, n));
 

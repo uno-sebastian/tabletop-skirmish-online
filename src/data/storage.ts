@@ -2,6 +2,7 @@ import type { GameState, Rule, Spell, Team, UnitDef, Weapon } from '../engine/ty
 import { STATE_VERSION } from '../engine/types';
 import { BOONS, CURSES, RULES, has, totalWounds } from '../engine/rules';
 import { BUILTIN } from './teams';
+import { MINIS, OLD_MINIS, PAINTS } from './minis';
 
 const TEAMS = 'wargame.teams.v1', SAVE = 'wargame.save.v1', NAME = 'wargame.name';
 
@@ -21,6 +22,9 @@ const int = (v: unknown, lo: number, hi: number, fallback: number) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
 };
+/** A key of `o`, as a field to spread in, or nothing. */
+const known = (o: object, k: string, v: unknown) => (typeof v === 'string' && Object.hasOwn(o, v) ? { [k]: v } : {});
+const renamed = (v: unknown) => (typeof v === 'string' && Object.hasOwn(OLD_MINIS, v) ? OLD_MINIS[v] : v);
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 
 const rules = (v: unknown, on: 'unit' | 'weapon'): Rule[] => arr(v)
@@ -63,6 +67,7 @@ export function cleanTeam(raw: any): Team | null {
           ...(count < models ? { count } : {}),
         };
       }),
+      ...known(MINIS, 'mini', renamed(d?.mini)), ...known(PAINTS, 'paint', d?.paint),
     };
   });
   const armyRule = rules([raw.armyRule], 'unit')[0];

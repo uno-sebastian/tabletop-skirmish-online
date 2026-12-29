@@ -1,0 +1,73 @@
+{
+  "about": "Words that get an info box wherever the game shows them. Add an entry and it works at once, with no code to change. 'term' is the title and matches too; 'also' lists other spellings to match. Matching ignores capitals unless 'exact' is true. Words inside 'text' that are entries themselves can be opened from the box. Special rules come from src/engine/rules.ts by themselves; an entry here with the same name replaces that text.",
+  "entries": [
+    {"term": "Quality", "text": "How well a unit fights and keeps its nerve. Roll a die: this number or higher succeeds. Used for hits and for morale tests, so lower is better."},
+    {"term": "Defense", "text": "How well a unit is protected. For each hit it takes, it rolls a die: this number or higher blocks it. Lower is better."},
+    {"term": "Tough", "text": "How many wounds one model takes before it is removed from the table."},
+    {"term": "Wounds left", "also": ["wounds left"], "text": "How many more wounds the whole unit can take before it is destroyed."},
+    {"term": "Attacks", "exact": true, "text": "How many dice each model with this weapon rolls to hit."},
+    {"term": "Range", "also": ["ranges"], "text": "How far a weapon can shoot, in inches, measured from the edge of the base. Melee weapons have no range and only work in a melee."},
+    {"term": "Points", "also": ["pts"], "text": "What a unit is worth. Teams with about the same points make a fair match."},
+    {"term": "Model", "also": ["models"], "text": "One miniature. A unit has one or more of them, and they move and fight together."},
+
+    {"term": "Hit", "also": ["hits", "to hit"], "text": "An attack that lands. Each attack rolls a die, and rolling the attacker's Quality or higher is a hit. The defender then tries to block it."},
+    {"term": "Block", "also": ["blocks", "blocked", "to block", "defense roll", "defense rolls"], "text": "The defender rolls one die for each hit. Rolling its Defense or higher stops the hit. Every failure is a wound."},
+    {"term": "Wound", "also": ["wounds"], "text": "Damage that got past Defense. A model with as many wounds as its Tough is removed. A unit's wounds go on one model at a time."},
+    {"term": "Natural 6", "also": ["natural 6s"], "text": "A die that really shows a 6, before anything is added or taken away. It always succeeds."},
+    {"term": "Natural 1", "also": ["natural 1s"], "text": "A die that really shows a 1, before anything is added or taken away. It always fails."},
+    {"term": "Re-roll", "also": ["re-rolls", "re-rolled"], "text": "Roll the die again. The second result counts."},
+    {"term": "D3", "exact": true, "text": "A die that gives 1 to 3: roll a normal one, halve it and round up."},
+
+    {"term": "Activation", "also": ["activated", "activate", "activates", "activations"], "text": "A unit's turn to act. Players take turns activating one unit each, until every unit has acted once. Then the round ends."},
+    {"term": "Round", "also": ["rounds"], "text": "A round lasts until every unit has had one activation. The game has 4 rounds, and objectives are counted after each."},
+    {"term": "Hold", "exact": true, "text": "The unit stays where it is and can shoot."},
+    {"term": "Advance", "exact": true, "also": ["advances", "Advances"], "text": "The unit moves up to 6 inches and can then shoot."},
+    {"term": "Rush", "exact": true, "also": ["rushes", "Rushes", "rushing"], "text": "The unit moves up to 12 inches, but can't shoot."},
+    {"term": "Charge", "also": ["charges", "charged", "charging", "charger", "chargers"], "text": "The unit moves up to 12 inches into an enemy and starts a melee."},
+    {"term": "Melee", "text": "Fighting hand to hand after a charge. The charger strikes, then the defender may strike back. Whoever took more wounds takes a morale test."},
+    {"term": "Strike back", "also": ["striking back", "strikes back"], "text": "A unit that was charged may attack in return. That leaves it Fatigued, so it is a choice."},
+    {"term": "Consolidate", "text": "When a melee wipes out one side, the other may move up to 3 inches."},
+    {"term": "Push", "exact": true, "also": ["push", "pushed"], "text": "An attack that leaves a unit Shaken may also shove it. On a roll of 4 or more, the attacker moves it up to 2 inches in any direction, even over an edge so that it falls."},
+    {"term": "Hit and run", "text": "A short move of up to 3 inches after attacking, once per round, for units with the Hit & Run rules."},
+
+    {"term": "Morale", "also": ["morale test", "morale tests", "tests morale"], "text": "A test of nerve: roll the unit's Quality or higher. Taken after losing a melee, or after wounds that leave a unit at half strength or less. Failing makes it Shaken, or destroys it if it lost a melee at half strength."},
+    {"term": "Half strength", "text": "Half of its models or fewer are left. For a unit of a single model: half of its Tough or less."},
+    {"term": "Shaken", "text": "Too scared to act. The unit spends its next activation recovering. Until then it can't take objectives, fails every morale test and strikes back poorly."},
+    {"term": "Recover", "also": ["recovers", "recovering"], "text": "A Shaken unit that spends a whole activation doing nothing is no longer Shaken."},
+    {"term": "Fatigued", "text": "The unit has already fought in melee this round. In any further melee this round it only hits on a natural 6."},
+    {"term": "Rout", "also": ["routs"], "text": "A unit at half strength or less that loses a melee and fails its morale test runs away. It is destroyed."},
+
+    {"term": "Objective", "also": ["objectives"], "text": "A marker worth holding. After each round it goes to the side with a unit within 3 inches, if the enemy has none there. It stays yours when you walk away. The side with the most at the end wins."},
+    {"term": "Contested", "text": "Units of both sides are near an objective when the round ends, so it belongs to nobody."},
+    {"term": "Deployment zone", "also": ["deployment zones"], "text": "The first 12 inches from your own table edge. Your units start the game there."},
+    {"term": "Deploy", "also": ["deploys", "deployed"], "text": "Put a unit on the table before the first round. Players take turns placing one each."},
+    {"term": "Reserve", "also": ["in reserve"], "text": "Off the table for now. The unit arrives later, for example by Ambush."},
+
+    {"term": "Line of sight", "also": ["in sight"], "text": "A clear straight line between two models. The walls of Ruins stop it, and so do Containers and Platforms unless one of the models stands at least as high. Units never do. Without it, a unit can't shoot, unless its weapon is Indirect and it uses Hold."},
+    {"term": "Cover", "also": ["in cover"], "text": "Most of the unit is inside Ruins or Fungal woods, or partly hidden behind something solid. It gets +1 to its defense rolls against shooting."},
+    {"term": "Difficult ground", "also": ["difficult terrain", "difficult"], "text": "Slow to cross. A unit that touches it can't move more than 6 inches in that move."},
+    {"term": "Dangerous ground", "also": ["dangerous terrain"], "text": "Crossing it or starting there may hurt. Roll one die for each wound the unit has left: every 1 is a wound."},
+    {"term": "Solid terrain", "text": "Things that can't be walked through: the walls of Ruins."},
+    {"term": "Container", "also": ["Containers"], "exact": true, "text": "A steel shipping container, 2 inches high. It works like a Platform: climb on top, jump off it, or use it to stay out of sight."},
+    {"term": "Ruins", "exact": true, "text": "A broken building. Being inside gives cover. Walls that still stand can't be walked through and stop line of sight, but you can see through windows and use doors and gaps. Low rubble is stepped over."},
+    {"term": "Fungal woods", "text": "Giant mushrooms. They give cover and are difficult ground. You can see into and out of them, but not through to the other side."},
+    {"term": "Rubble", "exact": true, "text": "Loose stones: difficult ground without cover."},
+    {"term": "Minefield", "text": "Mines everywhere: dangerous ground."},
+    {"term": "Platform", "also": ["platforms"], "text": "Raised ground. Climbing up costs its height in movement. Units on top see over anything that isn't taller, except solid terrain, and can jump to the next one if it is close."},
+    {"term": "Climb", "also": ["climbing", "climbs"], "text": "Going up costs as many inches of movement as the platform is high, or only the difference from a lower one that touches it. Going down more than 3 inches costs the same; smaller drops are free."},
+    {"term": "Jump", "also": ["jumps", "jumping"], "text": "Crossing a gap between platforms of up to 6 inches. Roll one die per inch: any 1 and the unit falls. Gaps of up to 1 inch are free."},
+    {"term": "Falls", "also": ["fall"], "text": "A drop of 2 inches or more. Roll one die per inch: each 1, 2 or 3 is a wound. The unit lands at the bottom and its activation ends."},
+
+    {"term": "Spell token", "also": ["spell tokens", "tokens", "token"], "text": "What a Caster pays for spells with. It gets some every round and can save up to 6. Tokens also help or resist a spell cast within 18 inches."},
+    {"term": "Cast", "also": ["casts", "casting", "casting rolls"], "text": "Pay a spell's tokens and roll 4 or more to make it work. Each spell can be tried once per activation, before attacking."},
+    {"term": "Resist the spell", "also": ["resist"], "text": "Casters within 18 inches of the enemy Caster can spend tokens. Each one makes the casting roll harder by 1."},
+    {"term": "Heal", "also": ["heals"], "text": "Takes wounds off a model again. It doesn't bring back models that were removed."},
+
+    {"term": "Ambush", "also": ["Ambushers"]},
+    {"term": "Scout", "also": ["Scouts"]},
+    {"term": "Caster", "also": ["Casters"]},
+
+    {"term": "Army-wide rule", "text": "A special rule that every unit in the team has."},
+    {"term": "Dice tray", "text": "Where dice are rolled. Swing them and let go, or carry them out and throw them over the battlefield. Dice that land tilted or fall off the table are thrown again."}
+  ]
+}

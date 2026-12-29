@@ -17,7 +17,7 @@ export interface AI {
 
 /** Random numbers derived from the position, so an AI is random between games but repeatable in tests. */
 export function noise(s: GameState, salt: string, perTurn = true): () => number {
-  const key = `${JSON.stringify(s.terrain)}|${perTurn ? s.seq : ''}|${salt}`;
+  const key = `${s.salt}|${JSON.stringify(s.terrain)}|${perTurn ? s.seq : ''}|${salt}`;
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
   return () => {

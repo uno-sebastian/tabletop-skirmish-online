@@ -1,15 +1,21 @@
 import {
   BOARD, ROUNDS, ZONE, other,
-  type Action, type ActionKind, type GameState, type LogEntry, type Player, type Pt, type Terrain, type Unit,
+  type Action, type ActionKind, type GameState, type LogEntry, type Player, type Pt, type Unit,
 } from '../engine/types';
 import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val, woundsLeft } from '../engine/rules';
-import { formation, dist } from '../engine/geometry';
-import { TERRAIN_INFO } from '../engine/terrain';
+import { dist, gap, gapTo, ptInside, visiblePoints } from '../engine/geometry';
+import { infoOf } from '../engine/terrain';
 import { canDeploy, canPlaceObjective, chargePath, dropTo, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
-import { canShoot, carriers, expected, inCover, shooters } from '../engine/combat';
+import { canShoot, carriers, expected, inCover, shooters, targetsFrom } from '../engine/combat';
 import { NUDGE, RuleError, actor, canNudge, placeable, score } from '../engine/game';
 import { esc, num, render } from './dom';
 import { spellText, unitCard } from './cards';
+import { clash, duel, fallen, journey, moved, newLines, part, why, type Clash, type Fall } from './rolls';
+import { clashHtml, clashTime, ending, fallHtml, fallTime, finaleHtml, introHtml } from './pomp';
+import { openAt } from './glossary';
+import { Stage, type Cast, type Mood } from './table/stage';
+import { MARK, OBJECTIVE, Table, type Fight, type Marks, type Ring, type Tape } from './table/table';
+import { DiceTray } from './table/dice';
 import { canCast, castNeed, mendable, spare, spellTargets } from '../engine/spells';
 
 export interface Session {
@@ -26,7 +32,24 @@ export interface Session {
   rematch: (() => void) | null;
 }
 
+/** How dice are shown: thrown by hand, thrown for you, or only listed in the log. */
+type DiceMode = 'throw' | 'auto' | 'off';
+const DICE: Record<DiceMode, string> = { throw: 'I throw', auto: 'Auto', off: 'Off' };
+const recall = (k: string) => { try { return localStorage.getItem(`wargame.${k}`); } catch { return null; } };
+const keep = (k: string, v: string) => { try { localStorage.setItem(`wargame.${k}`, v); } catch { /* Not remembered, which is fine. */ } };
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A move that has been planned but not confirmed. */
 interface Ghost { to: Pt; path: Path | null; action: Action; note: string }
+/** Two clicks this close together, in milliseconds, are a double click. */
+const DOUBLE = 450;
+/** Time to see what a fight did before the camera leaves, in milliseconds. */
+const AFTER = 800;
+
+/** A unit, or the objective about to be placed, in the player's hand. */
+interface Held { unit: string; to: Pt; bad: string }
+
+const NOT_THERE = 'Objectives go in the glowing area: outside both deployment zones, over 9" apart and off solid terrain.';
 
 export class GameView {
   private sel: string | null = null;
@@ -37,54 +60,353 @@ export class GameView {
   private spell = -1;
   private picks: string[] = [];
   private boost = 0;
-  private reachPath = '';
   private error = '';
   private tab: 'log' | 'units' = 'log';
-  private svg: SVGSVGElement;
-  private tokens = new Map<string, SVGGElement>();
   private abort = new AbortController();
   private lastSeq = -1;
+  /** The state on show. It trails `ses.state` while dice are rolling, so results aren't given away. */
+  private shown: GameState;
+  private queue: GameState[] = [];
+  private playing = false;
+  /** Something is being played out on the table: a unit walking, or dice. Blocks input. */
+  private rolling: 'walk' | 'dice' | false = false;
+  /** What to go back to if the drag is called off. */
+  private before: { ghost: Ghost | null; mode: Exclude<ActionKind, 'hold'> | null; loose: boolean; sel: string | null } | null = null;
+  /** What the table shows while a step is played out, when that isn't simply the state on show. */
+  private staged: { state: GameState; pose: Marks['pose'] } | null = null;
+  /** The fight on show: outlined on the table, with an arrow from a shooter to its target. */
+  private fight: Fight | null = null;
+  private lastClick: { p: Pt; t: number } | null = null;
+  private intro: HTMLDialogElement | null = null;
+  private finale: HTMLDialogElement | null = null;
+  /** Floating miniatures. Made when first needed, and null if the browser can't. */
+  private stage: Stage | null | undefined;
+  /** Resolves once the slides for the latest losses are over, while dice are off and nothing else waits for them. */
+  private mourning: Promise<void> = Promise.resolve();
+  private idle: (() => void)[] = [];
+  private table: Table | null = null;
+  private tray: DiceTray | null = null;
+  private held: Held | null = null;
+  /** The mode was chosen by dragging, so another drag may change it. */
+  private loose = false;
+  private tape: Tape | null = null;
+  private reaches = new Map<string, Pt[]>();
+  private dice: DiceMode;
+  private open: boolean;
 
   constructor(private root: HTMLElement, private ses: Session) {
+    this.shown = ses.state;
+    const d = recall('dice');
+    this.dice = d === 'throw' || d === 'auto' || d === 'off' ? d : reduced() ? 'off' : 'throw';
+    this.open = (recall('panel') ?? (innerWidth > 1500 ? 'open' : 'shut')) === 'open';
     root.innerHTML = `<div class="game">
+      <div class="table"></div>
       <header class="bar"></header>
-      <div class="table"><svg viewBox="0 0 ${BOARD} ${BOARD}" role="img" aria-label="Battlefield, 48 by 48 inches">
-        <defs><clipPath id="edge"><rect width="48" height="48"/></clipPath>
-          <pattern id="stipple" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M.2.3l.25.05-.1.2zM.65.7l.2-.12.05.24z"/></pattern>
-          <pattern id="hatch" width=".8" height=".8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0h.3v.8H0z"/></pattern>
-          <pattern id="grid" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M6 0H0v6" fill="none"/></pattern>
-        </defs>
-        <rect class="ground" width="48" height="48"/><rect class="gridlines" width="48" height="48" fill="url(#grid)"/>
-        <g class="zones"></g><g class="terrain"></g><path class="reach"/><g class="marks"></g><g class="units"></g><g class="over" clip-path="url(#edge)"></g>
-      </svg></div>
-      <aside class="panel"><section class="prompt" aria-live="polite"></section><section class="detail"></section>
-        <nav class="tabs"></nav><section class="feed"></section></aside>
+      <nav class="tools" aria-label="Table tools"></nav>
+      <section class="prompt" aria-live="polite"></section>
+      <button class="show-panel" data-act="panel" title="Show the battle log and unit details (P)">Show battle log</button>
+      <aside class="panel"><nav class="tabs"></nav><section class="detail"></section><section class="feed"></section></aside>
+      <div class="banner" aria-hidden="true" hidden></div>
+      <div class="tray" role="group" aria-label="Dice tray" hidden></div>
+      <div class="tip" hidden></div>
     </div>`;
-    this.svg = root.querySelector('svg')!;
     const o = { signal: this.abort.signal };
-    this.svg.addEventListener('click', e => this.onBoard(e), o);
     root.addEventListener('click', e => this.onButton(e), o);
-    window.addEventListener('keydown', e => { if (e.key === 'Escape') this.cancel(); }, o);
+    window.addEventListener('keydown', e => this.onKey(e), o);
+    window.addEventListener('resize', () => this.fit(), o);
+    try {
+      this.table = new Table(root.querySelector('.table')!, ses.state, ses.me ?? 0, {
+        tap: (p, id) => this.onBoard(p, this.unit(id)),
+        hover: (p, id, x, y) => this.onHover(p, this.unit(id), x, y),
+        canDrag: id => this.canDrag(id),
+        drag: (id, p, over, done) => this.onDrag(id, p, over, done),
+        undrag: () => this.undrag(),
+        measure: (a, b, from, to) => this.onMeasure(a, b, this.unit(from), this.unit(to)),
+      });
+      this.tray = new DiceTray(root.querySelector('.tray')!, this.table);
+    } catch (e) {
+      console.error(e);
+      root.querySelector('.table')!.innerHTML = '<p class="no-3d">This browser could not start 3D graphics, which the table needs. Try turning on hardware acceleration in its settings, or use another browser.</p>';
+    }
     // Lets you poke at a running game from the console during development.
-    if (import.meta.env.DEV) (window as unknown as { game: Session }).game = ses;
-    this.update();
+    if (import.meta.env.DEV) Object.assign(window, { game: ses, table: this.table, tray: this.tray });
+    this.adopt(ses.state);
+    this.fit();
+    if (ses.state.phase === 'objectives' && !ses.state.objectives.length) this.welcome();
   }
 
-  destroy() { this.abort.abort(); }
+  destroy() {
+    this.abort.abort();
+    this.idle = [];
+    this.queue = [];
+    this.unveil();
+    this.stage?.destroy();
+    this.tray?.destroy();
+    this.table?.destroy();
+  }
 
-  private get s() { return this.ses.state; }
+  private get s() { return this.shown; }
   private get mine() {
-    return this.s.phase !== 'over' && !this.ses.notice && (this.ses.me === null || actor(this.s) === this.ses.me);
+    return this.s.phase !== 'over' && !this.ses.notice && !this.rolling && !this.queue.length && (this.ses.me === null || actor(this.s) === this.ses.me);
   }
   private unit(id: string | null) { return this.s.units.find(u => u.id === id) ?? null; }
 
   /** Call after the session's state or notice changes. */
   update() {
-    const s = this.s;
+    if (this.ses.ended) this.begin();
+    // The other player may have left, which takes away the rematch.
+    if (this.finale) this.finale.querySelector('.acts')!.innerHTML = this.endActs(true);
+    const next = this.ses.state, last = this.queue[this.queue.length - 1] ?? this.shown;
+    if (next.seq !== last.seq) {
+      this.queue.push(next);
+      // The camera may still be on its way back. What was just decided can't be decided twice.
+      if (this.playing) this.drawText();
+      this.play();
+    } else this.draw();
+  }
+
+  /** Runs `f` once everything that has happened so far has been shown. The AI waits for this. */
+  whenIdle(f: () => void) { if (this.playing || this.intro) this.idle.push(f); else f(); }
+
+  /** Shows waiting states one at a time: first the move, then the dice, then what they did. */
+  private async play() {
+    if (this.playing) return;
+    this.playing = true;
+    const gone = this.abort.signal;
+    while (this.queue.length && !gone.aborted) {
+      // Never fall far behind the real game.
+      if (this.queue.length > 2) this.queue.splice(0, this.queue.length - 1);
+      const next = this.queue.shift()!, show = this.dice !== 'off' && !!this.table;
+      if (show) await this.perform(next, gone);
+      const falls = fallen(this.shown, next);
+      if (!show) this.brief(next, gone, falls.length > 0);
+      if (gone.aborted) return;
+      this.rolling = false;
+      // The other side's losses first, so that a shared fate ends on your own.
+      falls.sort((a, b) => +(a.owner === this.ses.me) - +(b.owner === this.ses.me));
+      this.adopt(next);
+      if (!show && falls.length) this.mourning = this.mourn(falls, next, gone);
+      if (show) { await this.table!.settled(); await this.mourn(falls, next, gone); if (gone.aborted) return; await this.aftermath(next, gone); }
+    }
+    this.playing = false;
+    if (gone.aborted) return;
+    this.rest();
+    if (this.shown.phase === 'over' && !this.finale) void this.mourning.then(() => { if (!gone.aborted) this.finish(); });
+  }
+  /** With dice off nothing waits, so the fight is only pointed out while play goes on. */
+  private brief(next: GameState, gone: AbortSignal, losses: boolean) {
+    const war = duel(this.shown, next), fight = clash(this.shown, next);
+    // The slide for the losses would cover it at once.
+    if (fight && !losses) void this.banner(fight);
+    if (!war) return;
+    const f = this.fight = { from: war.a.id, to: war.b.id, melee: war.kind === 'melee' };
+    window.setTimeout(() => { if (this.fight !== f || gone.aborted) return; this.fight = null; this.drawTable(); }, 3200);
+  }
+  /** Leaves the losses in view for a moment, then gives the player their camera back once the fight is over. */
+  private async aftermath(next: GameState, gone: AbortSignal) {
+    if (this.fight) {
+      await new Promise(ok => window.setTimeout(ok, AFTER));
+      if (gone.aborted) return;
+      this.fight = null;
+      this.drawTable();
+    }
+    const theirs = this.ses.me !== null && actor(next) !== this.ses.me;
+    // Stay for striking back, and while the opponent may shoot again.
+    if (next.pending[0]?.t === 'strikeBack' || (next.active && theirs) || this.queue.length) return;
+    await this.table!.release();
+  }
+  /** The part of the table that stays clear once the dice tray is up. */
+  private clearing() {
+    const b = this.q('.table').getBoundingClientRect(), bar = this.q('.bar').getBoundingClientRect(), tools = this.q('.tools').getBoundingClientRect(), slim = innerWidth <= 960;
+    const right = this.open && !slim ? this.q('.panel').getBoundingClientRect().left - b.left : b.width, edge = slim ? 14 : 60;
+    const log = this.q('.show-panel').getBoundingClientRect(), top = (slim ? Math.max(tools.bottom, log.bottom) : bar.bottom) - b.top + 12;
+    return { left: edge, right: right - edge, top, bottom: Math.max(top + 150, this.tray!.top() - b.top - 12) };
+  }
+  private rest() { if (!this.playing && !this.intro) this.idle.splice(0).forEach(f => f()); }
+
+  /**
+   * Plays out one step: the unit walks, a banner opens the fight, and each roll is thrown. A unit that has to jump
+   * stops at the edge until the dice say whether it makes it.
+   */
+  private async perform(next: GameState, gone: AbortSignal) {
+    const was = this.shown, lines = newLines(was, next), table = this.table!, tray = this.tray!;
+    const g = this.ghost, plan = g?.path && g.action.t === 'activate' ? { unit: g.action.unit, path: g.path } : null;
+    // A new activation puts the last fight's dice away.
+    if (!was.active && !was.pending.length) tray.clear();
+    const trip = journey(was, next, plan), fight = clash(was, next), pts = trip?.path.pts ?? [], jumps = trip?.path.jumps ?? [];
+    // The player has already moved their own unit by hand, unless it has a jump to make.
+    let walking = !!trip && (!plan || jumps.length > 0), now = was, at = 0, jump = 0, first = !!plan;
+    if (!walking && !lines.some(l => l.dice?.length)) return;
+    const war = duel(was, next);
+    this.rolling = 'walk';
+    this.ghost = this.held = this.tape = null;
+    const walk = async (to: Pt, route: Pt[] | null) => {
+      this.staged = { state: now, pose: { unit: trip!.unit.id, to, route: first ? null : route, bad: false, held: false, walk: true } };
+      this.drawTable();
+      first = false;
+      await table.settled();
+    };
+    const settle = async (put?: { unit: string; to: Pt }) => {
+      walking = false;
+      // Units step apart after a melee, so not until its dice have been seen.
+      now = was.pending[0]?.t === 'strikeBack' ? was : moved(was, next, put);
+      this.staged = { state: now, pose: null };
+      this.drawTable();
+      await table.settled();
+    };
+    const arrive = async () => {
+      if (now !== was || was.pending[0]?.t === 'strikeBack') return;
+      if (walking) await walk(pts[pts.length - 1], pts.slice(at));
+      await settle(trip ? { unit: trip.unit.id, to: pts[pts.length - 1] } : undefined);
+    };
+    this.drawText();
+    for (const l of lines) {
+      if (gone.aborted || this.queue.length > 1) break;
+      const p = l.p === 0 || l.p === 1 ? l.p : undefined;
+      // The other side may answer within the same step.
+      if (this.fight && war && p !== undefined && part(l.text) === 'start') {
+        const [a, b] = war.a.owner === p ? [war.a, war.b] : [war.b, war.a];
+        if (this.fight.from !== a.id) { this.fight = { ...this.fight, from: a.id, to: b.id }; this.drawTable(); }
+      }
+      if (!l.dice?.length) {
+        if (part(l.text) === 'start') { await arrive(); if (!gone.aborted) tray.begin(l.text, p); }
+        continue;
+      }
+      const leap = / jumps( and falls)?$/.test(l.text), j = walking && leap ? jumps[jump++] : undefined;
+      if (j) await walk(pts[j.i], pts.slice(at, j.i + 1));
+      // An opponent's failed jump has no known route, so the unit at least stays put until its dice have landed.
+      else if (!leap) await arrive();
+      if (gone.aborted) return;
+      if (war && l === war.line) {
+        // First find the two on the table, then announce them, then point them out.
+        await table.lookAt([war.a.id, war.b.id], this.clearing());
+        if (gone.aborted) return;
+        if (fight) await this.banner(fight);
+        if (gone.aborted) return;
+        // Some defenders strike before the unit that charged them.
+        const [a, b] = l.p === war.b.owner ? [war.b, war.a] : [war.a, war.b];
+        this.fight = { from: a.id, to: b.id, melee: war.kind === 'melee' };
+        this.drawTable();
+      }
+      this.rolling = 'dice';
+      this.drawText();
+      const me = p !== undefined && (this.ses.me === null || this.ses.me === p), name = p === undefined ? '' : next.names[p];
+      await tray.roll({ dice: l.dice, need: l.need, p, why: why(l.text), text: l.text, melee: war?.kind === 'melee', who: name === 'You' ? 'You roll' : name ? `${name} rolls` : 'Rolling' }, me && this.dice === 'throw');
+      if (gone.aborted) return;
+      this.rolling = 'walk';
+      if (!j) continue;
+      if (l.text.endsWith(' falls')) {
+        // A unit that dies of the fall has no place in the next state, so it drops half way across.
+        const a = pts[j.i], b = pts[j.i + 1], down = next.units.find(u => u.id === trip!.unit.id)?.models[0];
+        await settle({ unit: trip!.unit.id, to: down ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });
+      } else { await walk(pts[j.i + 1], null); at = j.i + 1; }
+    }
+    if (!gone.aborted && this.queue.length <= 1) await arrive();
+    this.rolling = false;
+  }
+
+  /** Announces a fight over the whole screen. */
+  private banner(c: Clash) { return this.slide(clashHtml(c), clashTime(c), this.dice !== 'off'); }
+  /** Marks the loss of miniatures, in triumph or in sorrow, with the miniatures themselves. */
+  private async mourn(falls: Fall[], next: GameState, gone: AbortSignal) {
+    for (const f of falls) {
+      // Not while the real game has moved on.
+      if (gone.aborted || this.queue.length > 1) return;
+      await this.slide(fallHtml(f, next.names, this.ses.me), fallTime(f), this.dice !== 'off', {
+        cast: f.losses.map(l => ({ def: l.unit.def, owner: f.owner, count: l.models, from: l.left })), mood: f.owner === this.ses.me ? 'ghost' : 'proud',
+      });
+    }
+  }
+  /** Shows something over the whole screen. If it `holds` the game, a click ends it early. */
+  private slide(html: string, time: number, holds = false, show?: { cast: Cast[]; mood: Mood }): Promise<void> {
+    this.unveil();
+    const el = this.q('.banner') as HTMLElement;
+    el.innerHTML = html;
+    el.classList.toggle('holds', holds);
+    el.style.setProperty('--time', `${time}ms`);
+    el.hidden = false;
+    if (show) this.float(el, show.cast, show.mood);
+    return new Promise(done => {
+      const end = () => { clearTimeout(timer); el.removeEventListener('click', end); el.hidden = true; if (show && !this.finale) this.stage?.hide(); this.unveil = () => {}; done(); };
+      const timer = window.setTimeout(end, time);
+      if (holds) el.addEventListener('click', end);
+      this.unveil = end;
+    });
+  }
+  /** Lets miniatures float in the `.float` box of a slide. Without 3D the box is dropped, and the slide has only its words. */
+  private float(el: Element, cast: Cast[], mood: Mood) {
+    const box = el.querySelector('.float');
+    if (this.stage === undefined) try { this.stage = this.table ? new Stage() : null; } catch (e) { console.warn('No 3D for the slides', e); this.stage = null; }
+    if (box && !this.stage?.show(box, cast, mood)) box.remove();
+  }
+  /** Ends the slide on show. */
+  private unveil = () => {};
+
+  // ---- Dialogs ----
+
+  /** A little ceremony before the first objective. The AI waits for it. */
+  private welcome() {
+    const d = this.intro = document.createElement('dialog');
+    d.className = 'intro';
+    d.setAttribute('aria-label', 'The match is about to begin');
+    d.innerHTML = introHtml(this.ses.state);
+    this.q('.game').append(d);
+    d.addEventListener('close', () => this.begin());
+    d.showModal();
+  }
+  private begin() {
+    const d = this.intro;
+    if (!d) return;
+    this.intro = null;
+    d.remove();
+    this.rest();
+  }
+
+  /** The curtain call: who won, and by how much. */
+  private finish() {
+    const s = this.shown, me = this.ses.me, end = ending(s, me);
+    if (s.phase !== 'over' || this.finale) return;
+    this.unveil();
+    const d = this.finale = document.createElement('dialog');
+    d.className = 'intro finale';
+    d.setAttribute('aria-label', 'The match is over');
+    d.innerHTML = finaleHtml(s, me, score(s), this.endActs(true));
+    this.q('.game').append(d);
+    d.addEventListener('close', () => { this.finale = null; this.stage?.hide(); d.remove(); this.draw(); });
+    d.showModal();
+    // The winners take a bow, or your own team is remembered.
+    const cast = (list: Unit[]) => list.map(u => ({ def: u.def, owner: u.owner, count: u.status === 'dead' ? u.def.models : u.models.length || u.def.models }));
+    if (end === 'loss') this.float(d, cast(s.units.filter(u => u.owner === me && u.status === 'dead')), 'ghost');
+    else this.float(d, cast(s.units.filter(u => u.status !== 'dead' && (end === 'draw' || u.owner === s.winner))), 'proud');
+    this.draw();
+  }
+  /** What can be done once a match is over. */
+  private endActs(dialog: boolean) {
+    return `${this.ses.rematch ? '<button class="main" data-act="rematch" autofocus>Play again</button>' : this.ses.mode === 'guest' && !this.ses.ended ? '<p>The host can start another game.</p>' : ''}
+      ${dialog ? '<button data-act="stay-here">Look at the table</button>' : ''}<button data-act="quit">Back to menu</button>`;
+  }
+
+  private askToLeave() {
+    if (this.s.phase === 'over' || this.ses.ended) return this.ses.quit();
+    if (this.root.querySelector('.sure')) return;
+    const d = document.createElement('dialog'), local = this.ses.mode === 'hotseat' || this.ses.mode === 'ai';
+    d.className = 'sure';
+    d.setAttribute('aria-labelledby', 'sure');
+    d.innerHTML = `<h2 id="sure">Are you sure you want to leave?</h2><p>${local ? 'Your game is saved. You can pick it up again from the menu.' : 'The game will end for both players.'}</p>
+      <div class="acts"><button class="main" data-act="stay-here" autofocus>Keep playing</button><button data-act="leave">Leave the match</button></div>`;
+    this.q('.game').append(d);
+    d.addEventListener('close', () => d.remove());
+    d.showModal();
+  }
+
+  private adopt(s: GameState) {
+    this.shown = s;
+    this.staged = null;
     if (s.seq !== this.lastSeq) {
       this.lastSeq = s.seq;
-      this.ghost = null; this.mode = null; this.error = ''; this.weapon = -1; this.look = null;
-      this.spell = -1; this.picks = []; this.boost = 0;
+      this.ghost = null; this.held = null; this.mode = null; this.loose = false; this.error = ''; this.weapon = -1; this.look = null; this.tape = null;
+      this.spell = -1; this.picks = []; this.boost = 0; this.before = null; this.lastClick = null;
+      this.reaches.clear();
       const u = this.unit(this.sel);
       if (s.active) this.sel = s.active.unit;
       else if (!u || u.owner !== actor(s) || u.activated || u.status === 'dead' || s.phase !== 'play') this.sel = null;
@@ -115,7 +437,10 @@ export class GameView {
   }
 
   private cancel() {
-    if (this.ghost) this.ghost = null;
+    if (this.table?.dragging) return this.table.undrag();
+    if (this.table?.measuring) { this.table.measuring = false; this.tape = null; }
+    else if (this.ghost && this.loose) { this.ghost = null; this.mode = null; this.loose = false; }
+    else if (this.ghost) this.ghost = null;
     else if (this.mode) this.mode = null;
     else if (!this.s.active) this.sel = this.s.phase === 'play' ? null : this.sel;
     this.look = null;
@@ -124,27 +449,153 @@ export class GameView {
 
   // ---- Input ----
 
-  private onBoard(e: MouseEvent) {
-    const m = this.svg.getScreenCTM();
-    if (!m) return;
-    const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-    const p = { x: q.x, y: q.y };
-    const hit = this.s.units.filter(u => u.status === 'board')
-      .map(u => ({ u, d: Math.min(...u.models.map(k => dist(k, p))) - baseRadius(u.def) }))
-      .filter(h => h.d <= 0.35).sort((a, b) => a.d - b.d)[0]?.u ?? null;
+  private onKey(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.('input, select, textarea')) return;
+    // Open dialogs handle their own keys.
+    if (this.root.querySelector('dialog[open]')) return;
+    if (e.key === 'Escape') this.cancel();
+    const act = { KeyM: 'measure', KeyT: 'above', KeyR: 'home', KeyP: 'panel' }[e.code];
+    if (act) this.root.querySelector<HTMLElement>(`[data-act=${act}]`)?.click();
+  }
+
+  private canDrag(id: string): boolean {
+    if (id === OBJECTIVE) return this.mine && this.s.phase === 'objectives' && this.ghost?.action.t === 'objective';
+    const s = this.s, u = this.unit(id);
+    if (!u || !this.mine) return false;
+    const pend = s.pending[0];
+    if (pend) return pend.unit === id && pend.t !== 'strikeBack' && pend.t !== 'dispel';
+    if (s.phase !== 'play') return placeable(s, actor(s)).includes(u);
+    return !s.active && u.owner === actor(s) && u.status === 'board' && !u.activated && !u.shaken && !unitHas(u, 'Immobile');
+  }
+
+  /** A unit is being carried over the table. Nothing is final until Confirm. */
+  private onDrag(id: string, p: Pt, over: string | null, done: boolean) {
+    if (!this.canDrag(id)) return;
+    this.before ??= { ghost: this.ghost, mode: this.mode, loose: this.loose, sel: this.sel };
+    if (id === OBJECTIVE) return this.dragObjective(p, done);
+    const s = this.s, u = this.unit(id);
+    if (!u) return;
+    if (this.sel !== id && !s.pending.length) { this.sel = id; this.mode = null; }
+    this.look = null; this.error = ''; this.tape = null;
+    this.tip(null);
+    if (s.pending.length || s.phase !== 'play') {
+      this.ghost = null;
+      this.tryBoard(p, null);
+    } else this.planMove(u, p, this.unit(over));
+    const g = this.ghost as Ghost | null;
+    this.held = done ? null : { unit: id, to: g?.to ?? p, bad: g ? '' : this.error };
+    if (done) { this.before = null; this.draw(); } else this.drawTable();
+  }
+  private dragObjective(p: Pt, done: boolean) {
+    this.error = canPlaceObjective(this.s, p) ? '' : NOT_THERE;
+    // Dropped where it can't go, it returns to where it was.
+    if (done) {
+      this.ghost = this.error ? this.before!.ghost : this.objectiveAt(p);
+      this.before = this.held = null;
+      this.draw();
+    } else { this.held = { unit: OBJECTIVE, to: p, bad: this.error }; this.tip(null); this.drawTable(); }
+  }
+  private objectiveAt(to: Pt): Ghost { return { to, path: null, action: { t: 'objective', to }, note: 'Objective here' }; }
+
+  /** The drag was called off: everything goes back to how it was. */
+  private undrag() {
+    if (this.before) Object.assign(this, this.before);
+    this.before = this.held = this.tape = null;
+    this.look = null;
+    this.error = '';
+    this.draw();
+  }
+
+  /** Works out from where a unit is held whether that is an advance, a rush or a charge. */
+  private planMove(u: Unit, p: Pt, over: Unit | null) {
+    this.ghost = null;
+    const free = !this.mode || this.loose;
+    if (over && over.owner !== u.owner && (free || this.mode === 'charge')) {
+      if (!u.def.weapons.some(isMelee) && !val(u.def, 'Impact')) { this.error = 'This unit has no melee attacks.'; return; }
+      this.mode = 'charge'; this.loose ||= free;
+      this.aimCharge(u, over);
+      return;
+    }
+    if (this.mode === 'charge' && !free) { this.error = 'Drop it on an enemy to charge.'; return; }
+    for (const m of free ? ['advance', 'rush'] as const : [this.mode as 'advance' | 'rush']) {
+      this.mode = m; this.loose ||= free;
+      // The shaded area is already worked out, so use it to rule places out quickly.
+      if (this.reachOf(u, m).some(n => dist(n, p) < 0.8) && this.aimMove(u, p, m)) return;
+    }
+    this.error = 'Out of reach, or too close to something.';
+  }
+
+  private onMeasure(a: Pt, b: Pt, from: Unit | null, to: Unit | null) {
+    const on = (u: Unit | null) => (u?.status === 'board' ? u : null);
+    const x = on(from), y = on(to);
+    // Between units, measure from the nearest base edge to the nearest base edge, like the rules do.
+    const near = (u: Unit, p: Pt) => u.models.reduce((m, k) => (dist(k, p) < dist(m, p) ? k : m));
+    const edge = (u: Unit, p: Pt): Pt => { const m = near(u, p), d = dist(m, p), k = Math.min(1, baseRadius(u.def) / (d || 1)); return { x: m.x + (p.x - m.x) * k, y: m.y + (p.y - m.y) * k }; };
+    if (x && y && x !== y) {
+      let pair: [Pt, Pt] = [x.models[0], y.models[0]];
+      for (const m of x.models) for (const n of y.models) if (dist(m, n) < dist(...pair)) pair = [m, n];
+      this.tape = { pts: [edge(x, pair[1]), edge(y, pair[0])], text: `${gap(x, y).toFixed(1)}", ${this.sees(x, y) ? 'in sight' : 'no line of sight'}`, taut: true };
+    } else {
+      const s = x && x !== y ? edge(x, b) : a, e = y && x !== y ? edge(y, a) : b;
+      const d = x && x !== y ? gapTo(x, b) : y && x !== y ? gapTo(y, a) : dist(a, b);
+      this.tape = { pts: [s, e], text: `${d.toFixed(1)}"`, taut: true };
+    }
+    this.drawTable();
+  }
+  private sees(a: Unit, b: Unit) {
+    return a.models.some(m => b.models.some(n => visiblePoints(m, n, baseRadius(b.def), this.s.terrain) > 0));
+  }
+
+  private onHover(p: Pt | null, u: Unit | null, x: number, y: number) {
+    if (!p || this.held) return this.tip(null);
+    const me = this.unit(this.s.active?.unit ?? this.sel);
+    if (u) {
+      const far = me && me !== u && me.status === 'board' && u.status === 'board' ? ` <span>${gap(me, u).toFixed(1)}" from ${esc(me.def.name)}${me.owner !== u.owner ? `, ${this.sees(me, u) ? 'in sight' : 'no line of sight'}` : ''}</span>` : '';
+      return this.tip(`<b>${esc(u.def.name)}</b>${far}`, x, y);
+    }
+    const t = this.s.terrain.find(k => ptInside(p, k)), info = t && infoOf(t);
+    this.tip(info ? `<b>${info.name}${t!.kind === 'high' ? ` ${num(t!.h)}" high` : ''}</b> <span>${info.text}</span>` : null, x, y);
+  }
+  private tip(html: string | null, x = 0, y = 0) {
+    const el = this.q('.tip') as HTMLElement;
+    el.hidden = !html;
+    if (!html) return;
+    el.innerHTML = html;
+    el.style.left = `${Math.min(x + 14, innerWidth - el.offsetWidth - 8)}px`;
+    el.style.top = `${Math.min(y + 18, innerHeight - el.offsetHeight - 8)}px`;
+  }
+
+  private onBoard(p: Pt, hit: Unit | null) {
+    if (hit && hit.status !== 'board') {
+      if (this.mine && placeable(this.s, actor(this.s)).includes(hit)) { this.sel = hit.id; this.look = null; this.ghost = null; } else this.look = hit.id;
+      return this.draw();
+    }
     this.error = '';
     if (this.mine && this.tryBoard(p, hit)) { this.draw(); return; }
     if (hit) {
       if (this.mine && this.s.phase === 'play' && !this.s.active && !this.s.pending.length && hit.owner === actor(this.s) && !hit.activated) {
         this.sel = hit.id; this.look = null; this.mode = null; this.ghost = null;
       } else this.look = hit.id;
-    } else this.look = null;
+    } else {
+      this.look = null;
+      const t = this.s.terrain.find(k => ptInside(p, k)), at = this.table?.screen(p);
+      const info = t && infoOf(t);
+      if (info && at) openAt(info.name, at.x, at.y);
+    }
     this.draw();
   }
 
   /** Handles a click that means something in the current step. Returns false to fall back to inspecting. */
   private tryBoard(p: Pt, hit: Unit | null): boolean {
     const s = this.s, by = actor(s), g = this.ghost;
+    if (s.phase === 'objectives') {
+      // Only a real double click places it, because clicking around to try spots out is common here.
+      const t = performance.now(), c = this.lastClick, twice = !!c && t - c.t < DOUBLE && dist(c.p, p) < 1.5;
+      this.lastClick = { p, t };
+      if (twice && g) { this.send(g.action); return true; }
+      if (canPlaceObjective(s, p)) this.ghost = this.objectiveAt(p); else this.error = NOT_THERE;
+      return true;
+    }
     // A second click on the same spot confirms, so a stray first click never commits.
     if (g && !('target' in g.action) && dist(g.to, p) < 0.7) { this.send(g.action); return true; }
     const pend = s.pending[0];
@@ -157,11 +608,6 @@ export class GameView {
       if (!canNudge(s, u, to, max, push)) { this.error = 'No room there. Units stay 1" apart, off solid terrain, and pay to climb.'; return true; }
       const drop = push ? dropTo(s, u, to) : 0;
       this.ghost = { to, path: null, action: { t: 'move', to }, note: `${dist(from, to).toFixed(1)}"${drop ? `, falls ${drop}"` : ''}` };
-      return true;
-    }
-    if (s.phase === 'objectives') {
-      if (!canPlaceObjective(s, p)) { this.error = 'Objectives go in the middle strip, over 9" apart and off solid terrain.'; this.ghost = null; return true; }
-      this.ghost = { to: p, path: null, action: { t: 'objective', to: p }, note: 'Objective here' };
       return true;
     }
     const u = this.unit(this.sel);
@@ -189,20 +635,27 @@ export class GameView {
       return true;
     }
     if (hit && hit.id !== u.id) return false;
-    const max = moveOf(u, this.mode);
+    this.loose = false;
+    if (!this.aimMove(u, p, this.mode)) { this.error = 'Out of reach, or too close to something.'; this.ghost = null; }
+    return true;
+  }
+
+  /** Plans a move to `p`, or to the closest legal spot near it. */
+  private aimMove(u: Unit, p: Pt, mode: 'advance' | 'rush'): boolean {
+    const s = this.s, max = moveOf(u, mode);
     let path = pathTo(s, u, p, max);
     if (!path) {
       // Forgive near misses: snap to the closest legal spot within an inch or so.
-      const near = reach(s, u, max).map(n => ({ n, d: dist(n, p) })).sort((a, b) => a.d - b.d)[0];
+      const near = this.reachOf(u, mode).map(n => ({ n, d: dist(n, p) })).sort((a, b) => a.d - b.d)[0];
       if (near && near.d <= 1.25) {
         p = { x: near.n.x, y: near.n.y };
         path = pathTo(s, u, p, max);
       }
     }
-    if (!path) { this.error = 'Out of reach, or too close to something.'; this.ghost = null; return true; }
+    if (!path) return false;
     this.ghost = {
-      to: p, path, action: { t: 'activate', unit: u.id, action: this.mode, to: p },
-      note: `${path.len.toFixed(1)}"${path.difficult ? ', difficult ground' : ''}${path.dangerous || inMines(s, u) ? ', dangerous ground' : ''}${this.jumpNote(path, u)}`,
+      to: p, path, action: { t: 'activate', unit: u.id, action: mode, to: p },
+      note: `${mode === 'rush' ? 'Rush' : 'Advance'} ${path.len.toFixed(1)}"${path.difficult ? ', difficult ground' : ''}${path.dangerous || inMines(s, u) ? ', dangerous ground' : ''}${this.jumpNote(path, u)}`,
     };
     return true;
   }
@@ -241,9 +694,23 @@ export class GameView {
     if (!b) return;
     const id = b.dataset.id ?? '', u = this.unit(this.sel);
     switch (b.dataset.act) {
-      case 'quit': return this.ses.quit();
+      case 'quit': return this.askToLeave();
+      case 'leave': return this.ses.quit();
+      case 'stay-here': return (b.closest('dialog') as HTMLDialogElement).close();
+      case 'begin': return this.begin();
       case 'rematch': return this.ses.rematch?.();
       case 'tab': this.tab = id as 'log' | 'units'; break;
+      case 'measure': if (this.table) { this.table.measuring = !this.table.measuring; this.tape = null; } break;
+      case 'above': return this.table?.home(true, true);
+      case 'home': return this.table?.home();
+      case 'dice': {
+        const all = Object.keys(DICE) as DiceMode[];
+        this.dice = all[(all.indexOf(this.dice) + 1) % all.length];
+        keep('dice', this.dice);
+        if (this.dice !== 'throw') this.tray?.skip();
+        break;
+      }
+      case 'panel': this.open = !this.open; keep('panel', this.open ? 'open' : 'shut'); this.fit(); break;
       case 'look': {
         const t = this.unit(id);
         if (this.mine && t && placeable(this.s, actor(this.s)).includes(t)) { this.sel = id; this.look = null; this.ghost = null; }
@@ -256,7 +723,7 @@ export class GameView {
         if (!this.mine) return;
         switch (b.dataset.act) {
           case 'hold': if (u) return this.send({ t: 'activate', unit: u.id, action: 'hold' }); break;
-          case 'mode': this.mode = id as typeof this.mode; this.ghost = null; this.error = ''; this.look = null; break;
+          case 'mode': this.mode = id as typeof this.mode; this.loose = false; this.ghost = null; this.error = ''; this.look = null; break;
           case 'aim': { const t = this.unit(id); if (u && t) this.aimCharge(u, t); break; }
           case 'confirm': if (this.ghost) return this.send(this.ghost.action); break;
           case 'cancel': return this.cancel();
@@ -285,13 +752,18 @@ export class GameView {
   // ---- Drawing ----
 
   private draw() {
+    this.drawTable();
+    this.drawText();
+  }
+  /** Everything but the table. */
+  private drawText() {
     this.drawBar();
-    this.drawBoard();
+    this.drawTools();
     render(this.q('.prompt'), this.promptHtml());
     const u = this.unit(this.look ?? this.sel);
     render(this.q('.detail'), u ? unitCard(u.def, u, this.s.spells[u.owner]) : this.legendHtml());
     render(this.q('.tabs'), (['log', 'units'] as const).map(t =>
-      `<button data-act="tab" data-id="${t}" aria-pressed="${this.tab === t}">${t === 'log' ? 'Battle log' : 'Units'}</button>`).join(''));
+      `<button data-act="tab" data-id="${t}" aria-pressed="${this.tab === t}">${t === 'log' ? 'Battle log' : 'Units'}</button>`).join('') + '<button class="quiet hide" data-act="panel" title="Hide the battle log and unit details (P)">Hide</button>');
     const feed = this.q('.feed');
     render(feed, this.tab === 'log' ? this.logHtml() : this.rosterHtml());
     if (this.tab === 'log') feed.scrollTop = 0;
@@ -307,102 +779,107 @@ export class GameView {
       <button class="quiet" data-act="quit">Leave</button>`);
   }
 
-  private terrainSvg(t: Terrain): string {
-    const x = num(t.x), y = num(t.y), w = num(t.hw), h = num(t.hh);
-    const shape = (cls: string, k = 0) => t.round
-      ? `<circle class="${cls}" cx="${x}" cy="${y}" r="${w - k}"/>`
-      : `<rect class="${cls}" x="${x - w + k}" y="${y - h + k}" width="${2 * (w - k)}" height="${2 * (h - k)}" rx=".25"/>`;
-    const info = Object.hasOwn(TERRAIN_INFO, t.kind) ? TERRAIN_INFO[t.kind] : null;
-    if (!info) return '';
-    let art = '';
-    if (t.kind === 'block') art = shape('block') + shape('block-top', 0.28);
-    else if (t.kind === 'woods') art = shape('woods') + [0, 1, 2, 3, 4, 5].map(i => {
-      const a = i * 1.047 + x, r = w * 0.58;
-      return `<circle class="cap" cx="${num(x + Math.cos(a) * r)}" cy="${num(y + Math.sin(a) * r)}" r="${num(0.45 + ((i * 7 + x) % 3) * 0.14)}"/>`;
-    }).join('') + `<circle class="cap" cx="${x}" cy="${y}" r=".7"/>`;
-    else if (t.kind === 'ruin') art = shape('ruin') + `<path class="wall" d="M${x - w} ${y + h * 0.3}V${y - h}H${x + w * 0.4}M${x + w} ${y - h * 0.2}V${y + h}H${x - w * 0.3}"/>`;
-    else if (t.kind === 'high') art = shape(num(t.h) > 3 ? 'high tall' : 'high') + shape('high-top', 0.3)
-      + `<text class="height" x="${x}" y="${y + 0.35}">${num(t.h)}"</text>`;
-    else if (t.kind === 'rubble') art = shape('rubble');
-    else art = shape('mines');
-    return `<g><title>${info.name}${t.kind === 'high' ? ` ${num(t.h)}" high` : ''}: ${info.text}</title>${art}</g>`;
+  private drawTools() {
+    const b = (act: string, text: string, title: string, on?: boolean) =>
+      `<button data-act="${act}" title="${title}" ${on === undefined ? '' : `aria-pressed="${on}"`}>${text}</button>`;
+    render(this.q('.tools'), b('measure', 'Measure', 'Drag between two points or units (M)', !!this.table?.measuring)
+      + b('above', 'From above', 'Look straight down (T)') + b('home', 'Reset view', 'Back to your seat (R)')
+      + b('dice', `Dice: ${DICE[this.dice]}`, 'Throw your own dice, have them thrown for you, or only list the results')
+      + `<details class="keys"><summary>Controls</summary><dl><dt>Drag a unit</dt><dd>Move or deploy it</dd><dt>${MARK.ranged}</dt><dd>Could be shot from there</dd><dt>${MARK.melee}</dt><dd>Could be charged instead</dd><dt>Drag the table</dt><dd>Turn</dd>
+        <dt>Right-drag, WASD</dt><dd>Slide</dd><dt>Right-click while dragging</dt><dd>Put it back</dd><dt>Wheel, pinch</dt><dd>Zoom</dd><dt>Q and E</dt><dd>Turn</dd><dt>Space</dt><dd>Throw dice, or skip</dd></dl></details>`);
   }
 
-  private reachOf(u: Unit): string {
-    if (!this.mode || this.mode === 'charge') return '';
-    return reach(this.s, u, moveOf(u, this.mode)).map(n => `M${n.x - 0.25} ${n.y - 0.25}h.5v.5h-.5z`).join('');
+  /** Lays the page out for the side panel being open or shut. */
+  private fit() {
+    this.root.querySelector('.game')!.classList.toggle('wide', !this.open);
+    const p = this.q('.panel') as HTMLElement;
+    this.table?.cover(this.open && innerWidth > 960 ? p.offsetWidth : 0);
   }
 
-  private drawBoard() {
-    const s = this.s, by = actor(s), u = this.unit(this.sel);
-    const zones = s.phase === 'deploy' || s.phase === 'scout' || s.phase === 'objectives';
-    this.q('.zones').innerHTML = zones ? `<rect class="p1" width="48" height="12"/><rect class="p0" y="36" width="48" height="12"/>` : '';
-    if (!this.q('.terrain').childElementCount) this.q('.terrain').innerHTML = s.terrain.map(t => this.terrainSvg(t)).join('');
+  private reachOf(u: Unit, mode: 'advance' | 'rush'): Pt[] {
+    const k = `${u.id}/${mode}`;
+    if (!this.reaches.has(k)) this.reaches.set(k, reach(this.s, u, moveOf(u, mode)));
+    return this.reaches.get(k)!;
+  }
 
-    this.reachPath = this.mine && u && this.mode ? this.reachOf(u) : '';
-    this.q('.reach').setAttribute('d', this.reachPath);
+  private drawTable() {
+    const at = this.staged, s = at?.state ?? this.s;
+    this.table?.sync(s, at ? { ...this.marks(s), pose: at.pose } : this.marks(s));
+  }
 
-    this.q('.marks').innerHTML = s.objectives.map((o, i) => {
-      const x = num(o.x), y = num(o.y);
-      return `<g class="obj ${o.owner === null ? '' : `p${num(o.owner)}`}"><circle class="zone" cx="${x}" cy="${y}" r="3"/>
-        <path d="M${x} ${y - 0.95}L${x + 0.95} ${y}L${x} ${y + 0.95}L${x - 0.95} ${y}Z"/><text x="${x}" y="${y + 0.32}">${i + 1}</text></g>`;
-    }).join('');
-
-    // Tokens are kept between draws so moves animate.
-    const layer = this.q('.units') as SVGGElement;
-    const live = new Set<string>();
+  /** Everything on the table that isn't part of the game state. */
+  private marks(s: GameState): Marks {
+    const by = actor(s), u = this.unit(this.sel), g = this.ghost, h = this.held, rings = new Map<string, Ring>();
     const act = s.active ? this.unit(s.active.unit) : null;
-    const canHit = (t: Unit) => this.mine && act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, t);
     const canPick = act && s.active!.stage === 'cast' && this.spell >= 0 ? spellTargets(s, act, s.spells[act.owner][this.spell]).map(t => t.id) : [];
-    for (const k of s.units) {
-      if (k.status !== 'board') continue;
-      const r = baseRadius(k.def);
-      const words = k.def.name.trim().split(/\s+/);
-      const tag = (words.length > 1 ? words[0][0] + words[1][0] : k.def.name.slice(0, 2)).toUpperCase();
-      k.models.forEach((m, i) => {
-        const key = `${k.id}/${i}`;
-        live.add(key);
-        let g = this.tokens.get(key);
-        if (!g) {
-          g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-          this.tokens.set(key, g);
-          layer.append(g);
-        }
-        const cls = ['tok', `p${num(k.owner)}`, k.activated ? 'done' : '', k.shaken ? 'shaken' : '',
-          k.id === this.sel ? 'sel' : '', k.id === this.look || this.picks.includes(k.id) ? 'look' : '', canHit(k) || (this.mine && canPick.includes(k.id)) ? 'hit' : '',
-          this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && !k.activated ? 'can' : ''].join(' ');
-        g.setAttribute('class', cls);
-        g.style.transform = `translate(${num(m.x)}px,${num(m.y)}px)`;
-        const left = k.def.tough - m.w;
-        g.innerHTML = `<title>${esc(k.def.name)}</title><circle class="halo" r="${r + 0.28}"/>
-          ${k.owner === 0 ? `<circle class="base" r="${r}"/>` : `<circle class="base" r="${r}"/><circle class="inner" r="${r * 0.8}"/>`}
-          <text style="font-size:${r * 0.95}px" y="${r * 0.33}">${esc(tag)}</text>
-          ${k.def.tough > 1 ? `<g class="hp"><circle cx="${r * 0.8}" cy="${r * 0.8}" r=".36"/><text x="${r * 0.8}" y="${r * 0.8 + 0.19}">${num(left)}</text></g>` : ''}
-          ${k.shaken && i === 0 ? `<text class="flag" y="${-r - 0.25}">Shaken</text>` : ''}`;
-      });
+    const charging = this.mine && u && this.mode === 'charge' && !g ? foesOf(s, u).filter(t => this.chargeable(u, t)).map(t => t.id) : [];
+    // Outlines take the place of rings while two units fight.
+    for (const k of this.fight ? [] : s.units) {
+      if (k.id === this.look || this.picks.includes(k.id)) rings.set(k.id, 'look');
+      else if (k.id === this.sel) rings.set(k.id, 'sel');
+      else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
+      else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && k.status === 'board' && !k.activated)) rings.set(k.id, 'can');
     }
-    for (const [k, g] of this.tokens) if (!live.has(k)) { g.remove(); this.tokens.delete(k); }
-
-    let over = '';
-    if (this.mine && act && s.active!.stage === 'shoot' && this.weapon >= 0) {
-      const w = act.def.weapons[this.weapon], m = act.models[0];
-      over += `<circle class="range" cx="${num(m.x)}" cy="${num(m.y)}" r="${num(w.range + baseRadius(act.def))}"/>`;
+    const out: Marks = { rings, pose: null, reach: [], circles: [], tape: this.tape, objective: null, aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight };
+    if (s.phase === 'objectives') out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
+    if (this.mine && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
+      out.threats = this.threats(u, h, g);
+      if (this.firing(u, h)) for (const r of new Set(this.guns(u).map(w => w.range)))
+        out.circles.push({ at: g?.to ?? u.models[0], r: num(r + baseRadius(u.def)), color: '#ffcf5c' });
     }
-    const g = this.ghost;
-    if (g) {
-      const pts = g.path?.pts;
-      if (pts) over += `<path class="route" d="M${pts.map(p => `${num(p.x)} ${num(p.y)}`).join('L')}"/>`;
-      if (g.action.t === 'objective') over += `<circle class="ghost" cx="${num(g.to.x)}" cy="${num(g.to.y)}" r="1"/><circle class="route" cx="${num(g.to.x)}" cy="${num(g.to.y)}" r="9"/>`;
-      else {
-        const mover = this.unit(s.pending[0]?.unit ?? this.sel);
-        if (mover) {
-          const a = mover.models[0];
-          const spots = a ? mover.models.map(m => ({ x: g.to.x + m.x - a.x, y: g.to.y + m.y - a.y })) : formation(g.to, mover.def.models, baseRadius(mover.def));
-          over += spots.map(p => `<circle class="ghost p${num(mover.owner)}" cx="${num(p.x)}" cy="${num(p.y)}" r="${baseRadius(mover.def)}"/>`).join('');
-        }
-      }
+    if (this.mine && u && !s.active && s.phase === 'play' && this.mode && this.mode !== 'charge') {
+      out.reach.push({ at: this.reachOf(u, this.mode), color: this.mode === 'rush' ? '#f0a860' : '#fff0b8' });
     }
-    this.q('.over').innerHTML = over;
+    if (this.mine && act && s.active!.stage === 'shoot' && this.weapon >= 0)
+      out.circles.push({ at: act.models[0], r: num(act.def.weapons[this.weapon].range + baseRadius(act.def)), color: '#ffcf5c' });
+    if (act) {
+      const foe = this.unit(s.active!.targets.at(-1) ?? s.active!.foe);
+      if (foe?.models.length) out.aim = { unit: act.id, at: foe.models[0] };
+    }
+    if (g?.action.t === 'objective') {
+      out.objective = h?.to ?? g.to;
+      out.circles.push({ at: out.objective, r: 9, color: '#efe6cd' });
+      if (h?.bad) out.tape = { pts: [g.to, h.to], text: 'Not here', bad: true, taut: true };
+    }
+    const id = h?.unit ?? (g && g.action.t !== 'objective' ? s.pending[0]?.unit ?? this.sel : null), mover = this.unit(id);
+    if (mover) {
+      const to = h?.to ?? g!.to, from = mover.models[0];
+      out.pose = { unit: mover.id, to, route: g?.path?.pts ?? null, bad: !!h?.bad, held: !!h };
+      if (h?.bad) out.tape = { pts: [from ?? to, to], text: h.bad, bad: true, taut: true };
+      else if (g && from) out.tape = { pts: g.path?.pts ?? [from, to], text: g.note };
+      if (g && this.mode === 'charge' && this.look) { const t = this.unit(this.look); if (t?.models.length) out.aim = { unit: mover.id, at: t.models[0] }; }
+    }
+    return out;
+  }
+  /** Everywhere an objective could go. */
+  private freeGround(s: GameState): Pt[] {
+    const out: Pt[] = [];
+    for (let x = 0.25; x < BOARD; x += 0.5) for (let y = ZONE + 0.25; y < BOARD - ZONE; y += 0.5) if (canPlaceObjective(s, { x, y })) out.push({ x, y });
+    return out;
+  }
+  /**
+   * Who the unit could charge, and who it could shoot from where it stands or is being moved to. This is only ever shown
+   * above the enemies themselves: as on a real table, a target you aren't looking at is yours to miss.
+   */
+  private threats(u: Unit, h: Held | null, g: Ghost | null): Marks['threats'] {
+    const out: Marks['threats'] = new Map(), fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
+    const as = this.firing(u, h), shots = as ? targetsFrom(this.s, u, g?.to ?? u.models[0], as) : [];
+    for (const t of foesOf(this.s, u)) {
+      const melee = fights && !unitHas(u, 'Immobile') && this.chargeable(u, t), ranged = shots.includes(t.id);
+      if (melee || ranged) out.set(t.id, { melee, ranged });
+    }
+    return out;
+  }
+  /** The action the unit would shoot with as things are planned, or null if it couldn't. Without a plan it would hold. */
+  private firing(u: Unit, h: Held | null): 'hold' | 'advance' | 'rush' | null {
+    if (h?.bad || this.mode === 'charge' || (this.mode === 'rush' && !unitHas(u, 'Quick Shot'))) return null;
+    return this.mode ?? 'hold';
+  }
+  private guns(u: Unit) { return u.def.weapons.filter((w, i) => isRanged(w) && !u.spent.includes(i)); }
+  private chargeable(u: Unit, t: Unit) {
+    const k = `${u.id}>${t.id}`;
+    if (!this.reaches.has(k)) this.reaches.set(k, chargePath(this.s, u, t, moveOf(u, 'charge')) ? [t.models[0]] : []);
+    return this.reaches.get(k)!.length > 0;
   }
 
   private promptHtml(): string {
@@ -413,10 +890,11 @@ export class GameView {
       const w = s.winner;
       return `<h2>${w === 'draw' || w === null ? 'A draw' : `${esc(s.names[w])} wins`}</h2>
         <p>${this.ses.notice ? esc(this.ses.notice) : `${s.units.some(u => u.owner === 0 && u.status !== 'dead') && s.units.some(u => u.owner === 1 && u.status !== 'dead') ? '' : 'The enemy team was wiped out. '}Objectives held: ${a} to ${b}.`}</p>
-        <div class="acts">${this.ses.rematch ? '<button class="main" data-act="rematch">Play again</button>' : this.ses.mode === 'guest' ? '<p>The host can start another game.</p>' : ''}
-        <button data-act="quit">Back to menu</button></div>`;
+        ${this.finale ? '' : `<div class="acts">${this.endActs(false)}</div>`}`;
     }
     if (this.ses.ended) return `<h2>Game ended</h2><p>${esc(this.ses.notice)}</p><div class="acts"><button class="main" data-act="quit">Back to menu</button></div>`;
+    if (this.rolling === 'walk' || this.queue.length) return '<h2>Watch the table</h2>';
+    if (this.rolling) return `<h2>Rolling dice</h2><p>${this.dice === 'throw' ? 'Pick your dice up in the tray, swing them and let go. You can also carry them out and throw them across the battlefield. ' : ''}Click the tray to skip ahead.</p>`;
     if (this.ses.notice) return `<h2>Please wait</h2><p>${esc(this.ses.notice)}</p>`;
     const by = actor(s), name = esc(s.names[by]);
     if (!this.mine) return `<h2>${name} is deciding</h2><p>Click any unit to see its card.</p>`;
@@ -429,7 +907,7 @@ export class GameView {
     if (pend) {
       const u = this.unit(pend.unit)!;
       if (pend.t === 'strikeBack') return head('strike back?', `${esc(u.def.name)} was charged. Striking back leaves it Fatigued, hitting only on 6s in melee for the rest of the round.`)
-        + `<div class="acts"><button class="main" data-act="strike" data-id="yes">Strike back</button><button data-act="strike" data-id="no">Hold off</button></div>`;
+        + `<div class="acts"><button class="main" data-act="strike" data-id="yes">Strike back</button><button data-act="strike" data-id="no" data-plain>Hold off</button></div>`;
       if (pend.t === 'dispel') {
         const x = s.spells[u.owner][pend.spell], max = Math.min(6, spare(s, u, by));
         const odds = (n: number) => Math.round(((7 - castNeed(u, pend.boost - n)) / 6) * 100);
@@ -437,35 +915,37 @@ export class GameView {
           + `<div class="pick">${Array.from({ length: max + 1 }, (_, n) => `<button data-act="dispel" data-id="${n}">${n ? `Spend ${n}` : 'Let it through'} <small>${odds(n)}% to work</small></button>`).join('')}</div>`;
       }
       return head(pend.t === 'push' ? 'push the enemy' : pend.t === 'skirmish' ? 'hit and run' : 'consolidate', pend.t === 'push'
-        ? `Click where to push ${esc(u.def.name)}, up to 2" away.` : `Click where ${esc(u.def.name)} should move, up to 3".`)
+        ? `Drag it, or click where to push ${esc(u.def.name)}, up to 2" away.` : `Drag ${esc(u.def.name)}, or click where it should move, up to 3".`)
         + err + confirm + (g ? '' : '<div class="acts"><button data-act="stay">Leave it there</button></div>');
     }
     const u = this.unit(this.sel);
-    if (s.phase === 'objectives') return head('place an objective', `Click the middle of the board. ${s.objectives.length} of ${num(s.objectivesTotal)} placed.`) + err + confirm;
+    if (s.phase === 'objectives') return head('place an objective', `${g ? 'Drag it to adjust' : 'Click the glowing area to try a spot'}. ${s.objectives.length} of ${num(s.objectivesTotal)} placed.`) + err
+      + (g ? `<div class="acts"><button class="main" data-act="confirm">Place it here</button><button data-act="cancel">Cancel</button></div>` : '')
+      + '<p class="aside">(double-click the board to place it right away)</p>';
     if (s.phase !== 'play') {
       const list = placeable(s, by);
       const t = { deploy: 'deploy a unit', scout: 'deploy a Scout', ambush: 'bring in an Ambush unit', over: '' }[s.phase as 'deploy'];
-      return head(t, `Pick a unit, then click the board. ${this.whyNotDeploy()}`) + err
+      return head(t, `Drag a unit onto the board, or pick one and click where it goes. ${this.whyNotDeploy()}`) + err
         + `<div class="pick">${list.map(k => `<button data-act="look" data-id="${esc(k.id)}" aria-pressed="${k.id === this.sel}">${esc(k.def.name)}</button>`).join('')}</div>`
         + (confirm || `<div class="acts">${s.phase === 'deploy' && u && (ambusher(u) || unitHas(u, 'Scout')) ? '<button data-act="reserve">Hold in reserve</button>' : ''}
           ${s.phase === 'deploy' ? '' : '<button data-act="pass">Not now</button>'}</div>`);
     }
     if (s.active?.stage === 'cast') return this.castHtml(head, err);
     if (s.active) return this.shootHtml(head, err);
-    if (!u) return head('choose a unit', 'Click one of your highlighted units to activate it.') + err;
+    if (!u) return head('choose a unit', 'Drag one of your ringed units to move it, or click it for all its options.') + err;
     if (u.shaken) return head('recover', `${esc(u.def.name)} is Shaken. It must spend this activation idle.`)
       + '<div class="acts"><button class="main" data-act="hold">Recover</button><button data-act="cancel">Pick another</button></div>';
 
     const stuck = unitHas(u, 'Immobile');
     const fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
-    const shoots = u.def.weapons.some((w, i) => isRanged(w) && !u.spent.includes(i));
+    const shoots = this.guns(u).length > 0;
     const mode = (m: 'advance' | 'rush' | 'charge', sub: string, off: boolean) =>
       `<button data-act="mode" data-id="${m}" aria-pressed="${this.mode === m}" ${off ? 'disabled' : ''}>${m[0].toUpperCase() + m.slice(1)} <small>${sub}</small></button>`;
     const menu = `<div class="modes"><button data-act="hold">Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
       ${mode('advance', `${moveOf(u, 'advance')}"${shoots ? ', then shoot' : ''}`, stuck)}
       ${mode('rush', `${moveOf(u, 'rush')}", no shooting`, stuck)}
       ${mode('charge', `${moveOf(u, 'charge')}", then fight`, stuck || !fights)}</div>`;
-    let hint = 'Choose an action.';
+    let hint = `${stuck ? 'Choose an action.' : 'Drag it to move or charge, or choose an action.'}${shoots ? ' Dashed rings show how far its weapons reach.' : ''}`;
     let targets = '';
     if (this.mode === 'charge') {
       const list = foesOf(s, u).filter(t => chargePath(s, u, t, moveOf(u, 'charge')));
@@ -474,7 +954,7 @@ export class GameView {
         const w = u.def.weapons.reduce((a, x) => a + (isMelee(x) ? expected(s, u, x, carriers(u, x), t, { melee: true, charging: true, hold: false }) : 0), 0);
         return `<button data-act="aim" data-id="${esc(t.id)}">${esc(t.def.name)} <small>about ${w.toFixed(1)} wounds</small></button>`;
       }).join('')}</div>`;
-    } else if (this.mode) hint = 'Click a shaded spot to move there.';
+    } else if (this.mode) hint = 'Click a shaded spot, or drag the unit there.';
     return head(esc(u.def.name), hint) + menu + err + targets + confirm;
   }
 
@@ -520,14 +1000,8 @@ export class GameView {
   }
 
   private legendHtml(): string {
-    const kinds = [...new Set(this.s.terrain.map(t => t.kind))].filter(k => Object.hasOwn(TERRAIN_INFO, k));
-    return `<ul class="legend">${kinds.map(k => {
-      const o = { block: '<rect class="block" width="2" height="2" rx=".2"/><rect class="block-top" x=".3" y=".3" width="1.4" height="1.4"/>',
-        woods: '<circle class="woods" cx="1" cy="1" r="1"/><circle class="cap" cx="1" cy="1" r=".5"/>',
-        ruin: '<rect class="ruin" width="2" height="2"/><path class="wall" d="M0 1.6V0h1.4"/>',
-        rubble: '<rect class="rubble" width="2" height="2"/>', mines: '<circle class="mines" cx="1" cy="1" r="1"/>', high: '<rect class="high" width="2" height="2" rx=".1"/>' }[k];
-      return `<li><svg viewBox="-.1 -.1 2.2 2.2" aria-hidden="true">${o}</svg><b>${TERRAIN_INFO[k].name}</b> ${TERRAIN_INFO[k].text}</li>`;
-    }).join('')}</ul>`;
+    const kinds = [...new Set(this.s.terrain.map(infoOf))].filter(k => !!k);
+    return `<ul class="legend">${kinds.map(k => `<li><b>${k.name}</b> ${k.text}</li>`).join('')}</ul>`;
   }
 
   private logHtml(): string {
@@ -545,7 +1019,7 @@ export class GameView {
     const list = (p: Player) => `<h3 class="p${p}">${esc(this.s.teams[p])}</h3><div class="roster">${this.s.units.filter(u => u.owner === p).map(u => {
       const st = u.status === 'dead' ? 'destroyed' : u.status === 'reserve' ? 'reserve' : u.status === 'waiting' ? 'not deployed'
         : [u.shaken ? 'shaken' : '', u.activated ? 'activated' : 'ready'].filter(Boolean).join(', ');
-      return `<button data-act="look" data-id="${esc(u.id)}" class="${u.status === 'dead' ? 'dead' : ''}">${esc(u.def.name)} <small>${st}</small></button>`;
+      return `<button data-act="look" data-plain data-id="${esc(u.id)}" class="${u.status === 'dead' ? 'dead' : ''}">${esc(u.def.name)} <small>${st}</small></button>`;
     }).join('')}</div>`;
     const first = this.ses.me ?? 0;
     return list(first) + list(other(first));

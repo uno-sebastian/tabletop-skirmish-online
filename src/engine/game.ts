@@ -3,9 +3,9 @@ import {
   type Action, type GameState, type Player, type Pt, type Team, type Unit,
 } from './types';
 import { ambusher, atHalf, baseRadius, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
-import { formation, gap, gapTo } from './geometry';
+import { formation, gap, gapTo, levelAt } from './geometry';
 import { d6, rand, roll } from './rng';
-import { makeTerrain } from './terrain';
+import { mapOf } from './maps';
 import {
   canDeploy, canPlaceObjective, canSlide, chargePath, dropTo, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
 } from './movement';
@@ -18,14 +18,14 @@ export class RuleError extends Error {}
 const must: (c: unknown, m: string) => asserts c = (c, m) => { if (!c) throw new RuleError(m); };
 
 const spellsOf = (t: Team) => structuredClone(t.spells?.length ? t.spells : COMMON_SPELLS);
-export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null): GameState {
+export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null, map = 'random'): GameState {
   const s: GameState = {
     v: STATE_VERSION, rng: seed | 0, seq: 0, phase: 'objectives', round: 0, turn: 0, first: 0,
-    finishedFirst: null, names, teams: [teams[0].name, teams[1].name], spells: [spellsOf(teams[0]), spellsOf(teams[1])], terrain: [], objectives: [],
+    finishedFirst: null, names, teams: [teams[0].name, teams[1].name], spells: [spellsOf(teams[0]), spellsOf(teams[1])], map: mapOf(map).id, salt: Math.floor(rand({ rng: (seed ^ 0x5bf03635) | 0 }) * 1000), terrain: [], objectives: [],
     objectivesTotal: 0, units: [], active: null, pending: [], passed: [false, false],
     deployLast, winner: null, log: [],
   };
-  s.terrain = makeTerrain(s);
+  s.terrain = mapOf(map).build(s);
   teams.forEach((t, p) => t.units.forEach((def, i) => s.units.push({
     id: `${p}-${i}`, owner: p as Player, def: withArmyRule(t, def), models: [], status: 'waiting',
     activated: false, shaken: false, fatigued: false, ambushRound: 0, spent: [], hurt: 0,
@@ -303,13 +303,14 @@ function jump(s: GameState, u: Unit, path: Path, j: Jump): boolean {
   if (ok) return true;
   const a = path.pts[j.i], b = path.pts[j.i + 1];
   shift(u, a);
-  fall(s, u, j.fall, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const top = Math.max(...u.models.map(m => levelAt(m, s.terrain)));
+  fall(s, u, j.fall, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.max(0, top - j.fall));
   return false;
 }
 
-/** Drops a unit to the ground near a point. One model takes the damage; the rest climb down after it. */
-function fall(s: GameState, u: Unit, height: number, near: Pt) {
-  const to = landing(s, u, near);
+/** Drops a unit to the ground, or to a storey at `level`, near a point. One model takes the damage; the rest climb down after it. */
+function fall(s: GameState, u: Unit, height: number, near: Pt, level: number) {
+  const to = landing(s, u, near, level);
   if (to) shift(u, to);
   if (height < FALL_MIN) return;
   const dice = roll(s, Math.ceil(height)), n = dice.filter(d => d <= 3).length;
@@ -525,7 +526,7 @@ function resolvePending(s: GameState, a: Action) {
     const drop = p.t === 'push' ? dropTo(s, u, a.to) : 0;
     shift(u, a.to);
     s.log.push({ k: 'info', p: p.player, text: p.t === 'push' ? `${u.def.name} is pushed back` : `${u.def.name} ${p.t === 'skirmish' ? 'slips away' : 'consolidates'}` });
-    if (drop) fall(s, u, drop, a.to);
+    if (drop) fall(s, u, drop, a.to, Math.min(...u.models.map(m => levelAt(m, s.terrain))));
   }
   s.pending.shift();
   if (!s.pending.length) endActivation(s);

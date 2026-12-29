@@ -58,7 +58,7 @@ describe('range, sight and targets', () => {
     rig(1);
     expect(() => reduce(h, { t: 'shoot', weapon: 2, target: 'u1' }, 0)).not.toThrow();
   });
-  rule('house.solid', 'bulkheads block sight', () => {
+  rule('house.solid', 'walls block sight', () => {
     expect(() => shoot({}, {}, [1], s => { s.terrain = [slab('block', 10, 14, 4, 0.75)]; })).toThrow();
   });
   rule('house.woods-sight', 'into and out of, not through', () => {

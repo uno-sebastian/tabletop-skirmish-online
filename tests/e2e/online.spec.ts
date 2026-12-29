@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { autoplay, state, strict } from './helpers';
+import { autoplay, begin, state, strict } from './helpers';
 
 /** Two separate browsers' worth of storage, over real WebRTC, with a local matchmaking server. */
 async function table(browser: Browser) {
@@ -8,6 +8,7 @@ async function table(browser: Browser) {
   await host.goto('/');
   await host.getByRole('button', { name: 'Host a game' }).click();
   await host.getByLabel('Your name').fill('Hal');
+  await host.locator('.maps label', { hasText: 'Overgrown quarter' }).click();
   await host.getByRole('button', { name: 'Get a code' }).click();
   const code = (await host.locator('.code').textContent())!;
   return { host, guest, code, clean: () => checks.forEach(c => c()) };
@@ -23,24 +24,35 @@ async function join(guest: Page, code: string) {
 test('host and guest play a whole game and then a rematch', async ({ browser }) => {
   const { host, guest, code, clean } = await table(browser);
   await join(guest, code);
+  await expect(guest.locator('.intro')).toContainText('Overgrown quarter');
   await autoplay(host);
   await autoplay(guest);
   await expect(host.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: 45_000 });
-  await expect(guest.locator('.prompt')).toContainText('The host can start another game');
+  await expect(guest.locator('.finale')).toContainText('The host can start another game');
+  // One side's victory is the other's defeat.
+  expect([await host.locator('.finale h2').textContent(), await guest.locator('.finale h2').textContent()].sort().join()).toMatch(/^(Defeat,Victory|A draw,A draw)$/);
   const [a, b] = [await state(host), await state(guest)];
   expect({ ...b, rng: 0 }).toEqual({ ...a, rng: 0 });
   await host.evaluate(() => clearInterval((window as any).bot));
   await guest.evaluate(() => clearInterval((window as any).bot));
   await host.getByRole('button', { name: 'Play again' }).click();
   await expect.poll(async () => (await state(guest)).phase).toBe('objectives');
+  // The same map again.
+  expect((await state(guest)).map).toBe('quarter');
+  expect((await state(guest)).terrain).toEqual(b.terrain);
   clean();
 });
 
 test('leaving ends the game for the other player', async ({ browser }) => {
   const { host, guest, code, clean } = await table(browser);
   await join(guest, code);
-  host.on('dialog', d => d.accept());
+  await begin(host);
   await host.getByRole('button', { name: 'Leave' }).click();
+  await expect(host.locator('.sure')).toContainText('end for both players');
+  await host.getByRole('button', { name: 'Keep playing' }).click();
+  await expect(host.locator('.sure')).toHaveCount(0);
+  await host.getByRole('button', { name: 'Leave' }).click();
+  await host.getByRole('button', { name: 'Leave the match' }).click();
   await expect(guest.locator('.prompt')).toContainText('The host left the game');
   clean();
 });

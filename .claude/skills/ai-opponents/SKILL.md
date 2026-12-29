@@ -16,7 +16,9 @@ An `AI` (`src/ai/shared.ts`) has `choose(state): Action`. It must:
 
 - be pure: same state, same action, and never change the state it is given
 - never read or advance `state.rng`. For randomness use `noise(state, 'label')`, which is repeatable
+  and differs between games through `state.salt`, also on a fixed map
 - answer every kind of decision, including `state.pending`. The easy way to list them is to read `official.choose`
+- cast, mend and resist spells: `state.active.stage === 'cast'`, and `dispel` in `state.pending`
 - decide in well under a second on a phone. Aim for under 300 ms on a desktop
 
 `tests/ai/match.test.ts` checks the first two for every registered AI, and `tests/ai/games*.test.ts` plays full games under
@@ -30,10 +32,11 @@ wording is open, the choice is recorded in the rule's `note`. Improvements belon
 ## Simulator
 
 ```
-npm run sim -- --a official --b tactical --games 60 --seed 1 --teams meridian,mire --json out.json
+npm run sim -- --a official --b tactical --games 60 --seed 1 --teams meridian,mire --map yard --json out.json
 ```
 
-- Each board is played twice with sides swapped, so keep `--games` even.
+- Each board is played twice with sides swapped, so keep `--games` even. An AI against itself plays each board once.
+- "slowest move" is 3 to 4 times what a player sees, because 8 games run at once. Time a single game to check the 300 ms aim.
 - The same options always give the same results.
 - "too close to call" means the difference is within the 95% margin. Use more games before claiming an improvement.
 - Compare a new version with the old one, not only with `official`. Beating a weak opponent proves little.

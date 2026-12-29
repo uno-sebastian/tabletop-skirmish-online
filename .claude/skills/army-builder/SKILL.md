@@ -14,7 +14,13 @@ description: How teams, units, weapons and points work in Wargame Online, includ
 | `tough` | 1 to 12 | Wounds each model takes before dying. Also sets base size: 1-2 small, 3-5 medium, 6+ large |
 | `models` | 1 to 5 | Every model has the same stats |
 | `rules` | | Unit rules, such as `{ "n": "Fear", "v": 1 }` |
+| `mini`, `paint` | see `src/data/minis.ts` | How it looks on the table. No effect on the rules. Without them a miniature is picked for it |
 | `weapons` | up to 6 | `range` 0 is melee. `count` is how many models carry it, if not all |
+
+A team can also have:
+
+- `armyRule`: one unit rule every unit gets. `withArmyRule` adds it when a game starts, and prices include it.
+- `spells`: up to 6, used by its Casters. Kinds are `hits`, `bless` and `curse`. Without any, Casters use `COMMON_SPELLS`.
 
 The limits are `LIMITS` in `src/data/storage.ts`. Five models is a real limit: the movement formation supports no more
 without checking coherency again.
@@ -32,15 +38,16 @@ costs over it. Never present our numbers as official.
 - Built-in: `src/data/teams.ts`. Original to this project. Do not add profiles or names from OPR's army books.
 - Player-made: `localStorage`, key `wargame.teams.v1`.
 - Every team from storage, a file or an opponent goes through `cleanTeam`, which rebuilds it from known fields. A new field
-  must be added there too or it silently disappears.
+  must be added there too or it silently disappears. Miniatures from earlier versions are renamed there with `OLD_MINIS`.
 
 ## Changing a built-in team
 
-1. Edit `src/data/teams.ts`. Points are worked out for you.
+1. Edit `src/data/teams.ts`. Points are worked out for you. Give a new unit its own look in `LOOKS`: a test checks that no two
+   kinds of unit in a team share both miniature and paint.
 2. `npm test` checks that the three teams stay within 10 points of each other and within the limits.
 3. Check balance both ways, since the AIs play very differently:
    `npm run sim -- --a tactical --b tactical --games 120` and the same with `official`.
-   Read "Team results". With about 80 games a team, only treat a gap of 15 or more wins over losses as real.
+   Read "Team results". Even 100 games a team can be off by 20 wins, so confirm on another `--seed` before changing anything.
 
 ## Tests
 

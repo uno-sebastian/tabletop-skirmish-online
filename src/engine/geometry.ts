@@ -1,5 +1,6 @@
 import { BOARD, type Pt, type Terrain, type Unit } from './types';
 import { baseRadius } from './rules';
+import { wallsOf } from './terrain';
 
 export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -23,8 +24,10 @@ export function baseInside(p: Pt, r: number, t: Terrain): boolean {
 
 /** Where a segment enters and leaves a rectangle, as fractions of its length, or null if it misses. */
 export function crossing(a: Pt, b: Pt, t: Terrain): [number, number] | null {
+  // Written without inner arrays because route finding calls this millions of times.
   let lo = 0, hi = 1;
-  for (const [s, d, c, h] of [[a.x, b.x - a.x, t.x, t.hw], [a.y, b.y - a.y, t.y, t.hh]]) {
+  for (let axis = 0; axis < 2; axis++) {
+    const s = axis ? a.y : a.x, d = axis ? b.y - a.y : b.x - a.x, c = axis ? t.y : t.x, h = axis ? t.hh : t.hw;
     if (Math.abs(d) < 1e-9) {
       if (Math.abs(s - c) > h) return null;
     } else {
@@ -82,7 +85,7 @@ export const gapTo = (u: Unit, p: Pt) =>
   Math.max(0, Math.min(...u.models.map(m => dist(m, p))) - baseRadius(u.def));
 
 /**
- * Can `from` see `to`? Solid blocks stop sight; woods can be seen into and out of, not through.
+ * Can `from` see `to`? Solid blocks and the walls of ruins stop sight; woods can be seen into and out of, not through.
  * Platforms stop sight between models that both stand lower than the platform.
  */
 export function clearRay(from: Pt, to: Pt, terrain: Terrain[]): boolean {
@@ -94,6 +97,9 @@ export function clearRay(from: Pt, to: Pt, terrain: Terrain[]): boolean {
       if (eye < (t.h ?? 0)) return false;
     } else if (t.kind === 'block') {
       if (segCrosses(from, to, t)) return false;
+    } else if (t.kind === 'ruin') {
+      const walls = wallsOf(t);
+      if (walls.length && segCrosses(from, to, t)) for (const w of walls) if (segCrosses(from, to, w)) return false;
     } else if (t.kind === 'woods') {
       if (!ptInside(from, t) && !ptInside(to, t) && segCrosses(from, to, t)) return false;
     }

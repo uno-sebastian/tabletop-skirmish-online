@@ -87,7 +87,8 @@ function standValue(s: GameState, u: Unit, gun: boolean, k: Weights): number {
 
 interface Option { score: number; action: Action }
 
-function bestActivation(s: GameState, u: Unit, k: Weights): Option {
+/** `floor` is the best score found so far for other units. Charges that can't beat it aren't worth a route search. */
+function bestActivation(s: GameState, u: Unit, k: Weights, floor: number): Option {
   if (u.shaken) return { score: 6, action: { t: 'activate', unit: u.id, action: 'hold' } };
   const gun = shooty(s, u), hasGun = reachOf(u) > 0;
   const here = standValue(s, u, gun, k);
@@ -108,6 +109,7 @@ function bestActivation(s: GameState, u: Unit, k: Weights): Option {
   if (rush) consider(rush.v, { t: 'activate', unit: u.id, action: 'rush', to: { x: rush.n.x, y: rush.n.y } });
 
   const max = moveOf(u, 'charge');
+  const charges: { t: Unit; score: number }[] = [];
   for (const t of foesOf(s, u)) {
     if (gap(u, t) > max) continue;
     const out = meleeOut(s, u, t, true);
@@ -116,16 +118,21 @@ function bestActivation(s: GameState, u: Unit, k: Weights): Option {
     const back = meleeOut(s, t, u, false) * left;
     const score = worth(t, out) * k.chargeDealt - worth(u, back) * k.chargeTaken + (out > back ? 8 : -6)
       + s.objectives.reduce((a, o) => a + (gapTo(t, o) <= 3 ? 12 : 0), 0);
-    if (score <= best.score) continue;
+    if (score > Math.max(best.score, floor)) charges.push({ t, score });
+  }
+  // Finding a route is the slowest part, so start with the best charge and stop at the first that works.
+  for (const { t, score } of charges.sort((a, b) => b.score - a.score)) {
     const path = chargePath(s, u, t, max, false);
-    if (path && !path.dangerous) consider(score, { t: 'activate', unit: u.id, action: 'charge', target: t.id });
+    if (!path || path.dangerous) continue;
+    consider(score, { t: 'activate', unit: u.id, action: 'charge', target: t.id });
+    break;
   }
   return best;
 }
 
 /** Cheap repeatable noise so the AI varies between games without using the game's dice. */
 const jitter = (s: GameState, i: number) => {
-  const x = Math.sin((s.seq + 1) * 12.9898 + i * 78.233 + s.terrain[0].x * 3.1) * 43758.5453;
+  const x = Math.sin((s.seq + 1) * 12.9898 + i * 78.233 + s.terrain[0].x * 3.1 + s.salt * 7.77) * 43758.5453;
   return x - Math.floor(x);
 };
 
@@ -226,7 +233,12 @@ function choose(state: GameState, k: Weights): Action {
   if (s.phase !== 'play') return place(s, me);
   if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit));
   if (s.active) return nextShot(s, unitOf(s, s.active.unit));
-  return ready(s, me).map(u => bestActivation(s, u, k)).reduce((a, b) => (b.score > a.score ? b : a)).action;
+  let best: Option | null = null;
+  for (const u of ready(s, me)) {
+    const o = bestActivation(s, u, k, best?.score ?? -Infinity);
+    if (!best || o.score > best.score) best = o;
+  }
+  return best!.action;
 }
 
 export const tactical = (weights: Partial<Weights> = {}, id = 'tactical'): AI => ({

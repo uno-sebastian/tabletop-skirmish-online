@@ -9,16 +9,20 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "walls": "tsx scripts/walls.ts",
     "sim": "tsx scripts/sim.ts"
   },
   "dependencies": {
     "@fontsource/barlow": "^6.0.1",
     "@fontsource/barlow-condensed": "^6.0.1",
-    "peerjs": "^1.5.5"
+    "cannon-es": "^0.20.0",
+    "peerjs": "^1.5.5",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
     "peer": "^1.0.2",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",

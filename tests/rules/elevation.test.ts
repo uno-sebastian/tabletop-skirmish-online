@@ -1,13 +1,14 @@
 import { describe, expect } from 'vitest';
 import { reduce } from '../../src/engine/game';
-import { chargePath, pathTo } from '../../src/engine/movement';
+import { canPlaceObjective, canStand, chargePath, pathTo, reach } from '../../src/engine/movement';
+import { container } from '../../src/engine/terrain';
 import { levelAt } from '../../src/engine/geometry';
 import { V, diceLeft, rig, rule, scene, shoot, slab, wounds, type Spec } from '../helpers';
-import type { GameState, Pt } from '../../src/engine/types';
+import type { GameState, Pt, Terrain } from '../../src/engine/types';
 
 const deck = (x: number, y: number, hw: number, hh: number, h: number) => ({ ...slab('high', x, y, hw, hh), h });
 /** u0 at `at`, with platforms. Wide ones, so there is no way round. */
-const on = (at: Pt, decks: ReturnType<typeof deck>[], a: Partial<Spec> = {}) => {
+const on = (at: Pt, decks: Terrain[], a: Partial<Spec> = {}) => {
   const s = scene({ p: 0, at, tough: 6, ...a }, { p: 1, at: { x: 40, y: 45 } });
   s.terrain = decks;
   return s;
@@ -25,6 +26,48 @@ describe('climbing', () => {
       // Over the top and down the far side.
       expect(len(s, { x: 20, y: 17 }, 16)).toBeCloseTo(7 + h + (h > V('special-move.jump').freeDrop ? h : 0));
     }
+  });
+  rule('house.climb', 'storeys that touch cost only the difference', () => {
+    const steps = [deck(20, 14.25, 19, 2, 2), deck(20, 18.25, 19, 2, 4), deck(20, 22.25, 19, 2, 6)];
+    const s = on({ x: 20, y: 10 }, steps);
+    for (const [y, h] of [[14, 2], [18, 4], [22, 6]]) expect(len(s, { x: 20, y }, 20)).toBeCloseTo(y - 10 + h);
+    // Going down the steps again is free, but not off the back wall.
+    s.units[0].models[0] = { ...s.units[0].models[0], x: 20, y: 22 };
+    expect(len(s, { x: 20, y: 11 }, 11)).toBeCloseTo(11);
+    expect(len(s, { x: 20, y: 26 }, 12)).toBeCloseTo(4 + 6);
+    expect(levelAt({ x: 20, y: 22 }, steps)).toBe(6);
+  });
+  rule('house.container', 'can be climbed, crossed and jumped between', v => {
+    const box = container(20, 14, 19, 0.75);
+    expect(box.h).toBe(v.height);
+    const s = on({ x: 20, y: 11 }, [box, container(20, 17.5, 19, 0.75)], { tough: 1 });
+    expect(len(s, { x: 20, y: 14 }, 12)).toBeCloseTo(3 + v.height);
+    expect(len(s, { x: 20, y: 14 }, 3 + v.height - 0.1)).toBeNull();
+    s.units[0].models[0] = { ...s.units[0].models[0], x: 20, y: 14 };
+    // Down is free. The next one is a 2" jump away, for a unit without the movement to climb it.
+    expect(len(s, { x: 20, y: 11 }, 3)).toBeCloseTo(3);
+    expect(pathTo(s, s.units[0], { x: 20, y: 17.5 }, 3)).toMatchObject({ jumps: [{ dice: 2, fall: v.height }] });
+  });
+  rule('house.edge', 'nothing is put down inside the side of a platform', () => {
+    const s = on({ x: 20, y: 8 }, [deck(20, 14, 3, 1, 2)]), u = s.units[0], r = 0.98;
+    for (const [y, fine] of [[13 - r - 0.05, true], [13 - r + 0.05, false], [12.95, false], [13.05, true], [15.05, false]] as const) {
+      expect(!!pathTo(s, u, { x: 20, y }, 20), `at ${y}`).toBe(fine);
+      expect(canStand(s, u, { x: 20, y }), `at ${y}`).toBe(fine);
+    }
+    // Everything offered to an AI or drawn as reach is allowed.
+    for (const n of reach(s, u, 12)) expect(canStand(s, u, n)).toBe(true);
+    // After a charge it may already be there. Then it can stay or leave.
+    u.models[0] = { ...u.models[0], x: 20, y: 12.5 };
+    expect(pathTo(s, u, { x: 20, y: 12.5 }, 6)!.len).toBe(0);
+    expect(pathTo(s, u, { x: 20, y: 12.3 }, 6)).toBeNull();
+    expect(pathTo(s, u, { x: 20, y: 10 }, 6)).not.toBeNull();
+    u.models[0] = { ...u.models[0], x: 20, y: 8 };
+    // Walking past is fine.
+    expect(len(s, { x: 20, y: 17 }, 11)).toBeCloseTo(9 + 2);
+    s.terrain = [deck(20, 24, 3, 1, 2)];
+    expect(canPlaceObjective(s, { x: 20, y: 22.7 })).toBe(false);
+    expect(canPlaceObjective(s, { x: 20, y: 22.1 })).toBe(true);
+    expect(canPlaceObjective(s, { x: 20, y: 24 })).toBe(true);
   });
   rule('house.climb', 'walking round is used when shorter', () => {
     const s = on({ x: 20, y: 10 }, [deck(20, 14, 1.5, 2, tall)]);
@@ -56,6 +99,15 @@ describe('jumping', () => {
     }
     const s = on({ x: 20, y: 10 }, gapDecks(v.maxJump + 0.5));
     expect(pathTo(s, s.units[0], { x: 20, y: 14 + v.maxJump + 0.5 }, 5)).toBeNull();
+  });
+  rule('house.jump-measure', 'a hair over a whole inch is not another die', v => {
+    const dice = (g: number, x = 20) => {
+      const s = on({ x: 20, y: 10 }, gapDecks(g));
+      return pathTo(s, s.units[0], { x, y: 14 + g }, 5)!.jumps[0].dice;
+    };
+    expect(dice(2, 20.3)).toBe(2);
+    expect(dice(2 + v.slack - 0.01)).toBe(2);
+    expect(dice(2 + v.slack + 0.01)).toBe(3);
   });
   rule('special-move.jump', 'every die must succeed', v => {
     const s = on({ x: 20, y: 10 }, gapDecks(6));
@@ -117,6 +169,13 @@ describe('falling', () => {
     const small = pushed(v.minHeight - 0.5);
     rig();
     expect(wounds(reduce(small, { t: 'move', to: { x: 10, y: 19.5 } }, 0), 1)).toBe(1);
+  });
+  rule('special-move.fall', 'only as far as the next storey', () => {
+    const s = shoot({}, { tough: 2 }, [4, 1, 1, 4], x => { x.terrain = [deck(10, 10, 2, 2, 4), deck(10, 17.75, 4, 1.5, 4), deck(10, 21.25, 4, 2, 2)]; });
+    rig(6, 6);
+    const r = reduce(s, { t: 'move', to: { x: 10, y: 19.9 } }, 0);
+    expect(diceLeft()).toBe(0);
+    expect(levelAt(r.units[1].models[0], r.terrain)).toBe(2);
   });
   rule('special-move.push', 'never uphill', () => {
     const s = shoot({}, { tough: 2 }, [4, 1, 1, 4], x => { x.terrain = [deck(10, 21, 4, 2, 2)]; });

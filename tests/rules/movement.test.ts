@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { newGame, reduce } from '../../src/engine/game';
 import { baseRadius, moveLimit } from '../../src/engine/rules';
-import { canStand, chargePath, pathTo, reach, shift, type Path } from '../../src/engine/movement';
-import { dist, formation } from '../../src/engine/geometry';
+import { canSlide, canStand, chargePath, pathTo, reach, shift, type Path } from '../../src/engine/movement';
+import { dist, formation, visiblePoints } from '../../src/engine/geometry';
+import { RUINS, STEP, solids, wallsOf } from '../../src/engine/terrain';
 import { BUILTIN } from '../../src/data/teams';
-import { V, diceLeft, rig, rule, scene, slab, wounds, type Spec } from '../helpers';
+import { canShoot, targetsFrom } from '../../src/engine/combat';
+import { V, diceLeft, rig, rule, scene, slab, weapon, wounds, type Spec } from '../helpers';
 import type { GameState, Pt, Terrain, Unit } from '../../src/engine/types';
 
 const HERE = { x: 10, y: 10 };
@@ -43,11 +45,11 @@ function walk(s: GameState, u: Unit, path: Path, max: number): string | null {
       const m = { x: p.x + ((q.x - p.x) * k) / n + o.x, y: p.y + ((q.y - p.y) * k) / n + o.y };
       if (m.x < r - 0.01 || m.y < r - 0.01 || m.x > 48 - r + 0.01 || m.y > 48 - r + 0.01) return 'left the table';
       const last = i === path.pts.length - 1 && k === n;
-      for (const t of s.terrain) {
+      for (const t of [...s.terrain, ...s.terrain.flatMap(wallsOf)]) {
         const inside = t.round ? Math.hypot(m.x - t.x, m.y - t.y) < t.hw - 0.01 : Math.abs(m.x - t.x) < t.hw - 0.01 && Math.abs(m.y - t.y) < t.hh - 0.01;
         if (t.kind === 'block' && (!flying || last)) {
           const dx = Math.max(0, Math.abs(m.x - t.x) - t.hw), dy = Math.max(0, Math.abs(m.y - t.y) - t.hh);
-          if (Math.hypot(dx, dy) < r - 0.01) return 'went through a bulkhead';
+          if (Math.hypot(dx, dy) < r - 0.01) return 'went through a wall';
         }
         if (inside && (t.kind === 'woods' || t.kind === 'rubble')) difficult = true;
         if (inside && t.kind === 'mines') dangerous = true;
@@ -142,7 +144,39 @@ describe('spacing', () => {
 });
 
 describe('terrain', () => {
-  rule('house.solid', 'routes go around bulkheads and pay for it', () => {
+  rule('house.ruin-walls', 'walls stop movement and sight, and gaps in them do not', v => {
+    expect(STEP - v.wallAboveFloor).toBeCloseTo(0.13, 5); // The floorboards.
+    // A wall runs down the whole right side of this one, and the left side is open.
+    const ruin = (turn: number): Terrain => ({ kind: 'ruin', x: 24, y: 24, hw: turn % 2 ? RUINS['ruin-d'][1] : RUINS['ruin-d'][0], hh: turn % 2 ? RUINS['ruin-d'][0] : RUINS['ruin-d'][1], art: 'ruin-d', turn });
+    // Unturned, the wall stands between +x and the middle. Each quarter turn moves it on: +x, -y, -x, +y.
+    const outside = [{ x: 29, y: 24 }, { x: 24, y: 19 }, { x: 19, y: 24 }, { x: 24, y: 29 }];
+    for (let turn = 0; turn < 4; turn++) {
+      const s = one([ruin(turn)], { at: { x: 24, y: 24 } }), out = outside[turn], open = outside[(turn + 2) % 4], from = s.units[0].models[0];
+      expect(can(s, open, 6)!.len).toBeCloseTo(5, 1);
+      expect(can(s, out, 16)!.len).toBeGreaterThan(6);
+      expect(walk(s, s.units[0], can(s, out, 16)!, 16)).toBeNull();
+      expect(visiblePoints(from, open, 0.5, s.terrain)).toBe(5);
+      expect(visiblePoints(from, out, 0.5, s.terrain)).toBeLessThan(3);
+      // Without its model a ruin is only an area of cover.
+      s.terrain[0].art = undefined;
+      expect(can(s, out, 6)!.len).toBeCloseTo(5, 1);
+    }
+    // Short moves can't hop over a wall either.
+    const s = one([ruin(0)], { at: { x: 24, y: 24 } }), wall = wallsOf(s.terrain[0]).find(w => Math.abs(w.y - 24) <= w.hh)!;
+    expect(canSlide(s, s.units[0], { x: wall.x + wall.hw + 0.6, y: 24 }, 3, false)).toBe(false);
+    expect(canSlide(s, s.units[0], { x: 23, y: 24 }, 3, false)).toBe(true);
+  });
+  test('no ruin traps a unit', () => {
+    for (const [art, [hw, hh]] of Object.entries(RUINS)) for (const [n, tough] of [[1, 1], [3, 1], [1, 6]]) {
+      const s = one([{ kind: 'ruin', x: 24, y: 24, hw, hh, art, turn: 0 }], { at: { x: 15, y: 24 }, n, tough }), u = s.units[0];
+      const free = new Set(reach(s, u, 32).map(p => `${p.x},${p.y}`));
+      for (let x = 18; x <= 30; x += 0.5) for (let y = 18; y <= 30; y += 0.5) if (canStand(s, u, { x, y })) expect(free.has(`${x},${y}`), `${art} at ${x},${y}`).toBe(true);
+    }
+  });
+  test('made-up ruins from another player have no walls', () => {
+    for (const art of ['constructor', '__proto__', '', 'x']) expect(solids([{ kind: 'ruin', x: 9, y: 9, hw: 2, hh: 2, art }])).toEqual([]);
+  });
+  rule('house.solid', 'routes go around walls and pay for it', () => {
     const s = one([slab('block', 10, 14, 3, 0.75)]);
     const p = can(s, { x: 10, y: 17 }, 12)!;
     expect(p.len).toBeGreaterThan(8);
@@ -208,6 +242,12 @@ test('a spot offered on the coarse grid is never refused (found by simulation)',
   for (const n of nodes) expect(pathTo(s, u, n, 6), `(${n.x}, ${n.y})`).not.toBeNull();
 });
 
+test('a spot past two jumps in a row is not offered if it would be refused', () => {
+  const s = scene({ p: 0, at: { x: 18, y: 14 } }, { p: 1, at: { x: 46, y: 46 } });
+  s.terrain = newGame([BUILTIN[0], BUILTIN[0]], ['A', 'B'], 62).terrain;
+  for (const n of reach(s, s.units[0], 12).filter(k => Math.hypot(k.x - 18, k.y - 14) > 15)) expect(pathTo(s, s.units[0], n, 12), `(${n.x}, ${n.y})`).not.toBeNull();
+});
+
 // Generated boards: every offered destination must survive the independent check above.
 describe.each([['one small base', {}], ['group of five', { n: 5 }], ['large base', { tough: 6 }], ['Strider', { rules: 'Strider', n: 3 }], ['Flying', { rules: 'Flying' }]] as [string, Partial<Spec>][])('random boards: %s', (_, spec) => {
   test.each([1, 2, 3, 4])('board %i', seed => {
@@ -232,5 +272,18 @@ describe.each([['one small base', {}], ['group of five', { n: 5 }], ['large base
       }
     }
     expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe('planning a move', () => {
+  rule('action.advance', 'the targets shown for a spot are the ones there are after moving there', () => {
+    const s = scene({ p: 0, at: { x: 24, y: 30 }, w: [weapon(12, 1)] }, { p: 1, at: { x: 24, y: 16 } }, { p: 1, at: { x: 40, y: 30 } });
+    const u = s.units[0], here = { x: 24, y: 30 }, up = { x: 24, y: 26 };
+    expect(targetsFrom(s, u, here, 'advance')).toEqual([]);
+    expect(targetsFrom(s, u, up, 'advance')).toEqual([s.units[1].id]);
+    expect(targetsFrom(s, u, up, 'rush')).toEqual([]);
+    const after = reduce(s, { t: 'activate', unit: u.id, action: 'advance', to: up }, 0);
+    expect(after.units.filter(t => canShoot(after, after.units[0], 0, t)).map(t => t.id)).toEqual([s.units[1].id]);
+    expect(s.units[0].models[0]).toMatchObject(here);
   });
 });

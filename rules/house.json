@@ -1,18 +1,22 @@
 {
   "meta": {"title": "House rules", "version": "1", "wording": "Gaps the official rules leave to common sense, and how this project fills them."},
   "rules": [
-    {"id": "house.mirrored-board", "name": "Mirrored board", "page": 0, "status": "implemented", "values": {}, "text": "Terrain is random but identical when turned 180 degrees, so neither side has the better edge."},
+    {"id": "house.mirrored-board", "name": "Mirrored board", "page": 0, "status": "implemented", "values": {}, "text": "Every map, random or not, is identical when turned 180 degrees, so neither side has the better edge."},
     {"id": "house.woods-sight", "name": "Seeing through woods", "page": 0, "status": "implemented", "values": {}, "text": "Woods can be seen into and out of, but not through."},
     {"id": "house.units-sight", "name": "Units and sight", "page": 0, "status": "implemented", "values": {}, "text": "Units never block line of sight."},
-    {"id": "house.solid", "name": "Solid terrain", "page": 0, "status": "implemented", "values": {}, "text": "Bulkheads can't be entered and block line of sight."},
+    {"id": "house.solid", "name": "Solid terrain", "page": 0, "status": "implemented", "values": {}, "text": "Solid terrain can't be entered and blocks line of sight. Only the standing walls of ruins are solid."},
+    {"id": "house.container", "name": "Containers", "page": 0, "status": "implemented", "values": {"height": 2}, "text": "Containers are platforms 2 inches high, with the same climbing, jumping, falling and sight."},
+    {"id": "house.edge", "name": "Standing next to something high", "page": 0, "status": "implemented", "values": {}, "text": "No unit or objective can be put down with its base inside the side of a platform. Moving past is fine, hanging over the edge from above is too, and a charge may end against the side."},
     {"id": "house.centre", "name": "Being in difficult or dangerous ground", "page": 0, "status": "implemented", "values": {}, "text": "A model counts as crossing or standing in difficult or dangerous ground when the centre of its base does."},
-    {"id": "house.climb", "name": "Climbing", "page": 0, "status": "implemented", "values": {"low": 2, "tall": 4}, "text": "Climbing onto a platform costs its height in movement. So does climbing down, but drops of up to 3 inches are free. The core rules only cover jumping."},
+    {"id": "house.climb", "name": "Climbing", "page": 0, "status": "implemented", "values": {"low": 2, "tall": 4}, "text": "Climbing onto a platform costs its height in movement. So does climbing down, but drops of up to 3 inches are free. Between platforms that touch, like the storeys of a building, only the difference counts. The core rules only cover jumping."},
     {"id": "house.high-sight", "name": "Sight and platforms", "page": 0, "status": "implemented", "values": {}, "text": "A platform blocks sight between models that both stand lower than its top. Ranges are measured flat, ignoring height."},
     {"id": "house.jump-last", "name": "When units jump", "page": 0, "status": "implemented", "values": {}, "text": "A unit only jumps to places it can't reach by walking and climbing in the same move, so nobody risks a fall by accident."},
+    {"id": "house.jump-measure", "name": "Measuring a jump", "page": 0, "status": "implemented", "values": {"slack": 0.1}, "text": "A gap up to a tenth of an inch over a whole number counts as that number, so jumping at a slight angle doesn't cost another die."},
     {"id": "house.dispel", "name": "Resisting spells", "page": 0, "status": "implemented", "values": {}, "text": "The caster's side says how many extra tokens it spends, then the other side decides whether to resist. A Caster can spend its own tokens on its own spell."},
     {"id": "house.boon", "name": "Spells that give a rule", "page": 0, "status": "implemented", "values": {}, "text": "The rule lasts until the end of the activation in which the unit next uses it: attacking, being attacked, moving or testing morale."},
     {"id": "house.kill-wins", "name": "Destroying wins", "page": 0, "status": "implemented", "values": {}, "text": "A unit that wipes out its opponent in melee never tests morale for losing."},
     {"id": "house.wipeout", "name": "Wipe-out", "page": 0, "status": "implemented", "values": {}, "text": "If one side has nothing left, including reserves, the game ends and the other side wins."},
-    {"id": "house.formation", "name": "Fixed formation", "page": 0, "status": "implemented", "values": {}, "text": "A unit moves as one rigid group. Every model must clear obstacles."}
+    {"id": "house.formation", "name": "Fixed formation", "page": 0, "status": "implemented", "values": {}, "text": "A unit moves as one rigid group. Every model must clear obstacles."},
+    {"id": "house.ruin-walls", "name": "Walls of ruins", "page": 0, "status": "implemented", "values": {"wallAboveFloor": 1}, "text": "Whatever stands more than 1 inch above the floor of a ruin is a wall: it can't be walked through and blocks line of sight. Doors and windows are open. Lower rubble is stepped over. The rest of the ruin is cover."}
   ]
 }

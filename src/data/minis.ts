@@ -1,0 +1,38 @@
+/** The miniatures and paint schemes a unit can use. Looks only: bases and rules come from the unit's stats. */
+
+export interface Mini {
+  name: string;
+  /** One file per pose. The models of a unit take turns. */
+  files: string[];
+  /** Height of the top of the head in inches, if arms or weapons reach higher. */
+  head?: number;
+}
+export const MINIS: Record<string, Mini> = {
+  praetor: { name: 'Caped officer', files: ['praetor'] },
+  enforcer: { name: 'Armoured rifleman', files: ['enforcer-1', 'enforcer-2', 'enforcer-3'], head: 1.2 },
+  exoknight: { name: 'Powered armour', files: ['exoknight'], head: 1.25 },
+  peacekeeper: { name: 'Riot shield', files: ['peacekeeper'] },
+  slasher: { name: 'Four-armed beast', files: ['slasher'], head: 1.04 },
+  slisk: { name: 'Lizard warrior', files: ['slisk-1', 'slisk-2'], head: 1.04 },
+  krogg: { name: 'Frog hunter', files: ['krogg'], head: 1.06 },
+  mytoan: { name: 'Walking mushroom', files: ['mytoan-1', 'mytoan-2', 'mytoan-3'] },
+  engineer: { name: 'Masked engineer', files: ['engineer'] },
+  goblin: { name: 'Space goblin', files: ['goblin-1', 'goblin-2', 'goblin-3'] },
+  scav: { name: 'Scavenger with pistol', files: ['scav'] },
+  repairmech: { name: 'Squat robot', files: ['repairmech'] },
+};
+/** The miniatures of earlier versions, and what stands in for them in teams that still name one. */
+export const OLD_MINIS: Record<string, string> = {
+  sister: 'praetor', dwarf: 'goblin', crossbow: 'scav', samurai: 'peacekeeper', soldier: 'enforcer', elf: 'praetor', robot: 'repairmech', lizard: 'slisk',
+};
+
+/** Colours for the main part, legs, trim and head, and gear held away from the body. */
+export interface Paint { name: string; main: string; legs: string; trim: string; gear: string }
+export const PAINTS: Record<string, Paint> = {
+  steel: { name: 'Steel grey', main: '#8b9bb0', legs: '#4c5666', trim: '#e6dcc0', gear: '#3a3f48' },
+  command: { name: 'Ivory and gold', main: '#e8e1cd', legs: '#6b7688', trim: '#d9a63a', gear: '#4a4438' },
+  moss: { name: 'Swamp green', main: '#6f9a52', legs: '#46683d', trim: '#c9d67c', gear: '#5a4a38' },
+  venom: { name: 'Violet', main: '#8a5fae', legs: '#4f3f6e', trim: '#b7e07a', gear: '#3f5a48' },
+  ember: { name: 'Burnt orange', main: '#cf7a35', legs: '#5a4a40', trim: '#e9c98f', gear: '#45413f' },
+  brass: { name: 'Black and brass', main: '#4a4644', legs: '#7a3b2a', trim: '#d8a848', gear: '#8f7a4a' },
+};

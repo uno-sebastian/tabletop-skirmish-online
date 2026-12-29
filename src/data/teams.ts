@@ -17,8 +17,17 @@ const hits = (name: string, cost: number, range: number, n: number, rules = '', 
 const gift = (kind: 'bless' | 'curse', name: string, cost: number, range: number, gives: string, targets = 1): Spell =>
   ({ name, cost, kind, range, targets, hits: 0, rules: [], gives });
 
+/** Which miniature stands for each unit. Units in one team never share one, so they can be told apart. */
+const LOOKS: Record<string, [mini: string, paint: string]> = {
+  captain: ['praetor', 'command'], 'line-a': ['enforcer', 'steel'], 'line-b': ['enforcer', 'steel'], lance: ['exoknight', 'steel'], breacher: ['peacekeeper', 'steel'],
+  matriarch: ['slasher', 'venom'], 'skitter-a': ['slisk', 'moss'], 'skitter-b': ['slisk', 'moss'], lurker: ['krogg', 'moss'], spitter: ['mytoan', 'venom'],
+  boss: ['engineer', 'brass'], 'scrap-a': ['goblin', 'ember'], 'scrap-b': ['goblin', 'ember'], longshot: ['scav', 'ember'], hauler: ['repairmech', 'ember'],
+};
+
 /** Prices each unit with the team's army-wide rule included. */
-const priced = (t: Team): Team => ({ ...t, units: t.units.map(d => ({ ...d, points: suggestPoints(withArmyRule(t, d)) })) });
+const priced = (t: Team): Team => ({ ...t, units: t.units.map(d => ({
+  ...d, points: suggestPoints(withArmyRule(t, d)), mini: LOOKS[d.id][0], paint: LOOKS[d.id][1],
+})) });
 
 const TEAMS: Team[] = [
   {
@@ -35,7 +44,7 @@ const TEAMS: Team[] = [
   },
   {
     id: 'mire', name: 'Mire Brood', builtin: true,
-    blurb: 'Fast swamp predators. Cross the board, hit first and drown them in claws.',
+    blurb: 'Fast swamp predators. Hard to hit from afar, and deadly once they reach you.',
     armyRule: { n: 'Agile' },
     spells: [
       gift('bless', 'Scent of Prey', 1, 12, 'Predator'),
@@ -46,9 +55,9 @@ const TEAMS: Team[] = [
       hits('Drowning Grasp', 3, 12, 6, 'AP(1)'),
     ],
     units: [
-      u('matriarch', 'Brood Matriarch', 1, 3, 4, 6, 'Hero, Fear(1), Furious, Caster(1)', w('Acid Spit', 12, 2, 'AP(1), Assault'), w('Scything Limbs', 0, 5, 'AP(1), Rending')),
-      u('skitter-a', 'Skitterlings', 4, 4, 5, 1, 'Fast, Strider', w('Needle Claws', 0, 2, 'Surge')),
-      u('skitter-b', 'Skitterlings', 4, 4, 5, 1, 'Fast, Strider', w('Needle Claws', 0, 2, 'Surge')),
+      u('matriarch', 'Brood Matriarch', 1, 3, 4, 6, 'Hero, Furious, Caster(1)', w('Acid Spit', 12, 2, 'AP(1), Assault'), w('Scything Limbs', 0, 5, 'AP(1), Rending')),
+      u('skitter-a', 'Skitterlings', 4, 4, 5, 1, 'Fast, Stealth', w('Needle Claws', 0, 2, 'Surge')),
+      u('skitter-b', 'Skitterlings', 4, 4, 5, 1, 'Fast, Stealth', w('Needle Claws', 0, 2, 'Surge')),
       u('lurker', 'Bog Lurker', 1, 3, 4, 3, 'Ambush, Stealth, Strider', w('Hooked Talons', 0, 4, 'AP(1), Rending')),
       u('spitter', 'Spore Spitters', 3, 4, 4, 1, 'Regeneration', w('Spore Mortar', 24, 1, 'Blast(3), Indirect'), w('Barbs', 0, 1)),
     ],

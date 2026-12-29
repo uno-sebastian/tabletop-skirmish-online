@@ -1,6 +1,7 @@
 import { BOARD, ZONE, other, type GameState, type Player, type Pt, type Terrain, type Unit } from './types';
 import { baseRadius, unitHas } from './rules';
 import { crossing, dist, formation, gap, inBoard, levelAt, ptInside, segCrosses, segPt, segTerrain } from './geometry';
+import { solids } from './terrain';
 
 /**
  * Units move as a rigid formation anchored on models[0]. Routes are found on a half-inch
@@ -27,35 +28,56 @@ interface Ctx {
 
 const onBoard = (s: GameState) => s.units.filter(u => u.status === 'board');
 
-function context(s: GameState, u: Unit, target?: Unit): Ctx {
+/** `range` is how far the unit could get, so that anything it can't touch is left out. */
+function context(s: GameState, u: Unit, target?: Unit, range = Infinity): Ctx {
   const r = baseRadius(u.def);
+  const near = (t: Terrain) => range === Infinity || u.models.some(m => segTerrain(m, m, t) <= range + r);
   const a = u.models[0];
   const bodies: Ctx['bodies'] = [];
   for (const o of onBoard(s)) {
     if (o.id === u.id) continue;
     // Keep 1" from other units, unless already closer (then just don't get closer).
     const keep = o.id === target?.id ? 0 : Math.min(1, gap(u, o));
-    for (const m of o.models) bodies.push({ x: m.x, y: m.y, d: keep + r + baseRadius(o.def) - EPS });
+    const d = keep + r + baseRadius(o.def) - EPS;
+    for (const m of o.models) if (u.models.some(k => dist(k, m) <= range + d)) bodies.push({ x: m.x, y: m.y, d });
   }
   return {
     offs: u.models.map(m => ({ x: m.x - a.x, y: m.y - a.y })),
     r,
     fly: unitHas(u, 'Flying'),
-    blocks: s.terrain.filter(t => t.kind === 'block'),
-    high: s.terrain.filter(t => t.kind === 'high'),
+    blocks: solids(s.terrain).filter(near),
+    high: s.terrain.filter(t => t.kind === 'high' && near(t)),
     bodies,
   };
 }
+
+/** Quick box test: could the segment pass within `r` of the piece at all? */
+const close = (p: Pt, q: Pt, t: Terrain, r: number) =>
+  Math.min(p.x, q.x) - r <= t.x + t.hw && Math.max(p.x, q.x) + r >= t.x - t.hw
+  && Math.min(p.y, q.y) - r <= t.y + t.hh && Math.max(p.y, q.y) + r >= t.y - t.hh;
 
 function segOk(c: Ctx, a: Pt, b: Pt): boolean {
   for (const o of c.offs) {
     const p = { x: a.x + o.x, y: a.y + o.y }, q = { x: b.x + o.x, y: b.y + o.y };
     if (!inBoard(q, c.r - EPS)) return false;
-    for (const t of c.blocks) if (segTerrain(p, q, t) < c.r - EPS) return false;
+    for (const t of c.blocks) if (close(p, q, t, c.r) && segTerrain(p, q, t) < c.r - EPS) return false;
     for (const m of c.bodies) if (segPt(p, q, m) < m.d) return false;
   }
   return true;
 }
+
+/** Would a base be pushed into the side of something higher than what its centre stands on? */
+const pressed = (p: Pt, r: number, high: Terrain[]) => {
+  let level = -1;
+  for (const t of high) {
+    if (Math.abs(p.x - t.x) >= t.hw + r || Math.abs(p.y - t.y) >= t.hh + r || ptInside(p, t) || segTerrain(p, p, t) >= r - EPS) continue;
+    if (level < 0) level = levelAt(p, high);
+    if (t.h! > level) return true;
+  }
+  return false;
+};
+/** Can the unit end up here? Passing by is easier: see `segOk`. */
+const restOk = (c: Ctx, to: Pt) => segOk(c, to, to) && !c.offs.some(o => pressed({ x: to.x + o.x, y: to.y + o.y }, c.r, c.high));
 
 const crosses = (c: Ctx, a: Pt, b: Pt, ts: Terrain[]) =>
   ts.some(t => c.offs.some(o => segCrosses({ x: a.x + o.x, y: a.y + o.y }, { x: b.x + o.x, y: b.y + o.y }, t)));
@@ -67,41 +89,54 @@ interface Pass { avoid: Terrain[]; max: number; jump?: boolean }
 /** Drops up to here are free, gaps up to here are free, and gaps up to here can be jumped. */
 const FREE_DROP = 3, FREE_GAP = 1, MAX_JUMP = 6;
 export const FALL_MIN = 2;
+/** How far over a whole inch a gap can be before it costs another die, so a slightly slanted jump doesn't. */
+const GAP_SLACK = 0.1;
+
+/** The platforms under one model's step, in the order it meets them. Reused, because route finding needs it millions of times. */
+const met: { t: Terrain; from: number; to: number }[] = [];
 
 /**
  * The vertical part of a straight step: movement it costs, distance that doesn't count because it
  * is jumped, and the roll needed. Climbing costs the height, up or down. Only a jump may drop
- * more than 3" at once.
+ * more than 3" at once. Platforms that touch are the storeys of one building, so only the
+ * difference between them counts.
  */
 function vertical(c: Ctx, a: Pt, b: Pt, jump: boolean): { cost: number; skip: number; dice: number; fall: number } {
-  const out = { cost: 0, skip: Infinity, dice: 0, fall: 0 };
+  const out = { cost: 0, skip: Infinity, dice: 0, fall: 0 }, len = dist(a, b);
   for (const o of c.offs) {
     const p = { x: a.x + o.x, y: a.y + o.y }, q = { x: b.x + o.x, y: b.y + o.y };
-    let cost = 0, skip = 0, from: Terrain | null = null, to: Terrain | null = null;
+    let cost = 0, skip = 0, level = 0, edge = 0;
+    met.length = 0;
+    for (const t of c.high) {
+      if (!close(p, q, t, 0)) continue;
+      const x = crossing(p, q, t);
+      if (!x) continue;
+      if (x[0] === 0) level = Math.max(level, t.h!);
+      // Only a corner or edge of it under the starting point.
+      if (x[1] === 0) continue;
+      let i = met.length;
+      met.push({ t, from: x[0], to: x[1] });
+      for (; i && met[i - 1].from > met[i].from; i--) [met[i - 1], met[i]] = [met[i], met[i - 1]];
+    }
     const down = (h: number) => {
       if (h <= FREE_DROP) return;
       if (jump) { out.dice = Math.max(out.dice, Math.ceil(h)); out.fall = Math.max(out.fall, h); } else cost += h;
     };
-    for (const t of c.high) {
-      const i = ptInside(p, t), k = ptInside(q, t);
-      if (i && k) continue;
-      if (i) from = t;
-      else if (k) to = t;
-      else if (crossing(p, q, t)) { cost += t.h!; down(t.h!); }
-    }
-    if (from && to) {
-      const g = (crossing(p, q, to)![0] - crossing(p, q, from)![1]) * dist(p, q);
-      if (g <= (jump ? MAX_JUMP : FREE_GAP)) {
-        cost += Math.max(0, to.h! - from.h!);
-        down(from.h! - to.h!);
-        if (g > FREE_GAP) {
+    const go = (h: number) => { if (h > level) cost += h - level; else down(level - h); level = h; };
+    for (const m of met) {
+      const g = (m.from - edge) * len;
+      if (level && g > FREE_GAP) {
+        // Only from one roof straight to the next.
+        if (jump && g <= MAX_JUMP && met.length === 2 && ptInside(p, met[0].t) && ptInside(q, m.t)) {
           skip = g;
-          out.dice = Math.max(out.dice, Math.ceil(g - EPS));
-          out.fall = Math.max(out.fall, from.h!);
-        }
-      } else { down(from.h!); cost += to.h!; }
-    } else if (from) down(from.h!);
-    else if (to) cost += to.h!;
+          out.dice = Math.max(out.dice, Math.ceil(g - GAP_SLACK));
+          out.fall = Math.max(out.fall, level);
+        } else go(0);
+      }
+      go(m.t.h!);
+      edge = m.to;
+    }
+    if (level && !c.high.some(t => ptInside(q, t))) go(0);
     out.cost = Math.max(out.cost, cost);
     out.skip = Math.min(out.skip, skip);
   }
@@ -135,7 +170,9 @@ function passes(s: GameState, u: Unit, max: number, ground: Ground): Pass[] {
   // Jumping is risky, so it is only used for places that can't be walked to.
   const a = u.models[0];
   const edge = (t: Terrain) => segTerrain(a, a, t) < max + 3;
-  if (ground === 'any' && s.terrain.some(t => t.kind === 'high' && t.h! > FREE_DROP && edge(t)))
+  // It takes something tall to drop from, or two roofs with a gap between them.
+  const roofs = ground === 'any' ? s.terrain.filter(t => t.kind === 'high' && edge(t)) : [];
+  if (roofs.length > 1 || roofs.some(t => t.h! > FREE_DROP))
     out.push(...out.map(p => ({ ...p, jump: true })));
   return out;
 }
@@ -214,21 +251,22 @@ function flyNodes(c: Ctx, start: Pt, max: number, step: number): Node[] {
   for (let x = Math.ceil((start.x - max) / step) * step; x <= start.x + max; x += step)
     for (let y = Math.ceil((start.y - max) / step) * step; y <= start.y + max; y += step) {
       const p = { x, y }, g = dist(start, p);
-      if (g <= max && segOk(c, p, p)) out.push({ ...p, g, prev: root });
+      if (g <= max && restOk(c, p)) out.push({ ...p, g, prev: root });
     }
   return out;
 }
 
 /** Everywhere a unit's anchor can get to over the given kind of ground. */
 export function reach(s: GameState, u: Unit, max: number, ground: Ground = 'any', step = STEP): Node[] {
-  const c = context(s, u);
+  const c = context(s, u, undefined, max + MAX_JUMP);
   const start = { x: u.models[0].x, y: u.models[0].y };
   if (c.fly) return flyNodes(c, start, max, step);
   const seen = new Map<string, Node>();
   for (const p of passes(s, u, max, ground))
     for (const n of flood(c, start, p, step)) {
       const k = `${n.x},${n.y}`;
-      if (!seen.has(k)) seen.set(k, n);
+      // Several jumps could lead farther than `pathTo` looks.
+      if (!seen.has(k) && dist(start, n) <= p.max + MAX_JUMP + EPS && restOk(c, n)) seen.set(k, n);
     }
   return [...seen.values()];
 }
@@ -250,10 +288,11 @@ function describe(s: GameState, u: Unit, c: Ctx, end: Node, jump = false): Path 
 }
 
 export function pathTo(s: GameState, u: Unit, to: Pt, max: number): Path | null {
-  const c = context(s, u);
+  const c = context(s, u, undefined, max + MAX_JUMP);
   const root: Node = { x: u.models[0].x, y: u.models[0].y, g: 0, prev: null };
   const d = dist(root, to);
-  if (!segOk(c, to, to)) return null;
+  // A charge can leave a unit against the side of a platform, and it may always stay there.
+  if (!(d < EPS ? segOk(c, to, to) : restOk(c, to))) return null;
   const direct: Node = { ...to, g: d, prev: root };
   if (c.fly) return d > max + EPS ? null : describe(s, u, c, direct);
   for (const p of passes(s, u, max, 'any')) {
@@ -278,7 +317,7 @@ export function pathTo(s: GameState, u: Unit, to: Pt, max: number): Path | null 
 /** Shortest route that ends in base contact with the target. The AIs never jump, so they skip looking for it. */
 export function chargePath(s: GameState, u: Unit, target: Unit, max: number, jumps = true): Path | null {
   if (gap(u, target) > max + (jumps ? MAX_JUMP : 0)) return null;
-  const c = context(s, u, target);
+  const c = context(s, u, target, max + MAX_JUMP);
   const root: Node = { x: u.models[0].x, y: u.models[0].y, g: 0, prev: null };
   const rr = c.r + baseRadius(target.def);
   /** Straight step from a node into contact along the closest pair of models. `up` is any height left between them. */
@@ -328,7 +367,7 @@ export function chargePath(s: GameState, u: Unit, target: Unit, max: number, jum
 /** Can the unit stand at `to`, ignoring how it got there? */
 export function canStand(s: GameState, u: Unit, to: Pt): boolean {
   const c = context(s, u);
-  return segOk(c, to, to);
+  return restOk(c, to);
 }
 
 const levels = (s: GameState, u: Unit, to: Pt) => u.models.map(m => {
@@ -339,7 +378,9 @@ const levels = (s: GameState, u: Unit, to: Pt) => u.models.map(m => {
 /** Can a unit be moved straight to `to` within `max`? Pushed units can go over an edge but not up one. */
 export function canSlide(s: GameState, u: Unit, to: Pt, max: number, push: boolean): boolean {
   const c = context(s, u);
-  if (dist(u.models[0], to) > max + EPS || !segOk(c, to, to)) return false;
+  if (dist(u.models[0], to) > max + EPS || !restOk(c, to)) return false;
+  // Not through a wall either.
+  if (!c.fly && !segOk({ ...c, bodies: [] }, u.models[0], to)) return false;
   return push ? levels(s, u, to).every(([a, b]) => b <= a) : spend(c, u.models[0], to) <= max + EPS;
 }
 
@@ -350,13 +391,14 @@ export function dropTo(s: GameState, u: Unit, to: Pt): number {
   return h >= FALL_MIN ? h : 0;
 }
 
-/** Closest place at the bottom where a fallen unit fits. */
-export function landing(s: GameState, u: Unit, near: Pt): Pt | null {
+/** Closest place at the bottom where a fallen unit fits. `level` is the height of what it lands on. */
+export function landing(s: GameState, u: Unit, near: Pt, level = 0): Pt | null {
   for (let r = 0; r <= 10; r += 0.5) for (let i = 0; i < (r ? 24 : 1); i++) {
     const p = { x: near.x + Math.cos((i * Math.PI) / 12) * r, y: near.y + Math.sin((i * Math.PI) / 12) * r };
-    if (canStand(s, u, p) && levels(s, u, p).every(([, b]) => b === 0)) return p;
+    if (canStand(s, u, p) && levels(s, u, p).every(([, b]) => b === level)) return p;
   }
-  return null;
+  // No room on that storey, so all the way down.
+  return level ? landing(s, u, near) : null;
 }
 
 export function shift(u: Unit, to: Pt) {
@@ -390,8 +432,9 @@ export function canDeploy(s: GameState, u: Unit, to: Pt): boolean {
   const r = baseRadius(u.def);
   const models = formation(to, u.def.models, r).map(m => ({ ...m, w: 0 }));
   const ghost: Unit = { ...u, models };
+  const solid = solids(s.terrain), high = s.terrain.filter(t => t.kind === 'high');
   const legal = models.every(m =>
-    inBoard(m, r) && s.terrain.every(t => t.kind !== 'block' || segTerrain(m, m, t) >= r));
+    inBoard(m, r) && solid.every(t => segTerrain(m, m, t) >= r) && !pressed(m, r, high));
   if (!legal) return false;
   const near = (o: Unit) => gap(ghost, o);
   if (onBoard(s).some(o => near(o) < 1)) return false;
@@ -407,7 +450,8 @@ export function canDeploy(s: GameState, u: Unit, to: Pt): boolean {
 export function canPlaceObjective(s: GameState, to: Pt): boolean {
   return to.x >= 1 && to.x <= BOARD - 1 && to.y > ZONE && to.y < BOARD - ZONE
     && s.objectives.every(o => dist(o, to) > 9)
-    && s.terrain.every(t => t.kind !== 'block' || !ptInside(to, { ...t, hw: t.hw + 0.8, hh: t.hh + 0.8 }));
+    && solids(s.terrain).every(t => !ptInside(to, { ...t, hw: t.hw + 0.8, hh: t.hh + 0.8 }))
+    && !pressed(to, 0.8, s.terrain.filter(t => t.kind === 'high'));
 }
 
 export const inMines = (s: GameState, u: Unit) =>

@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import type { Action, GameState, Player, Unit } from '../../src/engine/types';
+import { wallsOf } from '../../src/engine/terrain';
 import { V } from '../helpers';
 
 /**
@@ -26,8 +27,8 @@ export function referee(before: GameState, a: Action, after: GameState) {
     for (const m of u.models) {
       ok(m.w >= 0 && m.w < u.def.tough, `${u.id} has impossible wounds`);
       ok(m.x > r - E && m.y > r - E && m.x < 48 - r + E && m.y < 48 - r + E, `${u.id} left the table`);
-      for (const t of after.terrain) if (t.kind === 'block')
-        ok(Math.hypot(Math.max(0, Math.abs(m.x - t.x) - t.hw), Math.max(0, Math.abs(m.y - t.y) - t.hh)) > r - E, `${u.id} is inside a bulkhead`);
+      for (const t of [...after.terrain, ...after.terrain.flatMap(wallsOf)]) if (t.kind === 'block')
+        ok(Math.hypot(Math.max(0, Math.abs(m.x - t.x) - t.hw), Math.max(0, Math.abs(m.y - t.y) - t.hh)) > r - E, `${u.id} is inside a wall`);
       const others = u.models.filter(n => n !== m).map(n => Math.hypot(m.x - n.x, m.y - n.y) - 2 * r);
       if (others.length) ok(Math.min(...others) <= V('move.coherency').link + E && Math.max(...others) <= V('move.coherency').spread + E, `${u.id} is out of coherency`);
     }
@@ -46,13 +47,16 @@ export function referee(before: GameState, a: Action, after: GameState) {
           max = V(`action.${a.action}`).move + (has(u, 'Fast') ? V('special.Fast')[k] : 0) - (has(u, 'Slow') ? V('special.Slow')[k] : 0);
           max += (has(u, 'Agile') || old.boons.some(b => b.n === 'Agile') ? V('army.Agile')[k] : 0) - (slowed ? V('special.Slow')[k] : 0);
           ok(!old.shaken, `${u.id} moved while Shaken`);
-          ok(a.action === 'charge' || max >= d - E, `${u.id} moved ${d}`);
+          const jumped = after.log.slice(-12).some(l => l.text === `${u.def.name} jumps`);
+          ok(a.action === 'charge' || jumped || max >= d - E, `${u.id} moved ${d}`);
         }
         if (a.t === 'move' && p.unit === u.id) max = Math.max(max, V(p.t === 'push' ? 'special-move.push' : 'melee.consolidate').move);
         // Falling back after melee.
         if (before.active?.action === 'charge' || (a.t === 'activate' && a.action === 'charge')) max += 2.5;
         // A failed jump or a push off a ledge also moves the unit to clear ground below.
-        if (after.log.slice(-12).some(l => l.text === `${u.def.name} falls 2"` || l.text === `${u.def.name} falls 4"`)) max += 10;
+        if (after.log.slice(-12).some(l => l.text.startsWith(`${u.def.name} falls `))) max += 10;
+        // The gap itself costs no movement, however many are jumped.
+        if (after.log.slice(-12).some(l => l.text === `${u.def.name} jumps`)) max += V('special-move.jump').maxJump;
         ok(d <= max + E, `${u.id} moved ${d.toFixed(2)}", allowed ${max}`);
       }
     }

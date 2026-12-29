@@ -7,13 +7,18 @@ import {
   setPlayerName, teamPoints, teamWarnings, type LocalMode,
 } from '../data/storage';
 import { BUILTIN } from '../data/teams';
+import SOURCES from '../models/sources.json';
 import { Guest, Host, cleanCode } from '../net/online';
 import { esc, num } from './dom';
 import { spellList, unitCard } from './cards';
 import { COMMON_SPELLS } from '../engine/spells';
 import { RULES, ruleText, val, withArmyRule } from '../engine/rules';
+import { mapPicker, pickedMap } from './maps';
 import { GameView, type Session } from './game';
 import { openEditor } from './editor';
+import { closeGlossary, watchGlossary } from './glossary';
+
+const licence = (kind: string, version: string) => `<a href="https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/" target="_blank" rel="noopener">CC ${esc(kind)} ${version}</a>`;
 
 const AI_DELAY = 650;
 let root: HTMLElement;
@@ -24,6 +29,7 @@ const seed = () => crypto.getRandomValues(new Int32Array(1))[0];
 
 function screen(html: string, on: (act: string, id: string, el: HTMLElement) => void, cleanup: () => void = () => {}) {
   leave();
+  closeGlossary();
   const ac = new AbortController();
   leave = () => { ac.abort(); cleanup(); leave = () => {}; };
   root.innerHTML = html;
@@ -40,6 +46,7 @@ const page = (title: string, body: string) => `<main class="page"><header class=
 
 export function startApp(el: HTMLElement) {
   root = el;
+  watchGlossary();
   const fromLink = () => cleanCode(new URLSearchParams(location.hash.slice(1)).get('join') ?? '');
   addEventListener('hashchange', () => { if (fromLink()) join(fromLink()); });
   if (fromLink()) join(fromLink()); else menu();
@@ -51,22 +58,31 @@ function menu() {
   const item = (act: string, t: string, d: string) => `<button data-act="${act}"><b>${t}</b><span>${d}</span></button>`;
   screen(`<main class="menu"><div class="title"><h1>Wargame Online</h1>
       <p>Small squads, big guns, four rounds. Plays Grimdark Future: Firefight in your browser.</p></div>
-    <nav>
+    <nav aria-label="Main menu"><section class="here"><h2>Play here</h2>
       ${save ? item('resume', 'Resume game', `Round ${num(save.state.round)}, ${esc(save.state.teams[0])} v ${esc(save.state.teams[1])}`) : ''}
       ${item('ai', 'Play the AI', 'You against the computer')}
       ${item('hotseat', 'Single device', 'Two players, one screen')}
+      </section><section class="online"><h2>Play online</h2>
       ${item('host', 'Host a game', 'Get a code to send to a friend')}
       ${item('join', 'Join a game', 'Enter a friend\'s code')}
-      ${item('teams', 'Teams', 'Browse, build and import teams')}
-    </nav>
+      </section><section class="yours"><h2>Your teams</h2>
+      ${item('teams', 'Teams', 'Browse, change and import teams')}
+      ${item('build', 'Build a new team', 'Pick units, weapons and rules')}
+    </section></nav>
     <footer>Unofficial fan project, not affiliated with or endorsed by OPR Games. Get the
-      <a href="https://www.onepagerules.com/games/grimdark-future-firefight" target="_blank" rel="noopener">free official rules</a>.</footer></main>`,
+      <a href="https://www.onepagerules.com/games/grimdark-future-firefight" target="_blank" rel="noopener">free official rules</a>.
+      <details class="credits" data-plain><summary>Miniatures and scenery by dutchmogul and others</summary>
+        <p>By <a href="https://www.thingiverse.com/dutchmogul/designs" target="_blank" rel="noopener">dutchmogul</a> (Arian Croft, Ill Gotten Games) unless another maker is named. We changed them for this game:
+        bases removed, turned, scaled, simplified and coloured, and the containers rebuilt in our sizes. Our versions are shared under the same licences, for non-commercial use.</p>
+        <ul>${SOURCES.models.map(m => `<li><a href="https://www.thingiverse.com/thing:${num(m.thing)}" target="_blank" rel="noopener">${esc(m.title)}</a>${m.maker ? ` by ${esc(m.maker)}` : ''},
+          ${licence(m.license, '4.0')}${m.based ? `, based on <a href="https://www.thingiverse.com/thing:${num(m.based.thing)}" target="_blank" rel="noopener">a design by ${esc(m.based.maker)}</a>, ${licence(m.based.license, m.based.version)}` : ''}</li>`).join('')}</ul></details></footer></main>`,
   act => {
     if (act === 'resume' && save) playLocal(save.mode, save.state, undefined, save.ai);
     else if (act === 'ai' || act === 'hotseat') setupLocal(act);
     else if (act === 'host') host();
     else if (act === 'join') join('');
     else if (act === 'teams') teams();
+    else if (act === 'build') edit(blank());
   });
 }
 
@@ -97,7 +113,7 @@ function setupLocal(mode: LocalMode) {
       <section class="p0"><h2>${ai ? 'You' : 'Player 1'}</h2>${nameField('n0', 'Name', playerName() || (ai ? 'You' : 'Player 1'))}${teamSelect('t0', 'Team', 'meridian')}</section>
       <section class="p1"><h2>${ai ? 'Computer' : 'Player 2'}</h2>${ai ? '' : nameField('n1', 'Name', 'Player 2')}${teamSelect('t1', 'Team', 'mire')}
         ${ai ? `<label>Opponent<select id="foe">${AIS.map(a => `<option value="${a.id}">${a.name}</option>`).join('')}</select></label><p class="foe-blurb"></p>` : ''}</section>
-    </div><p class="balance"></p><div class="acts"><button class="main" data-act="start">Start game</button></div>`),
+    </div>${mapPicker()}<p class="balance"></p><div class="acts"><button class="main" data-act="start">Start game</button></div>`),
   act => {
     if (act === 'menu') return menu();
     if (act !== 'start') return;
@@ -107,7 +123,7 @@ function setupLocal(mode: LocalMode) {
     if (name && name !== 'You' && name !== 'Player 1') setPlayerName(name);
     const foe = ai ? findAI(field('foe')) : null;
     const names: [string, string] = [name || 'Player 1', ai ? 'Computer' : field('n1').trim() || 'Player 2'];
-    playLocal(mode, newGame([a, b], names, seed(), foe?.deploysLast ? 1 : null), [a, b], foe?.id);
+    playLocal(mode, newGame([a, b], names, seed(), foe?.deploysLast ? 1 : null, pickedMap(root)), [a, b], foe?.id);
   });
   wireBriefs(signal);
   const balance = () => {
@@ -128,12 +144,14 @@ const teamsOf = (s: GameState): [Team, Team] => ([0, 1] as Player[]).map(p => ({
 
 function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), aiId = '') {
   leave();
+  closeGlossary();
   const foe = findAI(aiId);
   let view: GameView, timer = 0;
   const think = () => {
     clearTimeout(timer);
     if (mode !== 'ai' || ses.state.phase === 'over' || actor(ses.state) !== 1) return;
-    timer = window.setTimeout(() => {
+    // Let the last move and its dice finish on the table first.
+    timer = window.setTimeout(() => view.whenIdle(() => {
       let next: GameState;
       try { next = reduce(ses.state, foe.choose(ses.state), 1); } catch (e) {
         console.error('AI chose an illegal action, using a safe one instead', e);
@@ -141,7 +159,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
         next = reduce(s, s.active ? { t: 'end' } : s.phase === 'play' ? { t: 'activate', unit: u.id, action: 'hold' } : { t: 'pass' }, 1);
       }
       commit(next);
-    }, AI_DELAY);
+    }), AI_DELAY);
   };
   const commit = (s: GameState) => {
     ses.state = s;
@@ -153,7 +171,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
     mode, me: mode === 'ai' ? 0 : null, state, notice: '',
     send: a => commit(reduce(ses.state, a, actor(ses.state))),
     quit: menu,
-    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), ses.state.deployLast), teams, foe.id),
+    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), ses.state.deployLast, ses.state.map), teams, foe.id),
   };
   leave = () => { clearTimeout(timer); view.destroy(); leave = () => {}; };
   view = new GameView(root, ses);
@@ -164,7 +182,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
 const warnUnload = (e: BeforeUnloadEvent) => e.preventDefault();
 
 function host() {
-  const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}</section></div>
+  const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}</section></div>${mapPicker()}
     <div class="acts"><button class="main" data-act="open">Get a code</button></div>`),
   act => {
     if (act === 'menu') return menu();
@@ -172,12 +190,12 @@ function host() {
     const team = findTeam(field('t0')), name = field('n0').trim() || 'Host';
     if (!team) return;
     setPlayerName(name);
-    openHost(name, team);
+    openHost(name, team, pickedMap(root));
   });
   wireBriefs(signal);
 }
 
-function openHost(name: string, team: Team) {
+function openHost(name: string, team: Team, map: string) {
   let ses: Session | null = null, view: GameView | null = null, code = '';
   const link = () => `${location.origin}${location.pathname}#join=${code}`;
   const wait = (body: string) => { const b = root.querySelector('.wait'); if (b) b.innerHTML = body; };
@@ -191,11 +209,11 @@ function openHost(name: string, team: Team) {
     joined: (n, t) => {
       const guest = guestIdentity(n, t, name);
       if (!guest) { wait('<p>The other player sent a broken team. Go back and host again.</p>'); net.close(); return; }
-      const fresh = () => newGame([team, guest.team], [name, guest.name], seed());
+      const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map);
       const commit = (s: GameState) => { ses!.state = s; net.sendState(s); view!.update(); };
       ses = {
         mode: 'host', me: 0, state: fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)),
-        quit: () => { if (ses!.ended || ses!.state.phase === 'over' || confirm('Leave this game? It will end for both players.')) menu(); },
+        quit: menu,
         // seq keeps rising so both views notice the new game.
         rematch: () => { const seq = ses!.state.seq + 1; view!.destroy(); ses!.state = { ...fresh(), seq }; view = new GameView(root, ses!); net.sendState(ses!.state); },
       };
@@ -254,7 +272,7 @@ function connect(code: string, name: string, team: Team) {
             reduce(ses!.state, a, 1); // Checks the rules locally first, for an instant error message.
             net.send(a, ses!.state.seq);
           },
-          quit: () => { if (ses!.ended || ses!.state.phase === 'over' || confirm('Leave this game? It will end for both players.')) menu(); },
+          quit: menu,
         };
         const stop = leave;
         leave = () => { stop(); view?.destroy(); removeEventListener('beforeunload', warnUnload); leave = () => {}; };
@@ -285,6 +303,8 @@ function connect(code: string, name: string, team: Team) {
 
 // ---- Teams ----
 
+const blank = (): Team => ({ id: newId(), name: 'New team', blurb: '', units: [] });
+
 function teams(open = '') {
   const row = (t: Team) => {
     const warn = t.builtin ? [] : teamWarnings(t);
@@ -306,7 +326,7 @@ function teams(open = '') {
   (act, id) => {
     const t = allTeams().find(x => x.id === id);
     if (act === 'menu') return menu();
-    if (act === 'new') return edit({ id: newId(), name: 'New team', blurb: '', units: [] });
+    if (act === 'new') return edit(blank());
     if (!t) return;
     if (act === 'edit') edit(structuredClone(t));
     else if (act === 'copy') edit({ ...cleanTeam(structuredClone(t))!, id: newId(), name: `${t.name} copy`.slice(0, 32) });

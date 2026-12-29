@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { autoplay, state, strict, tap } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { autoplay, begin, drag, scene, spot, state, strict, tap } from './helpers';
 
 for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI, resuming halfway`, async ({ page }) => {
   const clean = strict(page);
@@ -14,7 +14,13 @@ for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI,
   expect((await state(page)).round).toBeGreaterThan(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wargame.save.v1')!).ai)).toBe(foe);
   await autoplay(page);
-  await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: 50_000 });
+  const end = page.locator('.finale');
+  await expect(end.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: 50_000 });
+  const winner = (await state(page)).winner;
+  await expect(end.locator('h2')).toHaveText(winner === 0 ? 'Victory' : winner === 1 ? 'Defeat' : 'A draw');
+  await end.getByRole('button', { name: 'Look at the table' }).click();
+  await expect(end).toHaveCount(0);
+  await expect(page.locator('.prompt').getByRole('button', { name: 'Play again' })).toBeVisible();
   clean();
 });
 
@@ -23,28 +29,531 @@ test('move and shoot with the mouse', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Single device' }).click();
   await page.getByRole('button', { name: 'Start game' }).click();
-  // Put two units on a bare board so the clicks are predictable.
-  await page.evaluate(() => {
-    const g = (window as any).game, s = g.state;
-    s.terrain.length = 0; s.phase = 'play'; s.round = 1; s.turn = 0; s.first = 0; s.seq++;
-    s.objectives = [{ x: 24, y: 24, owner: null }];
-    for (const u of s.units) { u.status = 'reserve'; }
-    const put = (id: string, x: number, y: number) => { const u = s.units.find((k: any) => k.id === id); u.status = 'board'; u.models = [{ x, y, w: 0 }]; };
-    put('0-0', 24, 30); put('1-0', 24, 12);
-    // Any click redraws from the edited state.
-    localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'hotseat', state: s }));
-  });
-  await page.reload();
-  await page.getByRole('button', { name: 'Resume game' }).click();
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 12] });
   await tap(page, 24, 30);
   await page.getByRole('button', { name: /^Advance/ }).click();
   await tap(page, 24, 40);
   await expect(page.locator('.error')).toContainText('Out of reach');
   await tap(page, 24, 26);
-  await expect(page.locator('.note')).toContainText('4.0"');
+  await expect(page.locator('.note')).toContainText('Advance 4.0"');
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.locator('.prompt')).toContainText('shoot with');
   await page.locator('[data-act=fire]').click();
   await expect(page.locator('.log')).toContainText('Master Carbine at Brood Matriarch');
+  clean();
+});
+
+test('a click before the first frame is drawn still finds the unit', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.addInitScript(() => new MutationObserver((_, seen) => {
+    const el = document.querySelector<HTMLElement>('.table[data-ready] canvas');
+    if (!el) return;
+    seen.disconnect();
+    const at = (window as any).table.screen({ x: 24, y: 30 }), e = { bubbles: true, clientX: at.x, clientY: at.y, isPrimary: true, pointerId: 1 };
+    el.setPointerCapture = () => {}; // Only real pointers can be captured.
+    el.dispatchEvent(new PointerEvent('pointerdown', e));
+    el.dispatchEvent(new PointerEvent('pointerup', e));
+  }).observe(document, { subtree: true, childList: true, attributes: true }));
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 12] });
+  await expect(page.getByRole('button', { name: /^Hold/ })).toBeVisible();
+  clean();
+});
+
+test('pick a unit up to move, charge and measure', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [24, 30], '1-0': [30, 22] });
+  // How far it is carried decides the action.
+  await drag(page, [24, 30], [20, 28]);
+  await expect(page.locator('.note')).toContainText(/Advance 4\.\d"/);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await drag(page, [24, 30], [16, 28]);
+  await expect(page.locator('.note')).toContainText(/Rush 8\.\d"/);
+  await page.keyboard.press('Escape');
+  await drag(page, [24, 30], [4, 10]);
+  await expect(page.locator('.error')).toContainText('Out of reach');
+  await expect(page.locator('.note')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Measure' }).click();
+  await drag(page, [24, 30], [30, 22]);
+  // 10" between centres, less half of each base.
+  await expect(page.locator('.tape-tag')).toHaveText('8.4", in sight');
+  await page.getByRole('button', { name: 'Measure' }).click();
+
+  await drag(page, [24, 30], [30, 22]);
+  await expect(page.locator('.note')).toContainText('Charge Brood Matriarch');
+  expect((await state(page)).units[0].models[0]).toMatchObject({ x: 24, y: 30 });
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('.log')).toContainText('charges Brood Matriarch');
+  clean();
+});
+
+test('deploy by dragging a unit from the shelf', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  await page.evaluate(() => {
+    const g = (window as any).game, s = g.state;
+    g.state = { ...s, seq: s.seq + 1, terrain: [], phase: 'deploy', turn: 0 };
+    localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'hotseat', state: g.state }));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  const home = await page.evaluate(() => { const g = (window as any).table.minis.get('0-0/0').goal; return [g.x, g.z] as [number, number]; });
+  await drag(page, home, [24, 24]);
+  await expect(page.locator('.error')).toContainText('Deploy within 12"');
+  await drag(page, home, [24, 42]);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  const u = (await state(page)).units[0];
+  expect(u.status).toBe('board');
+  expect(Math.hypot(u.models[0].x - 24, u.models[0].y - 42)).toBeLessThan(1);
+  clean();
+});
+
+test('throw the dice by hand, without giving away the result', async ({ page }) => {
+  const clean = strict(page, 'throw');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 14] });
+  await tap(page, 24, 30);
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await page.locator('[data-act=fire]').click();
+  const tray = page.locator('.tray');
+  await expect(tray).toContainText('Master Carbine at Brood Matriarch');
+  await expect(tray).toContainText('3 dice, 3+ to succeed');
+  await expect(page.locator('.log')).not.toContainText('Master Carbine');
+  await expect(tray).not.toContainText(/\d hits?/);
+  const die = await page.evaluate(() => (window as any).tray.where() as { x: number; y: number });
+  // A click only picks them up and puts them down again.
+  await page.mouse.click(die.x, die.y);
+  await expect(tray).toContainText('Let go while you are still moving');
+  await expect(tray).toHaveClass(/hand/);
+  // Dropped dice need a moment to come to rest.
+  await expect.poll(() => page.evaluate(async () => {
+    const w = () => (window as any).tray.where(), a = w();
+    await new Promise(r => setTimeout(r, 150));
+    return Math.hypot(w().x - a.x, w().y - a.y);
+  })).toBeLessThan(0.5);
+  const at = await page.evaluate(() => (window as any).tray.where() as { x: number; y: number });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await expect(tray).toHaveClass(/held/);
+  await page.mouse.move(at.x + 60, at.y - 120, { steps: 5 });
+  await page.mouse.move(at.x + 260, at.y - 20, { steps: 6 });
+  await page.mouse.up();
+  await expect(tray).not.toHaveClass(/hand|held/);
+  await expect(tray).toContainText(/Master Carbine at Brood Matriarch, \d hits?/, { timeout: 15_000 });
+  // Any more rolls can be skipped, and then the log has everything.
+  await expect(async () => {
+    if (await tray.getByRole('button', { name: 'Skip' }).isVisible()) await tray.getByRole('button', { name: 'Skip' }).click({ timeout: 500 });
+    await expect(page.locator('.log')).toContainText('Master Carbine', { timeout: 300 });
+  }).toPass({ timeout: 15_000 });
+  clean();
+});
+
+test('cast a spell, and resist it', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.locator('#t0').selectOption('cinder');
+  await page.locator('#t1').selectOption('mire');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [24, 30, 2], '1-0': [24, 20, 3] }, [], 1);
+  await tap(page, 24, 20);
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await expect(page.locator('.prompt')).toContainText('3 spell tokens left');
+  await page.getByRole('button', { name: /^Stinging Swarm/ }).click();
+  // The only target is picked already.
+  await expect(page.locator('[data-act=pick]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-act=cast]')).toHaveText('Cast, 50%');
+  await page.getByRole('button', { name: '1 extra' }).click();
+  await expect(page.locator('[data-act=cast]')).toHaveText('Cast, 67%');
+  await page.locator('[data-act=cast]').click();
+  await expect(page.locator('.prompt')).toContainText('resist the spell?');
+  await expect(page.getByRole('button', { name: /^Let it through/ })).toContainText('67%');
+  await page.getByRole('button', { name: /^Spend 2/ }).click();
+  await expect(page.locator('.log')).toContainText('spends 2 to resist');
+  await expect(page.locator('.log')).toContainText('Brood Matriarch casts Stinging Swarm');
+  expect((await state(page)).units.map((u: any) => u.tokens).filter(Boolean)).toEqual([1]);
+  clean();
+});
+
+test('jump between platforms', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  const deck = (x: number) => ({ kind: 'high', x, y: 24, hw: 3, hh: 2, round: false, h: 4 });
+  await scene(page, { '0-0': [22, 24], '1-0': [24, 6] }, [deck(20), deck(28)]);
+  await tap(page, 22, 24);
+  await page.getByRole('button', { name: /^Advance/ }).click();
+  await tap(page, 27, 24);
+  await expect(page.locator('.note')).toContainText('Needs a jump: 69% to make it, or fall 4"');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('.log')).toContainText(/Captain jumps/);
+  clean();
+});
+
+/** A new game on one device with no scenery, past the welcome. */
+async function bare(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.locator('.intro')).toContainText('Let the match begin');
+  await begin(page);
+  await expect(page.locator('.intro')).toHaveCount(0);
+}
+
+test('objectives: slow clicks only try spots, dragging adjusts, a double click places', async ({ page }) => {
+  const clean = strict(page);
+  await bare(page);
+  await page.evaluate(() => { const s = (window as any).game.state; localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'hotseat', state: { ...s, terrain: [] } })); });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await begin(page);
+  await page.locator('.table[data-ready]').waitFor();
+  const placed = async () => (await state(page)).objectives.length;
+  const shown = () => page.evaluate(() => (window as any).table.view.marks.objective as { x: number; y: number } | null);
+  await expect(page.locator('.prompt')).toContainText('double-click');
+  await tap(page, 24, 24);
+  await page.waitForTimeout(600);
+  await tap(page, 24, 24);
+  await page.waitForTimeout(100);
+  expect(await placed()).toBe(0);
+  await tap(page, 24, 44);
+  await expect(page.locator('.error')).toContainText('glowing area');
+  await drag(page, [24, 24], [30, 20]);
+  expect((await shown())!.x).toBeCloseTo(30, 0);
+  // Dropped in a deployment zone, or called off with the right button, it goes back.
+  await drag(page, [30, 20], [30, 44]);
+  expect((await shown())!.y).toBeCloseTo(20, 0);
+  const a = await spot(page, 30, 20), b = await spot(page, 12, 26);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await expect(page.locator('.hold-tag')).toHaveText('Right-click to return it to its place');
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await page.mouse.up();
+  await expect(page.locator('.hold-tag')).toBeHidden();
+  expect((await shown())!.x).toBeCloseTo(30, 0);
+  expect(await placed()).toBe(0);
+  await page.mouse.dblclick(b.x, b.y);
+  await expect.poll(placed).toBe(1);
+  expect((await state(page)).objectives[0].x).toBeCloseTo(12, 0);
+  clean();
+});
+
+test('a planned move marks who it could hit, and the right button calls it off', async ({ page }) => {
+  const clean = strict(page);
+  await bare(page);
+  await scene(page, { '0-0': [24, 30], '1-0': [30, 22], '1-3': [24, 2] });
+  await expect(page.locator('.badge')).toHaveCount(0);
+  const a = await spot(page, 24, 30), b = await spot(page, 22, 28);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await expect(page.locator('.badge')).toHaveCount(1);
+  await expect(page.locator('.badge')).toHaveAttribute('data-kind', 'melee ranged');
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await page.mouse.up();
+  await expect(page.locator('.badge')).toHaveCount(0);
+  await expect(page.locator('.note')).toHaveCount(0);
+  expect(await page.evaluate(() => { const g = (window as any).table.minis.get('0-0/0').goal; return [g.x, g.z]; })).toEqual([24, 30]);
+  clean();
+});
+
+test('choosing a unit shows who it could shoot from where it stands', async ({ page }) => {
+  const clean = strict(page);
+  await bare(page);
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 20], '1-3': [24, 2] });
+  const rings = () => page.evaluate(() => (window as any).table.view.marks.circles.map((c: any) => [Math.round(c.at.x), Math.round(c.at.y)]));
+  const range = await page.evaluate(() => Math.max(...(window as any).game.state.units.find((u: any) => u.id === '0-0').def.weapons.map((w: any) => w.range)));
+  expect(range).toBeGreaterThan(10);
+  expect(range).toBeLessThan(26);
+  await tap(page, 24, 30);
+  await expect(page.locator('.badge')).toHaveCount(1);
+  await expect(page.locator('.badge')).toHaveAttribute('data-kind', /ranged/);
+  expect((await rings())[0]).toEqual([24, 30]);
+  await page.screenshot({ path: 'test-results/reach.png' });
+  // A charge or a rush means no shooting.
+  await page.getByRole('button', { name: /^Rush/ }).click();
+  await expect(page.locator('.badge[data-kind*=ranged]')).toHaveCount(0);
+  expect(await rings()).toEqual([]);
+  // The rings go along with a planned advance.
+  await page.getByRole('button', { name: /^Advance/ }).click();
+  await tap(page, 22, 28);
+  await expect(page.locator('.badge')).toHaveAttribute('data-kind', /ranged/);
+  expect((await rings())[0]).toEqual([22, 28]);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+  await expect(page.locator('.badge')).toHaveCount(0);
+  expect(await rings()).toEqual([]);
+  clean();
+});
+
+test('leaving asks first, and the battle log hides from its own corner', async ({ page }) => {
+  const clean = strict(page);
+  await bare(page);
+  await page.locator('.panel').getByRole('button', { name: 'Hide' }).click();
+  await expect(page.locator('.log')).toBeHidden();
+  await page.getByRole('button', { name: 'Show battle log' }).click();
+  await expect(page.locator('.log')).toBeVisible();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sure')).toHaveCount(0);
+  await expect(page.locator('.table')).toBeVisible();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('button', { name: 'Leave the match' }).click();
+  await expect(page.getByRole('button', { name: 'Resume game' })).toBeVisible();
+  clean();
+});
+
+test('throw dice off the table, throw them again, and block with the hits in view', async ({ page }) => {
+  const clean = strict(page, 'throw');
+  await bare(page);
+  // A seed that hits, so that there is something to block.
+  await page.evaluate(() => { (window as any).game.state.rng = 5; });
+  await scene(page, { '0-0': [5, 30], '1-0': [5, 16] });
+  const eye = () => page.evaluate(() => (window as any).table.camera.position.toArray().map(Math.round));
+  const seat = await eye();
+  await tap(page, 5, 30);
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await page.locator('[data-act=fire]').click();
+  await expect(page.locator('.banner')).toContainText('Brood Matriarch');
+  // The camera is in place before the banner, with both units clear of where the tray will be.
+  const view = await eye();
+  expect(view).not.toEqual(seat);
+  const tray = page.locator('.tray');
+  await expect(tray).toHaveClass(/hand/);
+  await expect(page.locator('.banner')).toBeHidden();
+  const die = await page.evaluate(() => (window as any).tray.where() as { x: number; y: number });
+  expect(await eye()).toEqual(view);
+  const box = (await tray.boundingBox())!;
+  for (const y of [30, 16]) {
+    const p = await spot(page, 5, y);
+    expect(p.x).toBeGreaterThan(0);
+    expect(p.x).toBeLessThan(1280);
+    expect(p.y).toBeGreaterThan(60);
+    expect(p.y).toBeLessThan(box.y);
+  }
+  await expect(page.locator('.tag.duel')).toHaveCount(2);
+  await expect(page.locator('.badge')).toHaveText(['Shooting', 'Target']);
+  const from = await spot(page, 4, 23), to = await spot(page, -6, 23);
+  await page.mouse.move(die.x, die.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y, { steps: 8 });
+  await expect(tray).toHaveClass(/away/);
+  // The dice need a moment to catch up with the hand.
+  await page.waitForTimeout(300);
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(tray).toContainText('fell off the table', { timeout: 15_000 });
+  // They come back to the hand by themselves.
+  await expect(tray).toHaveClass(/hand/);
+  await expect(async () => {
+    const go = page.getByRole('button', { name: 'Throw for me' });
+    if (await go.isVisible()) await go.click({ timeout: 300 });
+    await expect(page.locator('.clash .exchange')).toHaveCount(1, { timeout: 300 });
+  }).toPass({ timeout: 25_000 });
+  const line = (await state(page)).log.find((l: any) => l.text.includes('Master Carbine at'));
+  await expect(page.locator('.clash .exchange').first().locator('.die')).toHaveCount(line.dice.length);
+  await expect(page.locator('.clash .exchange').first().locator('.die.ok')).toHaveCount(line.dice.filter((d: number) => d >= line.need).length);
+  // The hits and the block dice fight it out, and afterwards the player gets their own view back.
+  await expect(async () => {
+    const go = page.getByRole('button', { name: 'Throw for me' });
+    if (await go.isVisible()) await go.click({ timeout: 300 });
+    await expect(tray).toHaveClass(/duel/, { timeout: 300 });
+  }).toPass({ timeout: 25_000 });
+  await expect(page.locator('.clash .exchange')).toHaveCount(2, { timeout: 10_000 });
+  await expect(async () => {
+    // Heavy losses are followed by a morale test, which is thrown by hand as well.
+    const go = page.getByRole('button', { name: 'Throw for me' });
+    if (await go.isVisible()) await go.click({ timeout: 300 });
+    expect(await eye()).toEqual(seat);
+  }).toPass({ timeout: 25_000 });
+  await expect(page.locator('.tag.duel')).toHaveCount(0);
+  clean();
+});
+
+test('a defeated unit gets a slide: triumph for its enemy, sorrow for its owner', async ({ page }) => {
+  const clean = strict(page, 'auto');
+  await bare(page);
+  for (const me of [0, 1]) {
+    await page.evaluate(() => {
+      const s = (window as any).game.state;
+      Object.assign(s, { active: null, pending: [], winner: null });
+      for (const u of s.units) Object.assign(u, { activated: false, shaken: false, fatigued: false, hurt: 0 });
+      s.units.find((u: any) => u.id === '0-0').def.weapons.forEach((w: any) => { w.attacks = 12; });
+      Object.assign(s.units.find((u: any) => u.id === '1-0').def, { tough: 1, defense: 6, rules: [] });
+    });
+    await scene(page, { '0-0': [24, 30], '1-0': [24, 18], '1-1': [44, 4] });
+    await page.evaluate(me => { const g = (window as any).game; g.me = me; }, me);
+    await page.evaluate(() => { const g = (window as any).game; g.send({ t: 'activate', unit: '0-0', action: 'hold' }); });
+    await page.evaluate(() => { const g = (window as any).game; g.send({ t: 'shoot', weapon: g.state.units.find((u: any) => u.id === '0-0').def.weapons.findIndex((w: any) => w.range > 0), target: '1-0' }); });
+    expect((await state(page)).units.find((u: any) => u.id === '1-0').status).toBe('dead');
+    // The result stays a secret until the dice have fought it out.
+    await expect(page.locator('.bout')).toBeVisible();
+    await expect(page.locator('.fall')).toHaveCount(0);
+    const slide = page.locator(me ? '.fall.lost' : '.fall.won');
+    await expect(slide).toBeVisible({ timeout: 25_000 });
+    await expect(slide).toContainText(me ? 'Your unit' : 'Enemy unit');
+    await expect(slide).toContainText('Brood Matriarch');
+    await expect(slide.locator('.float canvas')).toBeVisible();
+    await expect(page.locator('.badge')).toHaveText(['Shooting']);
+    await slide.click();
+    await expect(slide).toBeHidden({ timeout: 1000 });
+  }
+  clean();
+});
+
+test('losing one miniature gets a slide too', async ({ page }) => {
+  const clean = strict(page, 'auto');
+  await bare(page);
+  await page.evaluate(() => {
+    const s = (window as any).game.state;
+    s.rng = 3;
+    // One attack can remove at most one of three.
+    const gun = s.units.find((u: any) => u.id === '0-0').def.weapons.find((w: any) => w.range > 0);
+    Object.assign(gun, { attacks: 1, rules: [{ n: 'AP', v: 6 }] });
+    s.units.find((u: any) => u.id === '0-0').def.quality = 2;
+  });
+  const squad = (await state(page)).units.find((u: any) => u.owner === 1 && u.def.models > 1);
+  await scene(page, { '0-0': [24, 30], [squad.id]: [24, 18], '1-0': [44, 4] });
+  await page.evaluate(id => {
+    const g = (window as any).game, u = g.state.units.find((k: any) => k.id === id);
+    u.models = [0, 1.3, 2.6].map(d => ({ x: 24 + d, y: 18, w: 0 }));
+    Object.assign(u.def, { tough: 1, models: 3 });
+    g.send({ t: 'activate', unit: '0-0', action: 'hold' });
+    g.send({ t: 'shoot', weapon: g.state.units.find((k: any) => k.id === '0-0').def.weapons.findIndex((w: any) => w.range > 0), target: id });
+  }, squad.id);
+  expect((await state(page)).units.find((u: any) => u.id === squad.id).models).toHaveLength(2);
+  const slide = page.locator('.fall.part');
+  await expect(slide).toBeVisible({ timeout: 25_000 });
+  await expect(slide).toContainText('1 down, 2 left');
+  await expect(slide.locator('.float canvas')).toBeVisible();
+  // Long enough to read.
+  await page.waitForTimeout(2500);
+  await expect(slide).toBeVisible();
+  await slide.click();
+  await expect(slide).toBeHidden({ timeout: 1000 });
+  clean();
+});
+
+test('game words open info boxes on top of each other, five at most', async ({ page }) => {
+  const clean = strict(page);
+  await bare(page);
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 12] }, [{ kind: 'rubble', x: 10, y: 24, hw: 2, hh: 2 }]);
+  await tap(page, 24, 30);
+  const box = page.locator('.gloss');
+  await page.locator('.card .term[data-term=AP]').first().hover();
+  await expect(box).toHaveCount(1);
+  await expect(box).toContainText('AP(1)');
+  // Moving into the box keeps it, and its words open the next one.
+  await box.locator('.term').first().hover();
+  await expect(box).toHaveCount(2);
+  await page.mouse.move(600, 300);
+  await expect(box).toHaveCount(0);
+  await page.locator('.card .term[data-term=AP]').first().click();
+  for (let n = 1; n < 5; n++) { await box.last().locator('.term').first().click(); await expect(box).toHaveCount(n + 1); }
+  await expect(box.last().locator('.term')).toHaveCount(0);
+  // No box leads back to one that is already open.
+  const titles = await box.locator('b').allTextContents();
+  expect(new Set(titles).size).toBe(5);
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(4);
+  await expect(page.locator('.tag.sel')).toHaveCount(1); // Escape was for the box, not for the unit.
+  await tap(page, 40, 40);
+  await expect(box).toHaveCount(0);
+  await tap(page, 10, 24);
+  await expect(box).toContainText('difficult ground');
+  clean();
+});
+
+test('info boxes work by touch, also on words inside buttons', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).tap();
+  await page.getByRole('button', { name: 'Start game' }).tap();
+  await page.getByRole('button', { name: 'Bring it on' }).tap();
+  const box = page.locator('.gloss');
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 12] });
+  await page.locator('.table').tap({ position: await spot(page, 24, 30) });
+  await page.locator('.prompt .term[role=button]').first().tap();
+  await expect(box).toHaveCount(1);
+  await box.locator('.term').first().tap();
+  await expect(box).toHaveCount(2);
+  for (const b of await box.all()) { const r = (await b.boundingBox())!; expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + r.width).toBeLessThanOrEqual(390); expect(r.y + r.height).toBeLessThanOrEqual(844); }
+  await box.last().getByRole('button', { name: /^Close/ }).tap();
+  await expect(box).toHaveCount(1);
+  await box.getByRole('button', { name: /^Close/ }).tap();
+  await expect(box).toHaveCount(0);
+  // A long press explains the word instead of pressing the button.
+  const word = page.locator('[data-act=mode] .term[data-term=Rush]').first();
+  await word.scrollIntoViewIfNeeded();
+  const at = (await word.boundingBox())!, p = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [p] });
+  await expect(box).toHaveCount(1);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(box).toContainText('12 inches');
+  await expect(page.locator('[data-act=mode][data-id=rush]')).toHaveAttribute('aria-pressed', 'false');
+  clean();
+});
+
+test('a unit waits at the edge while the dice decide its jump', async ({ page }) => {
+  const clean = strict(page, 'auto');
+  await bare(page);
+  const deck = (x: number) => ({ kind: 'high', x, y: 24, hw: 3, hh: 2, round: false, h: 4 });
+  for (const [rng, height] of [[1, 0], [5, 4]]) {
+    await page.evaluate(rng => { (window as any).game.state.rng = rng; }, rng);
+    await scene(page, { '0-0': [21, 24], '1-0': [24, 6] }, [deck(20), deck(28)]);
+    await tap(page, 21, 24);
+    await page.getByRole('button', { name: /^Advance/ }).click();
+    await tap(page, 26, 24);
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    const where = () => page.evaluate(() => { const p = (window as any).table.minis.get('0-0/0').group.position; return { x: p.x, y: p.y }; });
+    await expect(page.locator('.tray')).toContainText('Warden Captain jumps');
+    const edge = await where();
+    expect(edge.x).toBeLessThan(23.1);
+    expect(edge.y).toBeCloseTo(4, 1);
+    await expect.poll(async () => (await where()).x, { timeout: 15_000 }).toBeGreaterThan(23.3);
+    await expect.poll(async () => (await where()).y, { timeout: 15_000 }).toBeCloseTo(height, 1);
+    await expect(page.locator('.tray')).not.toHaveClass(/hand|away/);
+    await page.evaluate(() => { const s = (window as any).game.state; Object.assign(s, { active: null, pending: [] }); for (const u of s.units) Object.assign(u, { activated: false, shaken: false, hurt: 0 }); });
+  }
+  clean();
+});
+
+test('choose a map with the mouse or the keyboard, and keep it after a reload', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await expect(page.getByRole('radio', { name: /Random/ })).toBeChecked();
+  await page.getByRole('radio', { name: /Random/ }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: /Container yard/ })).toBeChecked();
+  await page.locator('.maps label', { hasText: 'Overgrown quarter' }).click();
+  await page.locator('.maps label', { hasText: 'Container yard' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.locator('.intro')).toContainText('Map: Container yard');
+  await begin(page);
+  const before = await state(page);
+  expect(before.map).toBe('yard');
+  await expect(page.locator('.legend')).toContainText('Container');
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  expect((await state(page)).terrain).toEqual(before.terrain);
   clean();
 });

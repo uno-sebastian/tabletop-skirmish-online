@@ -14,7 +14,8 @@ export type Msg =
   | { t: 'reject'; why: string }
   | { t: 'refuse'; why: string }
   | { t: 'ping' }
-  | { t: 'leave' };
+  | { t: 'leave' }
+  | { t: 'part'; d: string; end: boolean };
 
 const PREFIX = 'gff-wargame-';
 // No 0/O/1/I/L, which are easy to misread aloud.
@@ -36,9 +37,22 @@ const explain = (type: string): string => ({
   'browser-incompatible': 'This browser does not support peer-to-peer connections.',
 }[type] ?? `Connection problem (${type}).`);
 
+/**
+ * PeerJS drops the connection when a JSON message passes about 16 KB, and a game state is bigger than
+ * that once the log fills up. Longer messages go as parts, which the channel delivers in order.
+ * 5000 characters stay under the limit even in scripts that take 3 bytes each.
+ */
+const PART = 5000, MAX_MESSAGE = 1_000_000;
+function post(c: DataConnection, m: Msg) {
+  const text = JSON.stringify(m);
+  if (text.length <= PART) { c.send(m); return; }
+  for (let i = 0; i < text.length; i += PART)
+    c.send({ t: 'part', d: text.slice(i, i + PART), end: i + PART >= text.length });
+}
+
 /** Watches a connection with heartbeats, because WebRTC can take a long time to notice a dead peer. */
 function wire(c: DataConnection, onMsg: (m: Msg) => void, onGone: () => void): () => void {
-  let last = Date.now(), over = false;
+  let last = Date.now(), over = false, parts = '';
   const gone = () => { if (!over) { over = true; clearInterval(timer); c.close(); onGone(); } };
   const timer = setInterval(() => {
     if (Date.now() - last > DEAD) gone();
@@ -46,7 +60,15 @@ function wire(c: DataConnection, onMsg: (m: Msg) => void, onGone: () => void): (
   }, BEAT);
   c.on('data', d => {
     last = Date.now();
-    const m = d as Msg;
+    let m = d as Msg;
+    if (m && typeof m === 'object' && m.t === 'part') {
+      parts += String(m.d);
+      if (parts.length > MAX_MESSAGE) return gone();
+      if (!m.end) return;
+      const text = parts;
+      parts = '';
+      try { m = JSON.parse(text) as Msg; } catch { return; }
+    }
     if (m && typeof m === 'object' && m.t !== 'ping') onMsg(m);
   });
   c.on('close', gone);
@@ -119,7 +141,7 @@ export class Host {
     });
   }
 
-  send(m: Msg) { if (this.conn?.open) this.conn.send(m); }
+  send(m: Msg) { if (this.conn?.open) post(this.conn, m); }
   /** The dice seed stays with the host so the guest's browser can't predict rolls. */
   sendState(s: GameState) { this.send({ t: 'state', state: { ...s, rng: 0 } }); }
   close() {
@@ -172,7 +194,7 @@ export class Guest {
     c.on('open', () => {
       opened = true;
       clearTimeout(timer);
-      c.send({ t: 'hello', v: STATE_VERSION, name: this.name, team: this.team, token: this.token });
+      post(c, { t: 'hello', v: STATE_VERSION, name: this.name, team: this.team, token: this.token });
     });
     this.drop = wire(c, m => {
       if (this.conn !== c) return;

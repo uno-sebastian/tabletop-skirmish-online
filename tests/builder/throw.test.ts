@@ -1,0 +1,135 @@
+import { describe, expect, test } from 'vitest';
+import { Quaternion, Vector3 } from 'three';
+import { Dice, FACES, TRAY, mishap, normalOf, rail, simulate, wells, type Solid, type Throw } from '../../src/ui/table/throw';
+
+/** Repeatable stand-in for Math.random. */
+const seeded = (a: number) => () => (a = (a * 16807) % 2147483647) / 2147483647;
+
+/** How far the top side of a die leans at the end of a throw, in degrees. */
+const lean = (t: Throw, n: number, i: number) => {
+  const up = new Vector3(0, 1, 0).applyQuaternion(new Quaternion().fromArray(t.data, ((t.frames - 1) * n + i) * 7 + 3).invert());
+  return Math.acos(Math.min(1, Math.max(...up.toArray().map(Math.abs)))) * 57.3;
+};
+/** Every die that counts lies flat and shows the number the game rolled, inside the tray. */
+function landed(t: Throw, values: number[]) {
+  const n = values.length;
+  values.forEach((v, i) => {
+    const o = ((t.frames - 1) * n + i) * 7, q = new Quaternion().fromArray(t.data, o + 3);
+    const height = (b: number) => normalOf(b).clone().applyQuaternion(q).y;
+    if (t.bad.has(i)) expect(lean(t, n, i)).toBeGreaterThan(5);
+    else { expect(lean(t, n, i)).toBeLessThan(7); expect([1, 2, 3, 4, 5, 6].reduce((a, b) => (height(b) > height(a) ? b : a))).toBe(v); }
+    const p = new Vector3().fromArray(t.data, o);
+    expect(Math.abs(p.x)).toBeLessThan(TRAY.w / 2);
+    expect(Math.abs(p.z)).toBeLessThan(TRAY.d / 2);
+    expect(p.y).toBeGreaterThan(0);
+  });
+}
+const middle = (d: Dice) => d.bodies.reduce((s, b) => ({ x: s.x + b.position.x / d.bodies.length, y: s.y + b.position.y / d.bodies.length, z: s.z + b.position.z / d.bodies.length }), { x: 0, y: 0, z: 0 });
+
+describe('dice throws', () => {
+  test('every die lands on the number the game rolled, inside the tray', () => {
+    for (let s = 1; s <= 12; s++) {
+      const values = Array.from({ length: 1 + (s * 5) % 24 }, (_, i) => ((i * 5 + s) % 6) + 1), n = values.length;
+      const t = simulate(values, { x: (s % 4) / 3, z: (s % 3) - 1 }, new Dice(n, undefined, seeded(s)));
+      landed(t, values);
+    }
+  });
+  test('real dice: opposite sides add up to seven', () => expect([0, 2, 4].map(i => FACES[i] + FACES[i + 1])).toEqual([7, 7, 7]));
+  test('sorted dice sit in their own box and never overlap', () => {
+    const values = Array.from({ length: 40 }, (_, i) => (i < 22 ? 6 : (i % 5) + 1)), at = wells(values, 0.78);
+    at.forEach((p, i) => {
+      expect(Math.floor((p.x + TRAY.w / 2) / (TRAY.w / 6)) + 1).toBe(values[i]);
+      for (const q of at.slice(i + 1)) expect(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y), Math.abs(p.z - q.z))).toBeGreaterThan(0.77);
+    });
+  });
+});
+
+describe('dice in the hand', () => {
+  const pick = (n: number, seed = 3) => { const d = new Dice(n, undefined, seeded(seed)); d.step(1); d.carry(-4, 0); d.step(0.6); return d; };
+
+  test('they are lifted, follow the hand, trail behind it and swing past when it stops', () => {
+    for (const n of [1, 6, 40]) {
+      const d = pick(n);
+      expect(middle(d).x).toBeCloseTo(-4, 0);
+      expect(middle(d).y).toBeGreaterThan(1.2);
+      for (let i = 1; i <= 18; i++) { d.carry(-4 + i * 0.4, 0); d.step(1 / 60); }
+      expect(middle(d).x).toBeLessThan(2.6);
+      let furthest = -9;
+      for (let i = 0; i < 40; i++) { d.step(1 / 60); furthest = Math.max(furthest, middle(d).x); }
+      expect(furthest).toBeGreaterThan(3.4);
+      d.step(1);
+      expect(middle(d).x).toBeCloseTo(3.2, 0);
+    }
+  });
+  test('put down gently, even beside the tray, they fall back in and can be picked up again', () => {
+    for (const [x, z] of [[2, 0], [-11, 0], [0, -8], [10, 5]]) {
+      const d = pick(7);
+      for (let i = 1; i <= 30; i++) { d.carry(-4 + (x + 4) * i / 30, z * i / 30); d.step(1 / 60); }
+      d.step(0.5); d.drop(); d.step(3);
+      for (const b of d.bodies) { expect(Math.abs(b.position.x)).toBeLessThan(TRAY.w / 2); expect(Math.abs(b.position.z)).toBeLessThan(TRAY.d / 2); expect(b.position.y).toBeLessThan(3); }
+      d.carry(0, 0); d.step(0.6);
+      expect(middle(d).y).toBeGreaterThan(1.2);
+    }
+  });
+  test('thrown from anywhere in any direction, they leave from where they were, that way, and land on the rolled numbers', () => {
+    let s = 1;
+    for (const n of [1, 5, 18, 40]) for (const [x, z] of [[-4, 0], [6, 2], [-11, -3], [2, -8]]) for (const to of [{ x: 30, z: 0 }, { x: -25, z: 8 }, { x: 5, z: -60 }, { x: 0, z: 8 }]) {
+      const d = pick(n, ++s), values = Array.from({ length: n }, (_, i) => ((i * 5 + s) % 6) + 1);
+      d.carry(x, z); d.step(0.6);
+      const from = d.bodies.map(b => [b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w]);
+      const t = d.fling(values, to), mean = (f: number, k: number) => values.reduce((a, _, i) => a + t.data[(f * n + i) * 7 + k] / n, 0);
+      from.forEach((at, i) => at.forEach((v, k) => expect(t.data[i * 7 + k]).toBeCloseTo(v, 4)));
+      if (Math.abs(x) < 5 && z === 0) expect((mean(3, 0) - mean(0, 0)) * to.x + (mean(3, 2) - mean(0, 2)) * to.z).toBeGreaterThan(0);
+      landed(t, values);
+      expect(t.frames).toBeGreaterThan(20);
+    }
+  });
+});
+
+describe('dice that don\'t count', () => {
+  test('small handfuls nearly always lie flat, and a last try always counts', () => {
+    let bad = 0;
+    for (let s = 1; s <= 40; s++) bad += simulate([1, 2, 3, 4], { x: (s % 4) / 3, z: (s % 3) - 1 }, new Dice(4, undefined, seeded(s * 77))).bad.size;
+    expect(bad / 160).toBeLessThan(0.08);
+    for (let s = 1; s <= 4; s++) expect(simulate(Array(30).fill(2), { x: 0.5, z: 0 }, new Dice(30, undefined, seeded(s)), true).bad.size).toBe(0);
+  });
+  test('a die that leans on something has to be thrown again', () => {
+    // Wedged between a step and the wall behind it, there is no room to lie flat.
+    const gutter: Solid[] = [{ x: 24, y: -1, z: 24, hx: 24, hy: 1, hz: 24, floor: true }, { x: 22, y: 0.25, z: 24, hx: 1.4, hy: 0.25, hz: 20 }, { x: 26, y: 3, z: 24, hx: 1.4, hy: 3, hz: 20 }];
+    let tilted = 0;
+    for (let s = 1; s <= 12; s++) {
+      const d = new Dice(1, 1.25, seeded(s * 9), gutter);
+      d.gather(24, 24); d.step(0.3);
+      tilted += +(d.fling([4], { x: 3, z: 0 }).bad.get(0) === 'tilted');
+    }
+    expect(tilted).toBeGreaterThan(0);
+  });
+  const table: Solid[] = [{ x: 24, y: -0.8, z: 24, hx: 24, hy: 0.8, hz: 24, floor: true }];
+  test('over the battlefield, a hard throw at the edge falls off and a soft one stays', () => {
+    const go = (z: number, speed: number) => { const d = new Dice(3, 1.25, seeded(5), table); d.gather(24, z); d.step(0.3); return d.fling([6, 1, 3], { x: 0, z: -speed }); };
+    expect([...go(3, 38).bad.values()]).toEqual(['gone', 'gone', 'gone']);
+    const t = go(40, 14);
+    [6, 1, 3].forEach((v, i) => {
+      if (t.bad.has(i)) return;
+      const q = new Quaternion().fromArray(t.data, ((t.frames - 1) * 3 + i) * 7 + 3);
+      expect(normalOf(v).clone().applyQuaternion(q).y).toBeGreaterThan(0.99);
+    });
+    expect([...t.bad.values()]).not.toContain('gone');
+  });
+  test('dice bounce off scenery', () => {
+    const wall: Solid = { x: 24, y: 3, z: 20, hx: 24, hy: 3, hz: 1 };
+    for (let s = 1; s <= 5; s++) {
+      const d = new Dice(4, 1.25, seeded(s), [...table, wall]);
+      d.gather(24, 30); d.step(0.3);
+      const t = d.fling([1, 2, 3, 4], { x: 0, z: -30 });
+      for (let i = 0; i < 4; i++) expect(t.data[((t.frames - 1) * 4 + i) * 7 + 2]).toBeGreaterThan(21);
+    }
+  });
+  test('those that have landed fit on the rail, however many there are', () => {
+    for (const n of [1, 5, 39]) { const r = rail(n); expect(r.at).toHaveLength(n); for (const p of r.at) expect(Math.abs(p.x) + r.size / 2).toBeLessThan(TRAY.w / 2); }
+  });
+  test('the reason is said in words', () => {
+    expect(mishap(['tilted'])).toBe('1 die is not lying flat');
+    expect(mishap(['gone', 'tilted', 'gone', 'tilted'])).toBe('2 dice are not lying flat, 2 dice fell off the table');
+  });
+});

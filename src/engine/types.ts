@@ -22,6 +22,9 @@ export interface UnitDef {
   points: number;
   rules: Rule[];
   weapons: Weapon[];
+  /** Which miniature and paint scheme stand for it on the table, see `src/data/minis.ts`. Looks only. */
+  mini?: string;
+  paint?: string;
 }
 
 /** A spell either hits enemies or gives units a rule until its next use (see `BOONS`). */
@@ -79,9 +82,12 @@ export interface Unit {
   boons: { n: string; used?: boolean }[];
 }
 
+/** `block` is anything solid. The board has none of its own: they are the walls of ruins, see `wallsOf`. */
 export type TerrainKind = 'block' | 'woods' | 'ruin' | 'rubble' | 'mines' | 'high';
 /** Rectangle by centre and half-size; `round` makes it an ellipse-free circle of radius hw. */
-export interface Terrain { kind: TerrainKind; x: number; y: number; hw: number; hh: number; round?: boolean; /** Height of `high` pieces, in inches. */ h?: number }
+export interface Terrain { kind: TerrainKind; x: number; y: number; hw: number; hh: number; round?: boolean; /** Height of `high` pieces, in inches. */ h?: number;
+  /** Which model stands here, its quarter turns, and whether it is mirrored first. The walls of a ruin follow from these. */
+  art?: string; turn?: number; flip?: boolean }
 
 export interface Objective extends Pt { owner: Player | null }
 
@@ -138,6 +144,10 @@ export interface GameState {
   names: [string, string];
   teams: [string, string];
   spells: [Spell[], Spell[]];
+  /** Which map this is, see `maps.ts`. */
+  map: string;
+  /** 0 to 999, different for each game, so an AI doesn't play every game on one map alike. It says nothing useful about the dice. */
+  salt: number;
   terrain: Terrain[];
   objectives: Objective[];
   objectivesTotal: number;
@@ -171,6 +181,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 9;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

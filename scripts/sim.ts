@@ -2,6 +2,7 @@
  * AI against AI. Usage:
  *   npm run sim -- --a official --b tactical --games 60 --seed 1 [--teams meridian,mire] [--json out.json]
  * Every board is played twice with the AIs swapping sides, so neither gets the better team or edge.
+ * An AI against itself plays each board once, because swapping would repeat the same game.
  */
 import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
@@ -9,6 +10,7 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AIS } from '../src/ai';
 import { playMatch } from '../src/ai/match';
+import { MAPS } from '../src/engine/maps';
 import { BUILTIN } from '../src/data/teams';
 
 interface Row { seed: number; teams: [string, string]; aSide: 0 | 1; result: 'a' | 'b' | 'draw'; diff: number; rounds: number; wipeout: boolean; slowA: number; slowB: number }
@@ -26,12 +28,14 @@ const teams = only ? only.split(',').map(id => {
   if (!t) { console.error(`Unknown team "${id}". Choose from: ${BUILTIN.map(x => x.id).join(', ')}`); process.exit(1); }
   return t;
 }) : BUILTIN;
+const map = arg('map', 'random');
+if (!MAPS.some(m => m.id === map)) { console.error(`Unknown map "${map}". Choose from: ${MAPS.map(m => m.id).join(', ')}`); process.exit(1); }
 const pairs = teams.flatMap(x => teams.map(y => [x, y] as const));
 
 function run(i: number): Row {
-  const board = Math.floor(i / 2), side = (i % 2) as 0 | 1;
+  const swap = a !== b, board = swap ? Math.floor(i / 2) : i, side = (swap ? i % 2 : 0) as 0 | 1;
   const [x, y] = pairs[board % pairs.length], seed = seed0 * 100_003 + board * 7919;
-  const r = playMatch(side ? [b, a] : [a, b], [x, y], seed);
+  const r = playMatch(side ? [b, a] : [a, b], [x, y], seed, undefined, map);
   const mine = r.score[side], theirs = r.score[side ? 0 : 1];
   return {
     seed, teams: [x.id, y.id], aSide: side, result: r.winner === 'draw' ? 'draw' : r.winner === side ? 'a' : 'b',

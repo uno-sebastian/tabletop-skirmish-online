@@ -1,0 +1,14 @@
+# Backlog
+
+- **OPR's AI challenge bonuses.** Optional extras for the Official AI, listed as `solo.challenge.*` in `rules/solo.json`:
+  - activate D3 units each turn
+  - +1 to hit while tied on objectives
+  - +1 to hit and +1 to Defense rolls while behind on objectives
+
+  These need a setting when starting a game, a field in `GameState` (bump `STATE_VERSION`), and changes to turn order and
+  `profile()` in `combat.ts`.
+- **Cinder Reclaimers balance.** They win more than they lose with the Official AI, see `docs/ai-roadmap.md`.
+- **Auras** and the rarer army book rules, marked `missing` in `rules/army.json`.
+- **AIs that jump** between platforms.
+
+Plans for the AIs are in `docs/ai-roadmap.md`.

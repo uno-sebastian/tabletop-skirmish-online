@@ -11,15 +11,17 @@ description: How Wargame Online fits together - game state, turn flow, game mode
 action, and returns the copy, or throws `RuleError` with a message fit to show the player.
 
 - `GameState` is plain JSON, including the dice seed, so it can be saved, sent and replayed.
-- `actor(state)` says whose decision it is. Don't use `state.turn` for this: strike-back, push and consolidate decisions
+- `actor(state)` says whose decision it is. Don't use `state.turn` for this: strike-back, dispel, push and consolidate decisions
   sit in `state.pending` and may belong to the other player.
 - Phases: `objectives`, `deploy`, `scout`, then each round `ambush` and `play`, finally `over`.
-- An activation: `activate`, then `shoot` any number of times, then `end`. It ends itself when nothing can be shot.
+- An activation: `activate`, then `cast` or `mend` if possible, then `shoot` any number of times or a melee, then `end`.
+  `active.stage` says which part it is in. Stages with nothing to do are skipped.
 - `endActivation` runs morale, then waits if a push is pending. `passTurn` hands over or ends the round.
 
 | File | Holds |
 | --- | --- |
-| `engine/movement.ts` | Routes (`pathTo`, `chargePath`, `reach`), placement, falling back |
+| `engine/movement.ts` | Routes (`pathTo`, `chargePath`, `reach`), climbing, jumping, placement, falling back |
+| `engine/spells.ts` | Spell targets, tokens, casting and resisting, Mend |
 | `engine/combat.ts` | Hits, blocks, wounds, and `expected()` for previews and AI |
 | `engine/geometry.ts` | Distances, line of sight, formations |
 | `engine/rules.ts` | Special rule list with tooltips, move distances |
@@ -42,15 +44,67 @@ and redraws on `view.update()`. It never knows which mode it is in beyond `sessi
 
 - The host is the authority. The guest sends `{action, seq}` and gets the whole state back with the dice seed blanked.
 - `judgeGuest` in `src/net/protocol.ts` decides: apply, resend (stale `seq`), or refuse. Never skip it.
+- PeerJS closes the connection on a JSON message over about 16 KB, and a state is bigger than that. Send with `post()`, which
+  splits long messages. The fake peer in the tests has the same limit.
 - Heartbeats find dead links in about 14 seconds. The guest retries for 90 seconds using a secret token to reclaim its seat.
 - `VITE_PEER=localhost:9100` points at a local PeerJS server. The browser tests use this.
+
+## The table
+
+`GameView` (`src/ui/game.ts`) decides what is legal and what to highlight. `Table` (`src/ui/table/table.ts`) only draws a
+state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in inches. Keep rules out of `src/ui/table/`.
+
+| File | Holds |
+| --- | --- |
+| `table/table.ts` | Scene, camera, picking, dragging, labels. Draws only when something changed: call `touch()` |
+| `maps.ts` | The map picker and its previews |
+| `table/terrain.ts` | A model for each piece of terrain, and how high a miniature stands on it |
+| `table/assets.ts` | Loads and paints the OBJ files. A missing file becomes a stand-in shape |
+| `table/dice.ts`, `table/throw.ts` | The dice tray. `Dice` in `throw.ts` is live physics while the dice lie or are held. `fling` then works out the whole throw at once, and gives each die an extra turn as it leaves the hand so it lands on the engine's roll |
+| `table/duel.ts` | Hits and block dice fighting it out in the tray after a block roll. Only for show: `broken` in `rolls.ts` says which dice fail |
+| `table/outline.ts` | Outlines around the two units in a fight, drawn with the stencil buffer |
+| `table/boarddice.ts` | The same dice thrown over the battlefield. `Table.solids()` gives them boxes to bounce off |
+| `rolls.ts` | Reads a step from the log: which lines have dice, what they are for without giving away the result, which rolls answer which (`part`), who attacks whom (`duel`), when a fight starts (`clash`), which units were lost (`fallen`) and the route a unit walked (`journey`) |
+| `pomp.ts` | The welcome before a match, the banner when a fight starts, the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
+| `table/stage.ts` | The turning miniatures on slides (`Stage`). `table/figure.ts` gives the miniature for a unit, for the table and the slides |
+| `glossary.ts` | Info boxes for game words. The words are in `src/data/glossary.json` |
+
+- The engine rolls before the dice are thrown. `GameView.shown` is the state on screen and trails `ses.state` until the dice land.
+  Draw from `shown`, decide from `ses.state`. The AI waits with `view.whenIdle`.
+- `GameView.perform` plays out one step: walk, camera (`Table.lookAt`), banner, outlines and arrow (`Marks.fight`), then each roll.
+  `aftermath` gives the player their view back (`Table.release`), unless they moved the camera themselves. With dice off the camera stays put.
+  A unit that must jump waits at the edge for its dice.
+  Meanwhile the table shows `staged`, not `shown`, so redraw with `drawTable()` rather than calling `table.sync` yourself.
+- Never write a tooltip for a game word. `glossary.ts` marks words in anything the page shows, special rules included. To explain a new
+  word, add an entry to `src/data/glossary.json`. Put `data-plain` on text that should stay unmarked, such as names people chose.
+- `rolls.ts` matches the wording of log lines. If you reword one in the engine, run `tests/builder/table.test.ts`.
+- Dice that end tilted or off the table (`Throw.bad`) show a random number and are thrown again; the engine's roll is what they
+  show when they lie flat. After four tries tilted dice count.
+- `Marks.threats` marks enemies only where they stand, from the moment a unit is selected. Don't add lists or off-screen arrows: overlooking a target is part of the game.
+- Dice setting: `localStorage` key `wargame.dice`, one of `throw`, `auto`, `off`.
+- Maps are in `engine/maps.ts`. `GameState.map` holds the id, and `newGame` falls back to `random` for one it doesn't know. To add one, list
+  one half of the pieces and let `whole` mirror it. `tests/rules/maps.test.ts` checks spacing, routes and room for objectives, and plays whole games.
+  The picker with its previews is `src/ui/maps.ts`; ground colours are `GROUNDS` in `table/table.ts`.
+- Containers are `high` pieces made by `container()`, 2" high. Nothing on the board has kind `block`: only the walls that `wallsOf` works out do.
+- A unit can't end a move with its base in the side of a platform (`restOk`), but it can pass by (`segOk`).
+- `high` pieces that touch are storeys of one building: only the height difference costs movement. Each spot has one height, so there are no
+  rooms under a roof. Keep their edges off the half-inch grid that routes use.
+- Buildings in `engine/terrain.ts` (`RUINS`, `TOWERS`) use the real size of their models in `src/models/terrain`. `tests/builder/table.test.ts` checks this.
+- The walls of ruins come from the models: `npm run walls` writes `engine/walls.ts`, and `wallsOf(piece)` places them. They are never stored in
+  the state. Use `solids(terrain)` for everything that can't be walked through.
+- A miniature can have several poses (`files` in `data/minis.ts`). A model's place in its unit decides which one it gets. Losses come off the end, so nobody changes pose.
+- `src/models/README.md` says where the models come from and how to add one. The credits on the main menu are made from `src/models/sources.json`.
+- On a slow device the table lowers its own quality, then drops shadows (`easeOff`).
 
 ## UI conventions
 
 - Buttons use `data-act` and `data-id`, handled by one click listener per screen.
 - Escape all text with `esc()` and coerce all numbers with `num()`. Names and even coordinates can come from another player.
-- First click previews, Confirm or a second click commits. Keep this: it prevents misclicks on phones.
-- In development, `window.game` is the current session: `game.state`, `game.send(...)`.
+- First click previews, Confirm or a second click commits. Keep this: it prevents misclicks on phones. Objectives need a real
+  double click instead of a second click, because people click around a lot while choosing a spot.
+- Dialogs are `<dialog>` elements inside `.game`. The AI waits until the welcome is closed (`whenIdle`).
+- In development, `window.game` is the current session: `game.state`, `game.send(...)`, `window.table` is the 3D table and `window.tray` the dice tray.
+- Browser tests find a spot on the table with `table.screen({x, y})`. Use `tap`, `drag` and `begin` (closes the welcome) from `tests/e2e/helpers.ts`; dice are off unless a test asks for them.
 
 ## Tests
 
@@ -59,5 +113,5 @@ and redraws on `view.update()`. It never knows which mode it is in beyond `sessi
 | `tests/rules/` | Every rule, plus routes on random boards checked by a separate walker |
 | `tests/ai/` | OPR's AI, and full games watched by `referee.ts` |
 | `tests/net/` | Joining, playing, cheating, dropping and reconnecting, with a fake PeerJS |
-| `tests/builder/` | Saving, importing, points, limits |
+| `tests/builder/` | Saving, importing, points, limits, miniatures, dice physics, building sizes |
 | `tests/e2e/` | The same things in real browsers over real WebRTC |

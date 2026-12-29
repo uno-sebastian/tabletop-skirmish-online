@@ -15,6 +15,8 @@ export class Conn extends Emitter {
   /** Simulates a dead link that neither side has noticed. */
   silent = false;
   send(m: unknown) {
+    // PeerJS closes the door on JSON messages this long, see `post` in online.ts.
+    if (new TextEncoder().encode(JSON.stringify(m)).length >= 16300) { later(() => this.emit('error', { type: 'message-too-big' })); return; }
     const copy = JSON.parse(JSON.stringify(m));
     later(() => { if (this.open && !this.silent && !this.other.silent) this.other.emit('data', copy); });
   }

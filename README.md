@@ -12,10 +12,43 @@ OPR Games. The built-in teams are original to this project, and rule summaries a
 npm install
 npm run dev        # http://localhost:5173
 npm test           # rules, AI, connection and team builder tests, about 12 seconds
-npm run test:e2e   # real browsers, including a full online game. Needs Chrome, or set E2E_BROWSER=msedge
+npm run test:e2e   # real browsers, including a full online game, about 45 seconds. Needs Chrome, or set E2E_BROWSER=msedge
 npm run sim        # AI against AI, see docs/ai-roadmap.md
 npm run build      # type-check and build to dist/
 ```
+
+## Maps
+
+Choose one when you start or host a game. A rematch uses the same choice.
+
+- **Random**: a different battlefield every game.
+- **Container yard**: open lanes between containers, with two towers in the middle.
+- **Overgrown quarter**: ruins and fungal woods, with few long shots.
+- **High terraces**: houses with roofs at 2", 4" and 6". Climb from storey to storey, or jump across the street.
+
+Units can climb on containers and platforms, shoot from them and jump between them. Only the walls of ruins are solid.
+
+## The table
+
+- Drag to turn, right-drag or WASD to slide, wheel or pinch to zoom, Q and E to turn. **T** looks from above, **R** resets the view.
+- Pick a miniature up and drag it to move, charge or deploy. The tape shows the distance and what the move would be, and signs
+  above enemies show who could be shot from there or charged. Clicking a unit shows the same from where it stands, with a
+  dashed ring for the reach of each weapon. Right-click while dragging puts it back.
+- Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
+- **M** measures between any two points or miniatures. **P** hides the battle log.
+- Grab your dice with the mouse, swing them and let go while moving: they fly the way your hand was going. A plain click only
+  puts them back. The Dice button has them thrown for you, or turns them off. Space or "Throw for me" also throws.
+- When units fight, the camera turns to show both above the dice tray, then goes back to your view. Hits and block dice then fight
+  it out in the tray. With dice off, the two units are only outlined.
+- Every miniature that is removed gets a slide of its own, and so does the end of the match. Click to close a slide early.
+- Walls of ruins that still stand stop movement and sight. Doors, windows and gaps don't stop sight, and low rubble is stepped over.
+- Dotted words explain themselves: point at one, or click or tap it to keep its box open. Words inside a box open another on top, up
+  to five. On a touch screen, hold a word that sits on a button. Tapping terrain explains it too.
+  The texts are in [`src/data/glossary.json`](src/data/glossary.json): add an entry and it works everywhere.
+- Carry the dice out of the tray to throw them across the battlefield. Dice that don't lie flat, or fall off the table, are
+  thrown again.
+
+`npm run build` puts the models in `dist/`. Without the files the game still runs, with plain stand-in shapes.
 
 ## Deploy
 
@@ -31,7 +64,9 @@ npm run build      # type-check and build to dist/
 | `rules/` | The official rules as data, which the tests check against. |
 | `src/data/` | Built-in teams, points estimate, saving, and cleaning of untrusted team data. |
 | `src/net/` | PeerJS host and guest, and what the host accepts from a guest. |
-| `src/ui/` | Menus, team editor and board. |
+| `src/ui/` | Menus, team editor and the game screen. |
+| `src/ui/table/` | The 3D table and dice tray (three.js, cannon-es). |
+| `src/models/` | Miniatures, buildings and plants. See [Models](#models) for sources and licences. |
 
 Game state is plain JSON and includes the dice seed, so every mode uses the same engine and any game can be saved.
 
@@ -41,10 +76,18 @@ the dice. The guest sends actions and gets the full state back, so the two canno
 reconnects automatically. If the host closes the page, the game is over. The host could cheat with developer tools,
 so play with people you trust.
 
+## Models
+
+Miniatures and most scenery are by [dutchmogul](https://www.thingiverse.com/dutchmogul/designs) (Arian Croft, Ill Gotten Games), the mines by
+gametree3d, and the containers follow a design by phrxmd. All were changed for this game. They are under Creative Commons licences that allow a free
+site with the credit in the main menu, and nothing commercial. [`src/models/README.md`](src/models/README.md) lists each model with its licence, and
+how to add one.
+
 ## Rules coverage
 
 [`rules/`](rules/README.md) lists every rule in the official Core Rules v3.6.1 and Solo & Co-Op Rules v3.6.0 with its
-status, plus our own decisions where the official rules leave a gap. Not in the game yet: spellcasting (Caster),
-elevation (jumping and falling), the optional AI challenge bonuses, and army-specific rules.
+status, plus our own decisions where the official rules leave a gap. Spellcasting, elevation (climbing, jumping and falling)
+and about 50 common army book rules are in the game. Not in yet: auras, about 300 rarer army rules, and the optional AI
+challenge bonuses. [`TODO.md`](TODO.md) has the backlog.
 
 Suggested points in the team builder are a home-made estimate. OPR's calculator is not public.

@@ -1,3 +1,6 @@
+import { MAPS } from '../../src/engine/maps';
+import { wallsOf } from '../../src/engine/terrain';
+import type { Terrain } from '../../src/engine/types';
 import { describe, expect } from 'vitest';
 import { newGame, placeable, reduce, actor } from '../../src/engine/game';
 import { canDeploy, canPlaceObjective } from '../../src/engine/movement';
@@ -22,10 +25,15 @@ describe('setting up', () => {
     expect(BOARD).toBe(v.size);
     expect(BOARD - 2 * ZONE).toBeGreaterThanOrEqual(v.minGap);
     for (let i = 0; i < 40; i++) expect(fresh(i).terrain.length).toBeGreaterThanOrEqual(v.terrain);
+    for (const m of MAPS) expect(m.build({ rng: 1 }).length, m.name).toBeGreaterThanOrEqual(v.terrain);
   });
-  rule('house.mirrored-board', 'terrain is symmetric', () => {
-    const s = fresh(9);
-    for (const t of s.terrain) expect(s.terrain.some(o => o.kind === t.kind && Math.abs(o.x + t.x - BOARD) < 1e-9 && Math.abs(o.y + t.y - BOARD) < 1e-9)).toBe(true);
+  rule('house.mirrored-board', 'every map is symmetric, walls included', () => {
+    for (const m of MAPS) {
+      const all = m.build({ rng: 9 }), near = (a: number, b: number) => Math.abs(a + b - BOARD) < 1e-9;
+      const twins = (list: Terrain[]) => { for (const t of list) expect(list.some(o => o.kind === t.kind && o.h === t.h && near(o.x, t.x) && near(o.y, t.y) && Math.abs(o.hw - t.hw) + Math.abs(o.hh - t.hh) < 1e-9), `${m.name} ${JSON.stringify(t)}`).toBe(true); };
+      twins(all);
+      twins(all.flatMap(wallsOf));
+    }
   });
   rule('mission.objectives', 'count, zone and spacing', v => {
     const seen = new Set(Array.from({ length: 60 }, (_, i) => fresh(i).objectivesTotal));

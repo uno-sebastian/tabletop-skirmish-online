@@ -1,9 +1,9 @@
 import type { Spell, Unit, UnitDef } from '../engine/types';
-import { RULES, ruleText, totalWounds, val, woundsLeft } from '../engine/rules';
+import { ruleText, totalWounds, val, woundsLeft } from '../engine/rules';
 import { esc, num } from './dom';
 
 const ruleChips = (rules: UnitDef['rules']) => rules
-  .map(r => `<abbr title="${esc(RULES[r.n]?.text)}">${esc(ruleText(r))}</abbr>`).join(', ');
+  .map(r => esc(ruleText(r))).join(', ');
 
 /** What a spell does, in one line. */
 export function spellText(x: Spell): string {
@@ -28,7 +28,7 @@ export function unitCard(d: UnitDef, u?: Unit, spells?: Spell[]): string {
     <dl class="stats">
       <div><dt>Quality</dt><dd>${num(d.quality)}+</dd></div>
       <div><dt>Defense</dt><dd>${num(d.defense)}+</dd></div>
-      <div><dt>${u ? 'Wounds left' : 'Tough'}</dt><dd>${u ? `${num(woundsLeft(u))}/${num(totalWounds(d))}` : num(d.tough)}</dd></div>
+      <div><dt>${u ? 'Wounds left' : 'Tough'}</dt><dd>${u ? `${num(u.status === 'waiting' || u.status === 'reserve' ? totalWounds(d) : woundsLeft(u))}/${num(totalWounds(d))}` : num(d.tough)}</dd></div>
     </dl>
     ${state.length ? `<p class="state">${state.join(' · ')}</p>` : ''}
     ${d.rules.length ? `<p class="rules">${ruleChips(d.rules)}</p>` : ''}

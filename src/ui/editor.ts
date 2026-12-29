@@ -3,6 +3,7 @@ import { RULES, rulesText, val, withArmyRule } from '../engine/rules';
 import { COMMON_SPELLS } from '../engine/spells';
 import { LIMITS, cleanTeam, newId, spellGifts, teamPoints, teamWarnings } from '../data/storage';
 import { parseRules, suggestPoints } from '../data/points';
+import { MINIS, PAINTS } from '../data/minis';
 import { esc, num } from './dom';
 
 interface Events { save(t: Team): boolean; cancel(): void }
@@ -51,7 +52,9 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
     <div class="row">${inp(`${i}.name`, 'Name', d.name, 'maxlength="32" class="wide"')}
       ${nums(`${i}.models`, 'Models', d.models, 1, LIMITS.models)}${nums(`${i}.quality`, 'Quality', d.quality, 2, 6)}
       ${nums(`${i}.defense`, 'Defense', d.defense, 2, 6)}${nums(`${i}.tough`, 'Tough', d.tough, 1, LIMITS.tough)}
-      ${nums(`${i}.points`, 'Points', d.points, 0, 2000)}</div>
+      ${nums(`${i}.points`, 'Points', d.points, 0, 2000)}
+      ${choice(`${i}.mini`, 'Miniature', d.mini ?? '', [['', 'Any'], ...Object.entries(MINIS).map(([k, m]): [string, string] => [k, m.name])])}
+      ${choice(`${i}.paint`, 'Paint', d.paint ?? '', [['', 'Team colour'], ...Object.entries(PAINTS).map(([k, p]): [string, string] => [k, p.name])])}</div>
     <div class="row">${inp(`${i}.rules`, 'Special rules, separated by commas', rulesText(d.rules), 'class="wide" placeholder="Hero, Fear(1)"')}
       <button data-ed="suggest" data-i="${i}">Suggest points: <span data-sug="${i}">${price(d)}</span></button></div>
     <p class="error" data-err="${i}.rules"></p>
@@ -64,7 +67,7 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
     <div class="acts">${d.weapons.length < LIMITS.weapons ? `<button data-ed="addw" data-i="${i}">Add weapon</button>` : ''}
       <button data-ed="dup" data-i="${i}">Duplicate unit</button><button data-ed="delu" data-i="${i}">Remove unit</button></div></fieldset>`;
 
-  const sumHtml = () => `<b>${team.units.length} units, ${teamPoints(team)} pts</b>${teamWarnings(team).map(w => `<p class="warn">${esc(w)}</p>`).join('')}`;
+  const sumHtml = () => `<b>${team.units.length} unit${team.units.length === 1 ? '' : 's'}, ${teamPoints(team)} pts</b>${teamWarnings(team).map(w => `<p class="warn">${esc(w)}</p>`).join('')}`;
   const draw = () => {
     el.innerHTML = `<div class="row">${inp('name', 'Team name', team.name, 'maxlength="32" class="wide"')}
         ${inp('blurb', 'Description', team.blurb, 'maxlength="160" class="wide"')}
@@ -113,6 +116,8 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
       obj.rules = r.rules;
       el.querySelector(`[data-err="${f}"]`)!.textContent = r.unknown.length
         ? `Not supported here, so it will be ignored: ${r.unknown.join(', ')}` : '';
+    } else if (key === 'mini' || key === 'paint') {
+      if (t.value) obj[key] = t.value; else delete obj[key];
     } else if (key === 'name') {
       obj.name = t.value;
       if (k.length === 2) t.closest('fieldset')!.querySelector('legend')!.textContent = t.value;

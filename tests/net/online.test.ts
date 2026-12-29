@@ -108,6 +108,18 @@ describe('playing', () => {
     expect(t.state!.phase).toBe('over');
     expect(t.log).toEqual(['joined Gia']);
   });
+  test('long messages arrive whole, and broken or endless ones do no harm', async () => {
+    const { t, g } = await connected();
+    t.state = { ...t.state!, log: Array.from({ length: 250 }, () => ({ k: 'info' as const, text: '骰子 "🎲" \\ '.repeat(8) })) };
+    t.host.sendState(t.state); await wait();
+    expect(g.state!.log).toEqual(t.state.log);
+    const c = net.conns[0];
+    c.send({ t: 'part', d: '{oops', end: true }); await wait();
+    expect(t.log).toEqual(['joined Gia']);
+    for (let i = 0; i < 80; i++) c.send({ t: 'part', d: 'x'.repeat(15_000), end: false });
+    await wait();
+    expect(t.log).toEqual(['joined Gia', 'lost']);
+  });
   test('the host refuses illegal and garbage actions', async () => {
     const { t, g } = await connected();
     t.state = { ...t.state!, turn: 0 };

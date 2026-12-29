@@ -1,0 +1,405 @@
+import {
+  BoxGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DodecahedronGeometry, Group, InstancedMesh, LatheGeometry, Mesh,
+  MeshStandardMaterial, Object3D, Raycaster, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type BufferGeometry, type Material,
+} from 'three';
+import type { Pt, Terrain } from '../../engine/types';
+import { RUINS, TOWERS, isContainer } from '../../engine/terrain';
+import { levelAt, ptInside } from '../../engine/geometry';
+import { num } from '../dom';
+import type { Solid } from './throw';
+import { MINES, PAINTED, PLANTS, ROCKS, boxOf, containerOf, heightMap, sceneryGeometry } from './assets';
+
+/** Thickness of the clear plastic that mines stand on. */
+const PLATE = 0.12;
+/** Height of a container, the same as the rules use. */
+const CARGO = 2;
+const has = (list: string[] | object, k: unknown): k is string => typeof k === 'string' && (Array.isArray(list) ? list.includes(k) : Object.hasOwn(list, k));
+
+/** The same numbers for the same piece every time, so both players see the same scenery. */
+function dice(t: Terrain) {
+  let a = Math.round(t.x * 977 + t.y * 7919) | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let x = Math.imul(a ^ (a >>> 15), 1 | a);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const mat = (color: string, extra: object = {}) => new MeshStandardMaterial({ color, roughness: 0.9, ...extra });
+
+function bricks(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#5d564a'; g.fillRect(0, 0, 256, 256);
+  for (let r = 0; r < 4; r++) for (let i = -1; i < 4; i++) {
+    const v = 135 + ((r * 37 + ((i + 4) % 4) * 53) % 40);
+    g.fillStyle = `rgb(${v},${v - 9},${v - 24})`;
+    g.fillRect(i * 64 + (r % 2) * 32 + 3, r * 64 + 3, 58, 58);
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  return t;
+}
+/** Walls textured at a constant scale, whatever their size. */
+function wallBox(w: number, h: number, d: number): BoxGeometry {
+  const g = new BoxGeometry(w, h, d), uv = g.getAttribute('uv');
+  // Faces come in the order +x, -x, +y, -y, +z, -z with 4 corners each.
+  const size = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let i = 0; i < 24; i++) uv.setXY(i, uv.getX(i) * size[i >> 2][0] / 2, uv.getY(i) * size[i >> 2][1] / 2);
+  return g;
+}
+
+interface Item { at: [number, number, number]; size: [number, number, number]; turn?: [number, number, number]; color?: Color }
+function many(geo: BufferGeometry, m: Material, items: Item[]): InstancedMesh {
+  const o = new InstancedMesh(geo, m, items.length), k = new Object3D();
+  items.forEach((it, i) => {
+    k.position.set(...it.at); k.scale.set(...it.size); k.rotation.set(...(it.turn ?? [0, 0, 0]));
+    k.updateMatrix();
+    o.setMatrixAt(i, k.matrix);
+    if (it.color) o.setColorAt(i, it.color);
+  });
+  return o;
+}
+
+const shade = (hex: string, by: number) => new Color(hex).offsetHSL(0, 0, by);
+
+/** Everything standing on the board. Pieces come from the game state, which another player may have sent. */
+export class Scenery {
+  readonly group = new Group();
+  private mats = {
+    brick: new MeshStandardMaterial({ map: bricks(), roughness: 0.95 }), plank: mat('#ffffff'), metal: mat('#ffffff', { roughness: 0.6, metalness: 0.25 }),
+    stone: mat('#ffffff', { flatShading: true }), stem: mat('#d8cfae'), cap: mat('#ffffff', { roughness: 0.65 }),
+    moss: mat('#4f6040'), button: mat('#c5301c', { roughness: 0.45 }),
+    // Clear orange plastic. The bevel catches the light, as cut acrylic does.
+    acrylic: new MeshStandardMaterial({ color: '#ff6a1f', emissive: '#ff5a10', emissiveIntensity: 0.12, roughness: 0.12, transparent: true, opacity: 0.36, depthWrite: false }),
+    bevel: new MeshStandardMaterial({ color: '#ff8a3c', emissive: '#ff6a1c', emissiveIntensity: 0.45, roughness: 0.15, transparent: true, opacity: 0.72, depthWrite: false }),
+  };
+  private geos = {
+    box: new BoxGeometry(1, 1, 1), rock: new DodecahedronGeometry(0.5), disc: new CircleGeometry(1, 40).rotateX(-Math.PI / 2),
+    stem: new CylinderGeometry(0.3, 0.5, 1, 9).translate(0, 0.5, 0), mine: new CylinderGeometry(0.5, 0.6, 1, 14).translate(0, 0.5, 0),
+    bevel: new LatheGeometry([[0.955, 1], [1, 0.62], [1, 0]].map(([x, y]) => new Vector2(x, y)).reverse(), 56),
+    cap: new LatheGeometry([[0, 0.42], [0.35, 0.36], [0.72, 0.2], [0.98, -0.05], [1, -0.16], [0.7, -0.1], [0.2, -0.02], [0, 0]].map(([x, y]) => new Vector2(x, y)).reverse(), 16),
+  };
+
+  private boxes: Solid[] | null = null;
+
+  constructor(private pieces: Terrain[]) { this.build(); }
+
+  /** Called again once the models have arrived. */
+  build() {
+    this.clear();
+    this.boxes = null;
+    for (const t of this.pieces) {
+      const g = new Group();
+      g.position.set(num(t.x), 0, num(t.y));
+      if (isContainer(t)) this.cargo(g, t);
+      else if (t.kind === 'high') this.high(g, t);
+      else if (t.kind === 'woods') this.woods(g, t);
+      else if (t.kind === 'ruin') this.ruin(g, t);
+      else if (t.kind === 'rubble') this.rubble(g, t, 1);
+      else if (t.kind === 'mines') this.mines(g, t);
+      g.traverse(o => { if (o instanceof Mesh && !o.userData.flat) { o.castShadow = o.receiveShadow = true; } });
+      this.group.add(g);
+    }
+  }
+
+  private building(g: Group, t: Terrain, file: string, whole: boolean): boolean {
+    const geo = sceneryGeometry(file), b = boxOf(file);
+    if (!geo || !b) return false;
+    const m = new Mesh(geo, PAINTED), spin = new Group();
+    // Ruins turn around the middle of their outline; towers around the middle of their walls, which is the origin.
+    if (whole) m.position.set(-(b.min.x + b.max.x) / 2, 0, -(b.min.z + b.max.z) / 2);
+    const mirror = new Group();
+    mirror.scale.x = t.flip ? -1 : 1;
+    mirror.add(m);
+    spin.rotation.y = num(t.turn) * Math.PI / 2;
+    spin.add(mirror);
+    g.add(spin);
+    return true;
+  }
+
+  private planks(g: Group, w: number, d: number, top: number, r: () => number) {
+    const along = w >= d, n = Math.max(3, Math.round((along ? d : w) / 0.62)), step = (along ? d : w) / n;
+    g.add(many(this.geos.box, this.mats.plank, Array.from({ length: n }, (_, i): Item => {
+      const o = (i + 0.5) * step - (along ? d : w) / 2;
+      return {
+        at: along ? [0, top - 0.09, o] : [o, top - 0.09, 0],
+        size: along ? [w + (r() - 0.5) * 0.12, 0.18, step - 0.05] : [step - 0.05, 0.18, d + (r() - 0.5) * 0.12],
+        color: shade('#9a7449', (r() - 0.5) * 0.12),
+      };
+    })));
+  }
+  private ladder(g: Group, x: number, h: number) {
+    const wood: Item[] = [-0.35, 0.35].map(z => ({ at: [x, h / 2 + 0.15, z], size: [0.12, h + 0.3, 0.1] }));
+    for (let y = 0.4; y < h; y += 0.42) wood.push({ at: [x, y, 0], size: [0.08, 0.08, 0.7] });
+    g.add(many(this.geos.box, this.mats.plank, wood.map(w => ({ ...w, color: new Color('#6b4d30') }))));
+  }
+
+  /** One step of a terraced house. The steps touch, so whatever faces a neighbour is hidden inside it. */
+  private house(g: Group, t: Terrain) {
+    const hw = num(t.hw), hh = num(t.hh), h = num(t.h), r = dice(t), box = this.geos.box;
+    const wall = shade(h > 4 ? '#b9a58c' : h > 2 ? '#a9785c' : '#8d9088', (r() - 0.5) * 0.04), trim = new Color('#4b4a4c');
+    const items: Item[] = [{ at: [0, h / 2 - 0.08, 0], size: [2 * hw, h - 0.16, 2 * hh], color: wall }, { at: [0, h - 0.1, 0], size: [2 * hw + 0.12, 0.14, 2 * hh + 0.12], color: trim }];
+    // Roof tiles, up to exactly the height the rules use.
+    const nx = Math.round(2 * hw / 0.9), nz = Math.round(2 * hh / 0.9);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) items.push({
+      at: [((i + 0.5) / nx * 2 - 1) * hw, h - 0.03, ((j + 0.5) / nz * 2 - 1) * hh], size: [2 * hw / nx - 0.05, 0.06, 2 * hh / nz - 0.05], color: shade('#a7a196', (r() - 0.5) * 0.08),
+    });
+    // The four walls: direction outwards, half their length and how far out they are.
+    for (const [dx, dz, half, out] of [[1, 0, hh, hw], [-1, 0, hh, hw], [0, 1, hw, hh], [0, -1, hw, hh]]) {
+      const put = (along: number, y: number, long: number, tall: number, thick: number, color: Color) =>
+        items.push({ at: dx ? [dx * out, y, along] : [along, y, dz * out], size: dx ? [thick, tall, long] : [long, tall, thick], color });
+      const n = Math.floor(half * 2 / 1.4);
+      for (let y = 0; y < h; y += 2) {
+        if (y) put(0, y, 2 * half, 0.12, 0.1, trim);
+        for (let i = 0; i < n; i++) {
+          const x = ((i + 0.5) / n * 2 - 1) * half, lit = r() < 0.2;
+          put(x, y + 1.05, 0.78, 1.02, 0.08, trim);
+          put(x, y + 1.05, 0.6, 0.84, 0.12, new Color(lit ? '#e8b765' : '#26323b'));
+          put(x, y + 0.5, 0.9, 0.09, 0.24, shade('#a7a196', 0.05));
+        }
+      }
+      // A ladder up from the next storey down, or from the street to the lowest one.
+      const beside = this.pieces.find(o => o !== t && o.kind === 'high' && Math.abs((dx ? o.x - t.x : o.y - t.y) - (dx || dz) * (out + num(dx ? o.hw : o.hh))) < 0.1
+        && Math.abs(dx ? o.y - t.y : o.x - t.x) < half + num(dx ? o.hh : o.hw) - 1);
+      const foot = beside ? num(beside.h) : 0;
+      if (foot >= h || (!beside && h > 2)) continue;
+      const side = new Group();
+      // Between two windows, and in the part of the wall that the neighbour touches.
+      const lo = beside ? Math.max(-half, num(dx ? beside.y - t.y : beside.x - t.x) - num(dx ? beside.hh : beside.hw)) : -half;
+      const hi = beside ? Math.min(half, num(dx ? beside.y - t.y : beside.x - t.x) + num(dx ? beside.hh : beside.hw)) : half, mid = (lo + hi) / 2;
+      side.position.set(dx ? dx * (out + 0.16) : mid, foot, dx ? mid : dz * (out + 0.16));
+      side.rotation.y = dx ? 0 : Math.PI / 2;
+      this.ladder(side, 0, h - foot);
+      g.add(side);
+    }
+    g.add(many(box, this.mats.metal, items));
+  }
+
+  private high(g: Group, t: Terrain) {
+    const w = 2 * num(t.hw), d = 2 * num(t.hh), h = num(t.h), r = dice(t);
+    if (has(TOWERS, t.art) && this.building(g, t, t.art, false)) {
+      const side = new Group(), grey = new Color('#59615f');
+      side.rotation.y = num(t.turn) * Math.PI / 2;
+      side.scale.x = t.flip ? -1 : 1;
+      // The roof has a stairwell and lacks a corner. A hatch and a landing on a post close them, because the rules count the whole rectangle.
+      side.add(many(this.geos.box, this.mats.metal, [
+        { at: [-1.62, h - 0.04, -1.04], size: [0.95, 0.1, 1.8], color: shade('#59615f', 0.08) },
+        { at: [1.3, h - 0.08, -2.26], size: [1.9, 0.14, 2.04], color: grey },
+        { at: [2.12, h / 2 - 0.05, -3.15], size: [0.16, h - 0.1, 0.16], color: grey },
+      ]));
+      // The ladder goes on the wall opposite the door.
+      this.ladder(side, -((num(t.turn) % 2 ? d : w) / 2 + 0.2), h);
+      g.add(side);
+    } else if (t.art === 'storey') this.house(g, t);
+    else {
+      const base = new Mesh(wallBox(w - 0.2, h - 0.1, d - 0.2), this.mats.brick);
+      base.position.y = (h - 0.1) / 2;
+      g.add(base);
+      this.ladder(g, -w / 2 - 0.02, h);
+      this.planks(g, w, d, h, r);
+    }
+  }
+
+  private ruin(g: Group, t: Terrain) {
+    if (has(RUINS, t.art) && this.building(g, t, t.art, true)) return;
+    // Stand-in: two broken walls at opposite corners.
+    const w = num(t.hw), d = num(t.hh), walls: [number, number, number, number, number][] = [
+      [-w * 0.3, -d + 0.15, w * 1.4, 0.3, 2.2], [-w + 0.15, -d * 0.35, 0.3, d * 1.3, 1.5], [w * 0.35, d - 0.15, w * 1.3, 0.3, 1.2], [w - 0.15, d * 0.4, 0.3, d * 1.2, 1.8]];
+    for (const [x, z, a, b, h] of walls) {
+      const m = new Mesh(wallBox(a, h, b), this.mats.brick);
+      m.position.set(x, h / 2, z);
+      g.add(m);
+    }
+  }
+
+  private cargo(g: Group, t: Terrain) {
+    const w = 2 * num(t.hw), d = 2 * num(t.hh), r = dice(t), color = ['#7d4a34', '#3f6468', '#8a7340', '#5a6470'][Math.floor(r() * 4)];
+    const along = w >= d, len = along ? w : d, wide = along ? d : w, spin = new Group();
+    // The doors are at one end, either way round.
+    spin.rotation.y = (along ? 0 : Math.PI / 2) + (r() < 0.5 ? Math.PI : 0);
+    if (this.scatter(spin, [containerOf(len, wide)], [{ kind: 0, at: [0, 0, 0], size: [1, 1, 1], color: shade(color, 0.12) }])) { g.add(spin); return; }
+    // Stand-in: a box with ribs.
+    const box: Item[] = [{ at: [0, CARGO / 2, 0], size: [len - 0.16, CARGO - 0.16, wide - 0.16], color: new Color(color) }];
+    const dark = shade(color, -0.1);
+    for (const x of [-1, 1]) for (const z of [-1, 1]) box.push({ at: [x * (len / 2 - 0.1), CARGO / 2, z * (wide / 2 - 0.1)], size: [0.2, CARGO, 0.2], color: dark });
+    for (const y of [0.1, CARGO - 0.1]) for (const z of [-1, 1]) box.push({ at: [0, y, z * (wide / 2 - 0.08)], size: [len, 0.18, 0.16], color: dark });
+    for (const y of [0.1, CARGO - 0.1]) for (const x of [-1, 1]) box.push({ at: [x * (len / 2 - 0.08), y, 0], size: [0.16, 0.18, wide], color: dark });
+    for (let x = -len / 2 + 0.38; x < len / 2 - 0.3; x += 0.3) for (const z of [-1, 1])
+      box.push({ at: [x, CARGO / 2, z * (wide / 2 - 0.07)], size: [0.13, CARGO - 0.4, 0.09], color: shade(color, 0.03) });
+    for (let x = -len / 2 + 0.38; x < len / 2 - 0.3; x += 0.3) box.push({ at: [x, CARGO - 0.06, 0], size: [0.13, 0.08, wide - 0.3], color: shade(color, 0.03) });
+    // Doors at one end.
+    for (const z of [-0.22, 0.22]) box.push({ at: [len / 2 - 0.05, CARGO / 2, z * wide], size: [0.08, CARGO - 0.4, 0.06], color: new Color('#b9b4a4') });
+    spin.add(many(this.geos.box, this.mats.metal, box));
+    g.add(spin);
+  }
+
+  private pad(g: Group, m: Material, r: number, y = 0.03) {
+    const o = new Mesh(this.geos.disc, m);
+    o.scale.set(r, 1, r);
+    o.position.y = y;
+    o.receiveShadow = true;
+    o.userData.flat = true;
+    g.add(o);
+  }
+
+  /** Scatters models, one instanced mesh for each kind. Returns false if any of them is missing. */
+  private scatter(g: Group, files: string[], items: (Item & { kind: number })[]): boolean {
+    const geos = files.map(sceneryGeometry);
+    if (geos.some(x => !x)) return false;
+    geos.forEach((geo, i) => {
+      const own = items.filter(x => x.kind === i);
+      if (own.length) g.add(many(geo!, PAINTED, own));
+    });
+    return true;
+  }
+
+  private woods(g: Group, t: Terrain) {
+    const w = num(t.hw), r = dice(t), stems: Item[] = [], caps: Item[] = [];
+    this.pad(g, this.mats.moss, w);
+    const plants = Array.from({ length: Math.round(w * 4) }, (_, i) => {
+      // The same sunflower pattern as the drawn ones below. Two in five are tall.
+      const n = Math.round(w * 4), big = i % 5 < 2, kind = big ? [0, 2, 3][Math.floor(r() * 3)] : [1, 1, 2][Math.floor(r() * 3)];
+      const s = big ? [0.75, 0, 1.25, 1.1][kind] * (0.9 + r() * 0.3) : 0.4 + r() * 0.35, wide = [1.1, 0.8, 0.45, 0.75][kind] * s;
+      const a = i * 2.4 + r() * 0.5, q = Math.sqrt((i + 0.6) / n) * Math.max(0.2, w - wide), x = Math.cos(a) * q, z = Math.sin(a) * q;
+      return { kind, at: [x, 0, z], size: [s, s, s], turn: [0, r() * 6.28, 0], color: shade(['#a8563f', '#8a5f9a', '#b58a3c', '#8f9a4e'][Math.floor(r() * 4)], (r() - 0.5) * 0.12) } satisfies Item & { kind: number };
+    });
+    if (this.scatter(g, PLANTS, plants)) return;
+    const n = Math.round(w * 4.5);
+    for (let i = 0; i < n; i++) {
+      // A sunflower pattern spreads them evenly without looking like a grid.
+      const a = i * 2.4 + r() * 0.5, q = Math.sqrt((i + 0.6) / n) * (w - 0.55), x = Math.cos(a) * q, z = Math.sin(a) * q;
+      const big = r() < 0.4, h = big ? 2.3 + r() * 1.2 : 0.6 + r() * 1, s = big ? 0.62 + r() * 0.3 : 0.26 + r() * 0.2;
+      stems.push({ at: [x, 0, z], size: [s * 0.5, h, s * 0.5], turn: [(r() - 0.5) * 0.12, 0, (r() - 0.5) * 0.12] });
+      caps.push({ at: [x, h - 0.05, z], size: [s, s * 1.15, s], turn: [(r() - 0.5) * 0.25, r() * 6, (r() - 0.5) * 0.25], color: shade(r() < 0.7 ? '#a8563f' : '#8f9a4e', (r() - 0.5) * 0.12) });
+    }
+    g.add(many(this.geos.stem, this.mats.stem, stems), many(this.geos.cap, this.mats.cap, caps));
+  }
+
+  private rubble(g: Group, t: Terrain, k: number) {
+    const w = num(t.hw), d = num(t.hh), r = dice(t);
+    const rocks = Array.from({ length: Math.min(60, Math.round(w * d * 3.2 * k)) }, () => {
+      const kind = Math.floor(r() * 4), s = 0.45 + r() * 0.55;
+      return { kind, at: [(r() * 2 - 1) * Math.max(0, w - 0.78 * s), 0, (r() * 2 - 1) * Math.max(0, d - 0.78 * s)], size: [s, s * 0.8, s], turn: [0, r() * 6.28, 0], color: shade('#968c7b', (r() - 0.5) * 0.16) } satisfies Item & { kind: number };
+    });
+    if (this.scatter(g, ROCKS, rocks)) return;
+    g.add(many(this.geos.rock, this.mats.stone, Array.from({ length: Math.min(160, Math.round(w * d * 7 * k)) }, (): Item => {
+      const s = 0.2 + r() ** 3 * 0.75;
+      return {
+        at: [(r() * 2 - 1) * (w - s / 2), s * 0.12, (r() * 2 - 1) * (d - s / 2)], size: [s, s * 0.6, s * 0.8], turn: [r(), r() * 6, r()],
+        color: shade('#968c7b', (r() - 0.5) * 0.16),
+      };
+    })));
+  }
+
+  /** Two or three mines on a round base of clear plastic, like the area markers of a real tabletop game. */
+  private mines(g: Group, t: Terrain) {
+    const w = num(t.hw), r = dice(t), n = 2 + Math.floor(r() * 2), turn = r() * 6.28;
+    const mines = Array.from({ length: n }, (_, i) => {
+      const a = turn + i * 6.28 / n + (r() - 0.5) * 0.5, q = w * (0.44 + r() * 0.1), s = 1.25;
+      return {
+        kind: (i + Math.floor(turn)) % MINES.length, at: [Math.cos(a) * q, PLATE, Math.sin(a) * q], size: [s, s, s], turn: [0, r() * 6.28, 0],
+        color: shade(['#6b7053', '#7a7058', '#5e6a66'][i], (r() - 0.5) * 0.08),
+      } satisfies Item & { kind: number };
+    });
+    this.pad(g, this.mats.acrylic, w * 0.955, PLATE);
+    const edge = new Mesh(this.geos.bevel, this.mats.bevel);
+    edge.scale.set(w, PLATE, w);
+    edge.userData.flat = true;
+    g.add(edge);
+    const real = this.scatter(g, MINES, mines);
+    if (!real) g.add(many(this.geos.mine, this.mats.metal, mines.map(m => ({ ...m, size: [0.6, 0.16, 0.6] }))));
+    g.add(many(this.geos.mine, this.mats.button, mines.map(m => ({ at: [m.at[0], PLATE - 0.02 + (real ? boxOf(MINES[m.kind])!.max.y * 1.25 : 0.16), m.at[2]], size: [0.16, 0.06, 0.16] }))));
+  }
+
+  /** Height of the floor inside a ruin at a point, or 0. */
+  private floor(p: Pt, t: Terrain): number {
+    if (t.kind !== 'ruin' || !has(RUINS, t.art) || !ptInside(p, t)) return 0;
+    const m = heightMap(t.art), b = boxOf(t.art);
+    if (!m || !b) return 0;
+    const a = num(t.turn) * Math.PI / 2, dx = p.x - t.x, dz = p.y - t.y;
+    let x = dx * Math.cos(a) - dz * Math.sin(a);
+    const z = dx * Math.sin(a) + dz * Math.cos(a) + (b.min.z + b.max.z) / 2;
+    x = (t.flip ? -x : x) + (b.min.x + b.max.x) / 2;
+    const c = Math.round((x - m.x0) / 0.1), r = Math.round((z - m.z0) / 0.1);
+    return c < 0 || r < 0 || c >= m.w || r >= m.d ? 0 : m.h[r * m.w + c];
+  }
+
+  /** Height of whatever is under a point: ground, floor, roof or the top of a container. */
+  surface(p: Pt): number {
+    let h = levelAt(p, this.pieces);
+    for (const t of this.pieces) if (t.kind === 'ruin') h = Math.max(h, this.floor(p, t));
+      else if (t.kind === 'mines' && ptInside(p, t)) h = Math.max(h, PLATE);
+    return num(h);
+  }
+  /** Height a base rests at. Its highest support counts, as on a real table. */
+  stand(p: Pt, r: number): number {
+    let h = levelAt(p, this.pieces);
+    if (h > 0) return num(h);
+    for (const t of this.pieces) if (t.kind === 'mines' && Math.hypot(p.x - t.x, p.y - t.y) < num(t.hw) + r * 0.9) h = Math.max(h, PLATE);
+    for (const t of this.pieces) if (t.kind === 'ruin') for (let i = 0; i < 9; i++)
+      h = Math.max(h, this.floor(i ? { x: p.x + Math.cos(i * 0.785) * r * 0.8, y: p.y + Math.sin(i * 0.785) * r * 0.8 } : p, t));
+    return num(h);
+  }
+  /** How high something must be lifted to pass over a point without hitting anything. */
+  clearance(p: Pt): number {
+    let h = 0;
+    for (const t of this.pieces) if (ptInside(p, t)) h = Math.max(h, { high: num(t.h), block: 0, woods: 3, ruin: 4, rubble: 0.4, mines: 0.5 }[t.kind] ?? 0);
+    return h;
+  }
+
+  /** Boxes in the shape of the scenery, for dice to bounce off. Small stones and mines are left out. */
+  solids(): Solid[] {
+    if (this.boxes) return this.boxes;
+    const out: Solid[] = [];
+    this.pieces.forEach((t, i) => {
+      const x = num(t.x), z = num(t.y), hx = num(t.hw), hz = num(t.hh), h = num(t.h);
+      if (t.kind === 'high') out.push({ x, y: h / 2, z, hx, hy: h / 2, hz });
+      else if (t.kind === 'woods') {
+        const k = new Object3D(), size = new Vector3();
+        for (const stems of this.group.children[i]?.children ?? []) {
+          if (!(stems instanceof InstancedMesh) || stems.geometry === this.geos.cap) continue;
+          stems.geometry.computeBoundingBox();
+          stems.geometry.boundingBox!.getSize(size);
+          for (let j = 0; j < stems.count; j++) {
+            stems.getMatrixAt(j, k.matrix);
+            k.matrix.decompose(k.position, k.quaternion, k.scale);
+            const h = k.scale.y * size.y, thick = k.scale.x * size.x * 0.3;
+            if (h > 1.5) out.push({ x: x + k.position.x, y: h / 2, z: z + k.position.z, hx: thick, hy: h / 2, hz: thick });
+          }
+        }
+      } else if (t.kind === 'ruin') this.walls(this.group.children[i], x, z, hx, hz, out);
+    });
+    return (this.boxes = out);
+  }
+  /** Feels out a ruin from above every half inch, and joins neighbours of the same height into longer boxes. */
+  private walls(piece: Object3D | undefined, x: number, z: number, hx: number, hz: number, out: Solid[]) {
+    if (!piece) return;
+    const CELL = 0.5, ray = new Raycaster(), down = new Vector3(0, -1, 0), from = new Vector3();
+    piece.updateWorldMatrix(true, true);
+    for (let a = -hz + CELL / 2; a < hz; a += CELL) {
+      let run = { start: 0, h: 0 };
+      const end = (at: number) => { if (run.h > 0.1) out.push({ x: x + (run.start + at) / 2, y: run.h / 2, z: z + a, hx: (at - run.start) / 2, hy: run.h / 2, hz: CELL / 2 }); };
+      let b = -hx + CELL / 2;
+      for (; b < hx; b += CELL) {
+        ray.set(from.set(x + b, 9, z + a), down);
+        const h = 9 - (ray.intersectObject(piece, true)[0]?.distance ?? 9);
+        if (Math.abs(h - run.h) > 0.08) { end(b - CELL / 2); run = { start: b - CELL / 2, h }; }
+      }
+      end(b - CELL / 2);
+    }
+  }
+
+  private clear() {
+    this.group.traverse(o => { if (o instanceof InstancedMesh) o.dispose(); });
+    this.group.clear();
+  }
+  dispose() {
+    this.clear();
+    this.mats.brick.map?.dispose();
+    for (const x of [...Object.values(this.mats), ...Object.values(this.geos)]) x.dispose();
+  }
+}
