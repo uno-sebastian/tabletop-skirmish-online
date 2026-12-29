@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { autoplay, begin, drag, scene, spot, state, strict, tap } from './helpers';
+import { autoplay, begin, drag, fling, long, scene, spot, state, strict, tap } from './helpers';
 
 for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI, resuming halfway`, async ({ page }) => {
   const clean = strict(page);
@@ -8,14 +8,14 @@ for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI,
   await page.getByLabel('Opponent').selectOption(foe);
   await page.getByRole('button', { name: 'Start game' }).click();
   await autoplay(page);
-  await expect.poll(async () => (await state(page)).round, { timeout: 40_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await state(page)).round, { timeout: long(40_000) }).toBeGreaterThan(0);
   await page.reload();
   await page.getByRole('button', { name: 'Resume game' }).click();
   expect((await state(page)).round).toBeGreaterThan(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wargame.save.v1')!).ai)).toBe(foe);
   await autoplay(page);
   const end = page.locator('.finale');
-  await expect(end.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: 50_000 });
+  await expect(end.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: long(50_000) });
   const winner = (await state(page)).winner;
   await expect(end.locator('h2')).toHaveText(winner === 0 ? 'Victory' : winner === 1 ? 'Defeat' : 'A draw');
   await end.getByRole('button', { name: 'Look at the table' }).click();
@@ -177,7 +177,7 @@ test('against the AI, deploy everything freely and then confirm', async ({ page 
   expect((await unit(others[0])).status).toBe('board');
   expect((await state(page)).units.some((u: any) => u.owner === 1 && u.status !== 'waiting')).toBe(false);
   await confirm.click();
-  await expect.poll(async () => (await state(page)).units.filter((u: any) => u.owner === 1 && u.status === 'waiting').length, { timeout: 20_000 }).toBe(0);
+  await expect.poll(async () => (await state(page)).units.filter((u: any) => u.owner === 1 && u.status === 'waiting').length, { timeout: long(20_000) }).toBe(0);
   expect((await unit(lurker)).status).toBe('reserve');
   clean();
 });
@@ -212,15 +212,14 @@ test('throw the dice by hand, without giving away the result', async ({ page }) 
   await page.mouse.down();
   await expect(tray).toHaveClass(/held/);
   await page.mouse.move(at.x + 60, at.y - 120, { steps: 5 });
-  await page.mouse.move(at.x + 260, at.y - 20, { steps: 6 });
-  await page.mouse.up();
+  await fling(page, at.x + 260, at.y - 20);
   await expect(tray).not.toHaveClass(/hand|held/);
-  await expect(tray).toContainText(/Master Carbine at Brood Matriarch, \d hits?/, { timeout: 15_000 });
+  await expect(tray).toContainText(/Master Carbine at Brood Matriarch, \d hits?/, { timeout: long(15_000) });
   // Any more rolls can be skipped, and then the log has everything.
   await expect(async () => {
     if (await tray.getByRole('button', { name: 'Skip' }).isVisible()) await tray.getByRole('button', { name: 'Skip' }).click({ timeout: 500 });
     await expect(page.locator('.log')).toContainText('Master Carbine', { timeout: 300 });
-  }).toPass({ timeout: 15_000 });
+  }).toPass({ timeout: long(15_000) });
   clean();
 });
 
@@ -419,16 +418,15 @@ test('throw dice off the table, throw them again, and block with the hits in vie
   await expect(tray).toHaveClass(/away/);
   // The dice need a moment to catch up with the hand.
   await page.waitForTimeout(300);
-  await page.mouse.move(to.x, to.y, { steps: 4 });
-  await page.mouse.up();
-  await expect(tray).toContainText('fell off the table', { timeout: 15_000 });
+  await fling(page, to.x, to.y);
+  await expect(tray).toContainText('fell off the table', { timeout: long(15_000) });
   // They come back to the hand by themselves.
   await expect(tray).toHaveClass(/hand/);
   await expect(async () => {
     const go = page.getByRole('button', { name: 'Throw for me' });
     if (await go.isVisible()) await go.click({ timeout: 300 });
     await expect(page.locator('.clash .exchange')).toHaveCount(1, { timeout: 300 });
-  }).toPass({ timeout: 25_000 });
+  }).toPass({ timeout: long(25_000) });
   const line = (await state(page)).log.find((l: any) => l.text.includes('Master Carbine at'));
   await expect(page.locator('.clash .exchange').first().locator('.die')).toHaveCount(line.dice.length);
   await expect(page.locator('.clash .exchange').first().locator('.die.ok')).toHaveCount(line.dice.filter((d: number) => d >= line.need).length);
@@ -437,14 +435,14 @@ test('throw dice off the table, throw them again, and block with the hits in vie
     const go = page.getByRole('button', { name: 'Throw for me' });
     if (await go.isVisible()) await go.click({ timeout: 300 });
     await expect(tray).toHaveClass(/duel/, { timeout: 300 });
-  }).toPass({ timeout: 25_000 });
+  }).toPass({ timeout: long(25_000) });
   await expect(page.locator('.clash .exchange')).toHaveCount(2, { timeout: 10_000 });
   await expect(async () => {
     // Heavy losses are followed by a morale test, which is thrown by hand as well.
     const go = page.getByRole('button', { name: 'Throw for me' });
     if (await go.isVisible()) await go.click({ timeout: 300 });
     expect(await eye()).toEqual(seat);
-  }).toPass({ timeout: 25_000 });
+  }).toPass({ timeout: long(25_000) });
   await expect(page.locator('.tag.duel')).toHaveCount(0);
   clean();
 });
@@ -469,13 +467,13 @@ test('a defeated unit gets a slide: triumph for its enemy, sorrow for its owner'
     await expect(page.locator('.bout')).toBeVisible();
     await expect(page.locator('.fall')).toHaveCount(0);
     const slide = page.locator(me ? '.fall.lost' : '.fall.won');
-    await expect(slide).toBeVisible({ timeout: 25_000 });
+    await expect(slide).toBeVisible({ timeout: long(25_000) });
     await expect(slide).toContainText(me ? 'Your unit' : 'Enemy unit');
     await expect(slide).toContainText('Brood Matriarch');
     await expect(slide.locator('.float canvas')).toBeVisible();
     await expect(page.locator('.badge')).toHaveText(['Shooting']);
-    await slide.click();
-    await expect(slide).toBeHidden({ timeout: 1000 });
+    await slide.click({ force: true }); // It never stops moving.
+    await expect(slide).toBeHidden({ timeout: long(1000) });
   }
   clean();
 });
@@ -502,14 +500,14 @@ test('losing one miniature gets a slide too', async ({ page }) => {
   }, squad.id);
   expect((await state(page)).units.find((u: any) => u.id === squad.id).models).toHaveLength(2);
   const slide = page.locator('.fall.part');
-  await expect(slide).toBeVisible({ timeout: 25_000 });
+  await expect(slide).toBeVisible({ timeout: long(25_000) });
   await expect(slide).toContainText('1 down, 2 left');
   await expect(slide.locator('.float canvas')).toBeVisible();
   // Long enough to read.
   await page.waitForTimeout(2500);
   await expect(slide).toBeVisible();
-  await slide.click();
-  await expect(slide).toBeHidden({ timeout: 1000 });
+  await slide.click({ force: true }); // It never stops moving.
+  await expect(slide).toBeHidden({ timeout: long(1000) });
   clean();
 });
 
@@ -591,8 +589,8 @@ test('a unit waits at the edge while the dice decide its jump', async ({ page })
     const edge = await where();
     expect(edge.x).toBeLessThan(23.1);
     expect(edge.y).toBeCloseTo(4, 1);
-    await expect.poll(async () => (await where()).x, { timeout: 15_000 }).toBeGreaterThan(23.3);
-    await expect.poll(async () => (await where()).y, { timeout: 15_000 }).toBeCloseTo(height, 1);
+    await expect.poll(async () => (await where()).x, { timeout: long(15_000) }).toBeGreaterThan(23.3);
+    await expect.poll(async () => (await where()).y, { timeout: long(15_000) }).toBeCloseTo(height, 1);
     await expect(page.locator('.tray')).not.toHaveClass(/hand|away/);
     await page.evaluate(() => { const s = (window as any).game.state; Object.assign(s, { active: null, pending: [] }); for (const u of s.units) Object.assign(u, { activated: false, shaken: false, hurt: 0 }); });
   }

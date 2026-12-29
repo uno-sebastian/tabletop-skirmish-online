@@ -5,7 +5,7 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Player } from '../../engine/types';
 import { esc, num } from '../dom';
-import { Dice, FACES, GENTLE, TRAY, UP, mishap, normalOf, rail, simulate, wells, type Mishap, type Throw } from './throw';
+import { Dice, FACES, GENTLE, TRAY, UP, earlier, mishap, normalOf, rail, simulate, wells, type Mishap, type TrailPoint, type Throw } from './throw';
 import { broken, part, strikes } from '../rolls';
 import { Duel, pairUp } from './duel';
 import type { Table } from './table';
@@ -82,7 +82,7 @@ export class DiceTray {
   /** The dice while they wait or are held. */
   private loose: Dice | null = null;
   /** The pointer that is down, and where it has just been, in die widths. */
-  private press: { id: number; grip: boolean; board: boolean; trail: { x: number; y: number; t: number }[] } | null = null;
+  private press: { id: number; grip: boolean; board: boolean; trail: TrailPoint[] } | null = null;
   private rows: Row[] = [];
   /** Hits of this exchange that have been answered. */
   private spent = 0;
@@ -295,7 +295,7 @@ export class DiceTray {
     else if (!this.press) this.box.classList.toggle('over', this.now?.stage === 'hand' && this.onDice(e));
   }
   private follow(e: PointerEvent) {
-    const p = this.press!, now = performance.now(), board = this.table.dice, over = this.overBoard(e);
+    const p = this.press!, now = e.timeStamp, board = this.table.dice, over = this.overBoard(e);
     if (over !== p.board) {
       p.board = over;
       p.trail = [];
@@ -328,7 +328,7 @@ export class DiceTray {
     // A click after the throw skips to the result.
     if (!p.grip) { this.press = null; if (n && n.stage !== 'hand') this.skip(); return; }
     this.follow(e);
-    const b = p.trail[p.trail.length - 1], a = p.trail.find(q => b.t - q.t <= WINDOW + 30) ?? b, dt = Math.max(WINDOW / 2, b.t - a.t) / 1000;
+    const b = p.trail[p.trail.length - 1], a = earlier(p.trail, WINDOW), dt = Math.max(WINDOW / 2, b.t - a.t) / 1000;
     const at = (q: { x: number; y: number }) => (p.board ? this.table.reach(q.x, q.y, this.table.dice.lift, true) : this.spot({ clientX: q.x, clientY: q.y }, this.loose!.lift, true));
     const from = at(a), end = at(b), k = (p.board ? REACH : 1) / dt, hand = { x: (end.x - from.x) * k, z: (end.z - from.z) * k }, own = (p.board ? this.table.dice : this.loose!).drift();
     // The dice have weight: if the hand has just stopped, they still fly on.

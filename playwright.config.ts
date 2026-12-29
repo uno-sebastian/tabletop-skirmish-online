@@ -4,9 +4,9 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 4,
+  workers: process.env.CI ? 1 : 4,
   // CI machines draw the table without a graphics card, which is several times slower.
-  timeout: process.env.CI ? 180_000 : 60_000,
+  timeout: process.env.CI ? 300_000 : 60_000,
   expect: { timeout: process.env.CI ? 20_000 : 5_000 },
   use: {
     baseURL: 'http://localhost:5199', channel: process.env.E2E_BROWSER ?? 'chrome', trace: 'retain-on-failure', viewport: { width: 1280, height: 800 },

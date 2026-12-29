@@ -49,6 +49,18 @@ export function pile(n: number, size: number): Vector3[] {
 /** Height of the floor of the room, below the table. */
 export const ROOM = -1.6;
 
+export interface TrailPoint { x: number; y: number; t: number }
+/**
+ * Where the hand was `ms` before the last point of its trail. Between two points it is taken to have moved evenly, so a
+ * swing still counts on a slow device, where points are far apart.
+ */
+export function earlier(trail: TrailPoint[], ms: number): TrailPoint {
+  const end = trail[trail.length - 1], t = end.t - ms, i = trail.findIndex(p => p.t > t);
+  if (i < 1) return trail[0];
+  const a = trail[i - 1], b = trail[i], k = (t - a.t) / (b.t - a.t);
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, t };
+}
+
 /** Slower than this, in die widths a second, letting go only puts the dice back down. */
 export const GENTLE = 6;
 const FASTEST = 40, GRAVITY = 48;

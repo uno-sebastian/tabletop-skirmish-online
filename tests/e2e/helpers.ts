@@ -53,6 +53,12 @@ export async function drag(page: Page, from: [number, number], to: [number, numb
   await page.mouse.up();
 }
 
+/** Swings the mouse there and lets go at once. Waiting for the page in between would look like the hand had stopped. */
+export const fling = (page: Page, x: number, y: number) => Promise.all([page.mouse.move(x, y), page.mouse.up()]);
+
+/** For things that take many frames. CI machines draw several times slower. */
+export const long = (ms: number) => (process.env.CI ? ms * 4 : ms);
+
 /** Restarts the open game in round 1 with only these units, at [x, y, spell tokens], on this terrain. */
 export async function scene(page: Page, units: Record<string, number[]>, terrain: object[] = [], turn = 0) {
   await page.evaluate(({ units, terrain, turn }) => {

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { autoplay, begin, state, strict } from './helpers';
+import { autoplay, begin, long, state, strict } from './helpers';
 
 /** Two separate browsers' worth of storage, over real WebRTC, with a local matchmaking server. */
 async function table(browser: Browser) {
@@ -27,7 +27,7 @@ test('host and guest play a whole game and then a rematch', async ({ browser }) 
   await expect(guest.locator('.intro')).toContainText('Overgrown quarter');
   await autoplay(host);
   await autoplay(guest);
-  await expect(host.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: 45_000 });
+  await expect(host.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: long(45_000) });
   await expect(guest.locator('.finale')).toContainText('The host can start another game');
   // One side's victory is the other's defeat.
   expect([await host.locator('.finale h2').textContent(), await guest.locator('.finale h2').textContent()].sort().join()).toMatch(/^(Defeat,Victory|A draw,A draw)$/);
@@ -66,5 +66,5 @@ test('wrong and incomplete codes are explained', async ({ page }) => {
   await page.getByLabel('Game code').fill('zzzzzz');
   await page.getByRole('button', { name: 'Join', exact: true }).click();
   // The matchmaking server waits about 5 seconds before giving up on a code.
-  await expect(page.locator('.error')).toContainText('No game found', { timeout: 15_000 });
+  await expect(page.locator('.error')).toContainText('No game found', { timeout: long(15_000) });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { Dice, FACES, TRAY, mishap, normalOf, rail, simulate, wells, type Solid, type Throw } from '../../src/ui/table/throw';
+import { Dice, FACES, TRAY, earlier, mishap, normalOf, rail, simulate, wells, type Solid, type Throw } from '../../src/ui/table/throw';
 
 /** Repeatable stand-in for Math.random. */
 const seeded = (a: number) => () => (a = (a * 16807) % 2147483647) / 2147483647;
@@ -127,6 +127,13 @@ describe('dice that don\'t count', () => {
   });
   test('those that have landed fit on the rail, however many there are', () => {
     for (const n of [1, 5, 39]) { const r = rail(n); expect(r.at).toHaveLength(n); for (const p of r.at) expect(Math.abs(p.x) + r.size / 2).toBeLessThan(TRAY.w / 2); }
+  });
+  test('a swing counts even when its points are far apart, and a stop is a stop', () => {
+    const from = (...p: [number, number][]) => earlier(p.map(([x, t]) => ({ x, y: 0, t })), 70).x;
+    expect(from([0, 0], [10, 20], [20, 40], [30, 60], [40, 80])).toBeCloseTo(5);
+    expect(from([0, 0], [300, 300], [300, 301])).toBeCloseTo(231);
+    expect(from([0, 0], [300, 300], [300, 900])).toBeCloseTo(300);
+    expect(from([7, 0])).toBe(7);
   });
   test('the reason is said in words', () => {
     expect(mishap(['tilted'])).toBe('1 die is not lying flat');
