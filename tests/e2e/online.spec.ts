@@ -18,7 +18,8 @@ async function join(guest: Page, code: string) {
   await expect(guest.getByLabel('Game code')).toHaveValue(code);
   await guest.getByLabel('Your name').fill('Gia');
   await guest.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(guest.locator('.bar')).toContainText('Hal');
+  // Both players' tables start up at once here, which takes a slow machine a while.
+  await expect(guest.locator('.bar')).toContainText('Hal', { timeout: long(20_000) });
 }
 
 test('host and guest play a whole game and then a rematch', async ({ browser }) => {
