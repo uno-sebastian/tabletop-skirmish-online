@@ -101,10 +101,12 @@ test('climbing up goes straight up the wall, rung by rung', async ({ page }) => 
   // Trying out the spot glides the unit there. On a slow device that takes a while, and it is not the climb.
   await page.evaluate(() => (window as any).table.settled());
   await page.evaluate(() => {
-    const w = window as any;
-    w.track = [];
-    const look = () => { const p = w.table.minis.get('0-0/0').group.position; w.track.push([p.y, p.z]); requestAnimationFrame(look); };
-    look();
+    const { table } = window as any, track: number[][] = (window as any).track = [], animate = table.animate.bind(table);
+    // Moves in small steps and notes each one. A slow device draws only a few frames of the whole climb.
+    table.animate = (dt: number) => {
+      const n = Math.max(1, Math.ceil(dt / 0.02));
+      for (let i = 0; i < n; i++) { animate(dt / n); const p = table.minis.get('0-0/0').group.position; track.push([p.y, p.z]); }
+    };
   });
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect.poll(async () => (await heard(page)).filter(s => s === 'climb.wood').length, { timeout: long(15_000) }).toBeGreaterThan(2);
