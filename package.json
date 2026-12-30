@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:part": "tsx scripts/e2e.ts",
     "walls": "tsx scripts/walls.ts",
     "sim": "tsx scripts/sim.ts"
   },

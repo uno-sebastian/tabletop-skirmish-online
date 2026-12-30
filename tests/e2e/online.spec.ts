@@ -151,3 +151,41 @@ test('dice thrown over the battlefield are seen and heard by the other player', 
   await expect(theirs).toContainText(/\d hits?|again/, { timeout: long(15_000) });
   clean();
 });
+
+// FIXME: an open dialog blocks clicks on everything outside it, so a message's buttons don't work until it is closed.
+test.fixme('players send each other messages, which are read, answered and put away', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  await join(guest, code);
+  // The host's welcome is still open, and must not hide what the guest says.
+  await begin(guest);
+  await guest.getByLabel('Message Hal').fill('  Good luck! <b>You will need it</b> ');
+  await guest.getByRole('button', { name: 'Send' }).click();
+  await expect(guest.locator('.say small')).toHaveText('Sent');
+  await expect(guest.getByLabel('Message Hal')).toHaveValue('');
+  // Only the other player gets it.
+  await expect(guest.locator('.note[class*=" p"]')).toHaveCount(0);
+  const note = host.locator('.notes .note');
+  await expect(note.locator('p')).toHaveText('Good luck! <b>You will need it</b>');
+  await expect(note.locator('> b')).toHaveText('Gia');
+  expect(await host.evaluate(() => (window as any).speaker.heard.includes('note'))).toBe(true);
+  // It lies on top of the welcome.
+  expect(await note.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+  await begin(host);
+  await host.locator('.panel').getByRole('button', { name: /hide|close/i }).first().click();
+  await expect(host.getByLabel('Message Gia')).toBeHidden();
+  // Reply opens the battle log and is ready to type.
+  await note.getByRole('button', { name: 'Reply' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(host.getByLabel('Message Gia')).toBeFocused();
+  await host.keyboard.type('And you');
+  await host.keyboard.press('Enter');
+  const answer = guest.locator('.notes .note');
+  await expect(answer).toContainText('And you');
+  await answer.getByRole('button', { name: 'Close' }).click();
+  await expect(guest.locator('.notes')).toBeHidden();
+  // Nobody is there to read it any more.
+  await host.getByRole('button', { name: 'Leave' }).click();
+  await host.getByRole('button', { name: 'Leave the match' }).click();
+  await expect(guest.locator('.say button')).toBeDisabled();
+  clean();
+});

@@ -595,6 +595,81 @@ test('losing one miniature gets a slide too', async ({ page }) => {
   clean();
 });
 
+for (const me of [0, 1]) test(`a unit that routs runs off the slide and the table: ${me ? 'its owner' : 'its enemy'} watches`, async ({ page }) => {
+  const clean = strict(page, 'auto');
+  // Two hits, two failed blocks, and a failed morale test for the half that is left.
+  await meet(page, { '0-0': [24, 26], '1-1': [23, 20], '1-0': [44, 4] }, [6, 6, 1, 1, 1], 0, 'hotseat');
+  await page.evaluate(me => {
+    const g = (window as any).game, boss = g.state.units.find((u: any) => u.id === '0-0').def;
+    boss.weapons = [...boss.weapons.filter((w: any) => w.range), { name: 'Wrench', range: 0, attacks: 2, rules: [] }];
+    g.me = me;
+    // Which miniatures have been seen running, and whether any was seen falling over.
+    const seen: { ran: Set<string>; fell: Set<string> } = (window as any).seen = { ran: new Set<string>(), fell: new Set<string>() };
+    const look = () => {
+      for (const [k, m] of (window as any).table.minis) { if (m.flight) seen.ran.add(k); else if (m.dying) seen.fell.add(k); }
+      requestAnimationFrame(look);
+    };
+    look();
+    g.send({ t: 'activate', unit: '0-0', action: 'charge', target: '1-1' });
+    if (g.state.pending[0]?.t === 'strikeBack') g.send({ t: 'strikeBack', yes: false });
+  }, me);
+  const s = await state(page);
+  expect(s.log.some((l: any) => /Skitterlings.* routs$/.test(l.text))).toBe(true);
+  // First a slide for the two that were killed.
+  const part = page.locator('.fall.part'), slide = page.locator('.fall.whole.fled');
+  await expect(part).toBeVisible({ timeout: long(30_000) });
+  await part.click({ force: true });
+  await expect(slide).toBeVisible({ timeout: long(30_000) });
+  await expect(slide).toHaveClass(me ? /lost/ : /won/);
+  await expect(slide).toContainText(me ? 'Your unit ran away' : 'Enemy unit ran away');
+  await expect(slide.locator('.float canvas[data-ran="2"][data-lost="2"]')).toBeVisible();
+  // It stays until they have all run out of the picture.
+  await page.waitForTimeout(3000);
+  await expect(slide).toBeVisible();
+  await expect(slide).toBeHidden({ timeout: long(8000) });
+  await expect.poll(() => page.evaluate(() => [...(window as any).table.minis.keys()].filter((k: string) => k.startsWith('1-1/'))), { timeout: long(10_000) }).toEqual([]);
+  expect(await page.evaluate(() => [...(window as any).seen.ran].sort())).toEqual(['1-1/0', '1-1/1']);
+  expect(await page.evaluate(() => [...(window as any).seen.fell].filter((k: string) => k === '1-1/0' || k === '1-1/1'))).toEqual([]);
+  clean();
+});
+
+test('dice out on the battlefield can be flicked across the tray, and go back in after a rest over it', async ({ page }) => {
+  const clean = strict(page, 'throw');
+  await bare(page);
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 16] });
+  await tap(page, 24, 30);
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await page.locator('[data-act=fire]').click();
+  const tray = page.locator('.tray');
+  await expect(tray).toHaveClass(/hand/);
+  await expect(page.locator('.banner')).toBeHidden();
+  const out = () => page.evaluate(() => (window as any).table.dice.holding as boolean), die = await page.evaluate(() => (window as any).tray.where() as { x: number; y: number });
+  const box = (await tray.boundingBox())!, mid = box.y + box.height / 2, left = box.x - 120, right = box.x + box.width + 120;
+  await page.mouse.move(die.x, die.y);
+  await page.mouse.down();
+  await page.mouse.move(left, mid, { steps: 6 });
+  await expect.poll(out).toBe(true);
+  // Right across the tray and out on the other side: they stay out all the way.
+  const ways: boolean[] = [];
+  for (let i = 1; i <= 8; i++) { await page.mouse.move(left + (right - left) * i / 8, mid); ways.push(await out()); }
+  expect(ways).not.toContain(false);
+  // Held still over the tray, they go back in.
+  await page.mouse.move(box.x + box.width / 2, mid, { steps: 4 });
+  await expect.poll(out, { timeout: long(3000) }).toBe(false);
+  await expect(tray).toHaveClass(/held/);
+  // And out again. This time they are let go in the middle of a swing over the tray, and are thrown over the battlefield.
+  await page.mouse.move(left, mid, { steps: 6 });
+  await expect.poll(out).toBe(true);
+  await page.mouse.move(left + 40, mid, { steps: 2 });
+  await fling(page, box.x + box.width / 2, mid - 60);
+  await expect.poll(() => page.evaluate(() => (window as any).tray.now?.stage)).toBe('away');
+  await expect(async () => {
+    if (await tray.getByText('Throw it again').isVisible()) await tray.getByRole('button', { name: 'Throw for me' }).click({ timeout: long(1000) });
+    await expect(tray).toContainText(/\d hits?/, { timeout: long(1500) });
+  }).toPass({ timeout: long(20_000) });
+  clean();
+});
+
 test('game words open info boxes on top of each other, five at most', async ({ page }) => {
   const clean = strict(page);
   await bare(page);

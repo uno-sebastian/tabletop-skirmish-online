@@ -55,6 +55,8 @@ earlier state at once, without playing anything out. The toggle is `wargame.undo
 - Players watch each other through `live` messages (`src/net/live.ts`), sent straight between the browsers like everything else. They are only for show:
   `cleanLive` rebuilds each one, nothing in the game depends on them, and older versions ignore them. `GameView.share` sends the plan (unit in hand, where, which
   action) about 15 times a second at most, and `showPlan` draws it. The route is worked out again by the watcher, never sent.
+- Messages between players are `live` messages too (`Say`). `cleanWords` limits them to one line of 200 characters without hidden ones. `GameView.say` sends what
+  is typed under the battle log, and `GameView.note` pops up what comes in. They are never stored, and never part of the state.
 - Everyone's dice are thrown on their owner's screen. The other browser gets the hand and then the whole throw (`table/replay.ts`), and `DiceTray.watch` waits for it.
   A `done` message says that a player has seen a step to its end, so no more throws for it will come. If they can't come (`over`, `alone`), the dice are thrown locally.
 - `VITE_PEER=localhost:9100` points at a local PeerJS server. The browser tests use this.
@@ -73,7 +75,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `table/dice.ts`, `table/throw.ts` | The dice tray. `Dice` in `throw.ts` is live physics while the dice lie or are held. `fling` then works out the whole throw at once, and gives each die an extra turn as it leaves the hand so it lands on the engine's roll. Dice thrown for the player (`simulate`) whirl about three times as much as by hand; "Throw for me" shakes them first (`shaking`, `Dice.jolt`). Physics never sees the rolled values, which is why `Dice.toss` may pick the tidiest of three goes. `tests/rules/dice.test.ts` checks that the rolls themselves are fair |
 | `table/duel.ts` | Hits and block dice fighting it out in the tray after a block roll. Only for show: `broken` in `rolls.ts` says which dice fail |
 | `table/outline.ts` | Outlines around the two units in a fight, drawn with the stencil buffer |
-| `table/grip.ts` | The hand that holds the dice, in page pixels. Pure. In the tray it moves further than the pointer (`GAIN`), and the tray's edge holds it back unless it swings fast. The throw is measured from its trail, not from the pointer |
+| `table/grip.ts` | The hand that holds the dice, in page pixels. Pure. In the tray it moves further than the pointer (`GAIN`), and the tray's edge holds it back unless it swings fast. Once the dice are out they only go back in when the hand rests over the tray (`DWELL`, `STILL`), so a swing may cross it. The throw is measured from its trail, not from the pointer |
 | `table/boarddice.ts` | The same dice thrown over the battlefield, with the same invisible walls as the tray. `Table.props()` gives them miniatures and scenery (`Scenery.props()`) to knock over. Each `Prop` sleeps until it is hit, its path is recorded in `Throw.props` with the dice, and it is put back before the throw resolves. While a miniature lies there (`Mini.stood`), `animate` leaves it alone |
 | `rolls.ts` | Reads a step from the log: which lines have dice, what they are for without giving away the result, which rolls answer which (`part`), who attacks whom (`duel`), when a fight starts (`clash`), which units were lost (`fallen`) and the route a unit walked (`journey`) |
 | `pomp.ts` | The welcome before a match, the banner when a fight starts, the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
@@ -82,6 +84,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `table/march.ts` | Splits a walk into stretches, so that units go straight up and down walls, with a time for each |
 | `ponder.ts` | The doodle that shows the AI thinking. It is our own drawing. `think` in `app.ts` times the words, the doodle and its hum, and `GameView.ponder` shows each step. `moodOf` decides whether an action is called out ("Ah-ha!", "Grrr!"), and `GameView.cry` shows it just before the action |
 | `table/wreck.ts` | A miniature being cut in two (melee) or broken to pieces (anything else) on a loss slide, after a pause to look at it. `fate` in `rolls.ts` says which |
+| `table/flee.ts` | Units that rout run away instead of being destroyed. `hold` tips and hops a miniature like a toy in a hand, for the table (`Table.runOff`) and for the slide (`Flight`). `fleeTime` says how long the slide must stay. `Loss.ran` in `rolls.ts` says who ran |
 | `table/stage.ts` | The turning miniatures on slides (`Stage`). When part of a unit is lost, the survivors (`Cast.left`) stand behind those that fall (`ranks`). `table/figure.ts` gives the miniature for a unit, for the table and the slides |
 | `glossary.ts` | Info boxes for game words. The words are in `src/data/glossary.json` |
 
@@ -128,6 +131,15 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Everything a player is asked to do is in `.dock`, at the bottom centre: the prompt, or the dice tray in its place. Keep it that way, so that nobody has to search.
 - `callTurn` rings and shows "Your turn" when the other side is done and it has all been shown. `nudge` reminds a player who does nothing for 10 seconds. A tab in the
   background says it in its title, because nothing is played out or heard there.
+
+## When something breaks
+
+`src/ui/crash.ts` catches errors nobody else has caught and keeps the last five in this browser (`wargame.crashes.v1`), each with the `crumb` trail before it and
+the game state. There is no server to send them to. `problems.ts` shows the note (`showProblem`) and the reports page in the menu.
+
+- `crumb(...)` anything that would help to explain an error later. `report(e, true)` keeps an error that the game has already dealt with, without telling the player.
+- `crashes()` in the browser console lists the reports. `__BUILD__` (from `vite.config.ts`) says which version one came from.
+- A report holds names other players chose. Escape it like everything else.
 
 ## Sound
 
