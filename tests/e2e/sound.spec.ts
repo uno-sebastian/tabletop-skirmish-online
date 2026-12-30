@@ -98,6 +98,8 @@ test('climbing up goes straight up the wall, rung by rung', async ({ page }) => 
   await tap(page, 24, 34);
   await page.getByRole('button', { name: /^Rush/ }).click();
   await tap(page, 24, 29);
+  // Trying out the spot glides the unit there. On a slow device that takes a while, and it is not the climb.
+  await page.evaluate(() => (window as any).table.settled());
   await page.evaluate(() => {
     const w = window as any;
     w.track = [];
