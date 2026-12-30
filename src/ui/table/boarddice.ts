@@ -1,5 +1,5 @@
 import { Mesh, Quaternion, Vector3, type BufferGeometry, type Material, type Scene } from 'three';
-import { Dice, type Mishap, type Solid, type Throw } from './throw';
+import { Dice, type Knock, type Mishap, type Solid, type Throw } from './throw';
 
 /** What dice need to know about the table they are thrown on. */
 export interface Ground {
@@ -10,6 +10,8 @@ export interface Ground {
   over(x: number, z: number): number;
   /** Something moved, so draw again. */
   touch(): void;
+  /** Dice hit the table, or each other. */
+  knock(list: Omit<Knock, 'frame'>[]): void;
 }
 
 /** Bigger than real dice, so that they can be read from the player's seat. */
@@ -47,6 +49,7 @@ export class BoardDice {
       this.g.scene.add(m);
       return m;
     });
+    this.live.onKnock = k => this.g.knock([k]);
     this.g.touch();
   }
   carry(x: number, z: number) { this.live?.carry(x, z, this.g.over(x, z)); }
@@ -80,6 +83,7 @@ export class BoardDice {
         d.position.fromArray(data, (a * w + i) * 7).lerp(this.p.fromArray(data, (b * w + i) * 7), at - a);
         d.quaternion.fromArray(data, (a * w + i) * 7 + 3).slerp(this.q.fromArray(data, (b * w + i) * 7 + 3), at - a);
       });
+      this.g.knock(f.thrown.knocks.filter(k => k.frame >= was * 60 && k.frame < f.t * 60));
       const end = frames / 60;
       if (was < end && f.t >= end) for (const i of bad.keys()) this.dice[i].material = this.flag;
       if (f.t > end + LIE) { this.clear(); f.done(bad); return; }

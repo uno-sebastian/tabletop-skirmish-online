@@ -5,16 +5,21 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Player } from '../../engine/types';
 import { esc, num } from '../dom';
-import { Dice, FACES, GENTLE, TRAY, UP, earlier, mishap, normalOf, rail, simulate, wells, type Mishap, type TrailPoint, type Throw } from './throw';
+import { Dice, FACES, GENTLE, JOLT, SHAKE, TRAY, UP, earlier, mishap, normalOf, rail, shaking, simulate, wells, type Knock, type Mishap, type TrailPoint, type Throw } from './throw';
 import { broken, part, strikes } from '../rolls';
 import { Duel, pairUp } from './duel';
 import type { Table } from './table';
+import { SIDES } from '../colors';
+import { speaker, type Sound } from '../sound';
+import type { Attack } from '../sound/cues';
 import { STEP, calm, weak } from './device';
 
-export interface Roll { dice: number[]; need?: number; p?: Player; who: string; /** What it is for, without giving away the result. */ why: string; /** The result in words. */ text: string; /** Part of a melee, so the dice use blades. */ melee?: boolean }
+export interface Roll { dice: number[]; need?: number; p?: Player; who: string; /** What it is for, without giving away the result. */ why: string; /** The result in words. */ text: string; /** Part of a melee, so the dice use blades. */ melee?: boolean;
+  /** What the dice of a duel sound like. */ attack?: Attack | null; /** Called when the result is told. `fought` means that the dice have fought it out. */ told?: (fought: boolean) => void }
 
 interface Spot { p: Vector3; q: Quaternion; s: number }
-const BODY = ['#b83a26', '#1d6480', '#5b6270'], MOST = 40;
+const NOBODY = '#5b6270', MOST = 40;
+const bodyOf = (p: number) => (p === 0 || p === 1 ? SIDES[p].fill : NOBODY);
 /** Shown for this long once sorted, in seconds. */
 const READ = 1.6;
 /** How long the outcome of a duel can be read, in seconds. */
@@ -33,18 +38,27 @@ const TRIES = 4;
 /** Throws over the battlefield are slower than the pointer, because the pointer crosses it so quickly. */
 const REACH = 0.6;
 
-function pips(n: number, body: string): CanvasTexture {
+function pips(n: number, body: string, ink = '#fbf3df'): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
   g.fillStyle = body; g.fillRect(0, 0, 128, 128);
-  g.fillStyle = '#fbf3df';
+  g.fillStyle = ink;
   const at = [[], [[1, 1]], [[0, 0], [2, 2]], [[0, 0], [1, 1], [2, 2]], [[0, 0], [2, 0], [0, 2], [2, 2]], [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]]][n];
   for (const [x, y] of at) { g.beginPath(); g.arc(32 + x * 32, 32 + y * 32, n === 1 ? 17 : 12, 0, 7); g.fill(); }
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   return t;
 }
+
+/** What a few knocks at once sound like. Only the loudest are heard. `hard` is the speed of a full-blooded one. */
+export function clatter(list: Omit<Knock, 'frame'>[], hard: number, on: (k: Omit<Knock, 'frame'>) => { sound: Sound; pan: number }) {
+  for (const k of [...list].sort((a, b) => b.speed - a.speed).slice(0, 3)) {
+    const { sound, pan } = on(k);
+    speaker.play(k.die ? 'die.die' : sound, { gain: Math.min(1, k.speed / hard) ** 1.3 * (k.die ? 0.6 : 0.9), pan });
+  }
+}
+const inTray = (k: Omit<Knock, 'frame'>) => ({ sound: 'die.felt' as const, pan: (k.x / TRAY.w) * 0.8 });
 
 /** One roll of the fight on show, so that a defender can see the hits they are up against. */
 interface Row { text: string; p?: Player; dice: number[]; need?: number }
@@ -73,8 +87,8 @@ export class DiceTray {
   private dice: Mesh[] = [];
   private frame = 0;
   private now: {
-    roll: Roll; values: number[]; stage: 'hand' | 'fly' | 'away' | 'redo' | 'sort' | 'read' | 'duel' | 'told'; t: number; thrown: Throw | null; from: Spot[]; goal: Spot[]; done: () => void; pace: number;
-    manual: boolean; /** Dice still to be thrown, by index. The others have landed. */ left: number[]; tries: number; /** The result has been told. */ told: boolean;
+    roll: Roll; values: number[]; stage: 'hand' | 'shake' | 'fly' | 'away' | 'redo' | 'sort' | 'read' | 'duel' | 'told'; t: number; thrown: Throw | null; from: Spot[]; goal: Spot[]; done: () => void; pace: number;
+    manual: boolean; /** Dice still to be thrown, by index. The others have landed. */ left: number[]; tries: number; /** The result has been told. */ told: boolean; fought: boolean; /** How far into the flight knocks have been heard, in frames. */ heard: number;
   } | null = null;
   private last = 0;
   private p = new Vector3();
@@ -103,7 +117,7 @@ export class DiceTray {
     this.canvas = this.renderer.domElement;
     this.box = el.querySelector('.felt')!;
     this.box.append(this.canvas);
-    this.skins = BODY.map(c => FACES.map(n => new MeshStandardMaterial({ map: pips(n, c), roughness: 0.32 })));
+    this.skins = [...SIDES, { fill: NOBODY, ink: undefined }].map(c => FACES.map(n => new MeshStandardMaterial({ map: pips(n, c.fill, c.ink), roughness: 0.32 })));
     const { scene } = this;
     scene.add(new HemisphereLight('#ffffff', '#6a6257', 1.6));
     const sun = new DirectionalLight('#fff0d8', 2.6);
@@ -139,14 +153,14 @@ export class DiceTray {
     this.box.addEventListener('pointercancel', e => { if (e.pointerId === this.press?.id) this.letGo(); }, o);
     el.addEventListener('click', e => {
       const b = (e.target as Element).closest<HTMLElement>('[data-tray]');
-      if (b?.dataset.tray === 'throw') this.toss({ x: 0.7, z: 0 });
+      if (b?.dataset.tray === 'throw') this.shake();
       else if (b?.dataset.tray === 'skip') this.skip();
       else if (b?.dataset.tray === 'clear') this.clear();
     }, o);
     window.addEventListener('keydown', e => {
       if (e.code !== 'Space' || !this.now || (e.target as Element).closest?.('button, input, select')) return;
       e.preventDefault();
-      if (this.now.stage === 'hand') this.toss({ x: 0.7, z: 0 }); else this.skip();
+      if (this.now.stage === 'hand') this.shake(); else this.skip();
     }, o);
   }
 
@@ -230,6 +244,7 @@ export class DiceTray {
     const loose = this.loose = new Dice(values.length), skin = this.skins[roll.p ?? 2];
     // Already lying still when the tray opens.
     loose.step(1);
+    loose.onKnock = k => clatter([k], 24, inTray);
     this.press = null;
     this.dice = loose.bodies.map((_, i) => {
       const m = new Mesh(this.geo, skin);
@@ -246,8 +261,8 @@ export class DiceTray {
     this.hint(HINT);
     this.open(0, roll);
     return new Promise(done => {
-      this.now = { roll, values, stage: 'hand', t: 0, thrown: null, from: [], goal: [], done, pace: manual ? BY_HAND : HURRY, manual, left: values.map((_, i) => i), tries: 0, told: false };
-      if (!manual) this.toss({ x: 0.6 + Math.random() * 0.4, z: Math.random() - 0.5 });
+      this.now = { roll, values, stage: 'hand', t: 0, thrown: null, from: [], goal: [], done, pace: manual ? BY_HAND : HURRY, manual, left: values.map((_, i) => i), tries: 0, told: false, fought: false, heard: 0 };
+      if (!manual) this.toss();
       cancelAnimationFrame(this.frame);
       this.last = performance.now();
       this.frame = requestAnimationFrame(this.tick);
@@ -352,7 +367,22 @@ export class DiceTray {
 
   /** Throws the dice at this speed, from wherever they are. */
   private launch(to: { x: number; z: number }) { this.fly((v, last) => this.loose!.fling(v, to, last)); }
-  private toss(aim: { x: number; z: number }) { this.fly((v, last) => simulate(v, aim, this.loose!, last)); }
+  /** Throws the dice for the player, never twice the same way. */
+  private toss() { const aim = { x: 0.6 + Math.random() * 0.4, z: Math.random() - 0.5 }; this.fly((v, last) => simulate(v, aim, this.loose!, last)); }
+  /** The player asked for a throw: the dice are picked up and given a good shake first. */
+  private shake() {
+    const n = this.now;
+    if (!n || n.stage !== 'hand') return;
+    this.letGo();
+    if (calm()) { this.toss(); return; }
+    n.stage = 'shake';
+    n.t = 0;
+    this.shook = { way: Math.random() * Math.PI * 2, jolts: 0 };
+    this.el.classList.remove('hand');
+    this.box.classList.remove('over');
+  }
+  /** Which shake this is, and how many jolts the dice have had. */
+  private shook = { way: 0, jolts: 0 };
   /** Throws the dice held over the battlefield. The tray waits for them to come back. */
   private away(to: { x: number; z: number }) {
     const n = this.now!;
@@ -381,6 +411,7 @@ export class DiceTray {
     const c = n.roll.p ?? 2, kept = n.values.map((_, i) => i).filter(i => !again.includes(i)), row = rail(kept.length), mine = n.manual;
     this.loose = new Dice(again.length, this.loose!.size);
     this.loose.step(1);
+    this.loose.onKnock = k => clatter([k], 24, inTray);
     n.goal = this.dice.map(() => ({ p: new Vector3(), q: new Quaternion(), s: this.loose!.size }));
     kept.forEach((i, k) => { n.goal[i] = { p: row.at[k], q: new Quaternion().setFromUnitVectors(normalOf(n.values[i]), UP), s: row.size }; });
     again.forEach((i, k) => { this.loose!.pose(k, n.goal[i].p, n.goal[i].q); this.dice[i].material = this.flag(c); });
@@ -393,12 +424,12 @@ export class DiceTray {
 
   private fly(how: (values: number[], last: boolean) => Throw) {
     const n = this.now;
-    if (!n || n.stage !== 'hand') return;
+    if (!n || (n.stage !== 'hand' && n.stage !== 'shake')) return;
     this.letGo();
     n.tries++;
     n.thrown = how(n.left.map(i => n.values[i]), n.tries >= TRIES);
     n.stage = 'fly';
-    n.t = 0;
+    n.t = n.heard = 0;
     // Working out the throw takes a moment, which is not part of the flight.
     this.last = performance.now();
     this.el.classList.remove('hand');
@@ -444,11 +475,17 @@ export class DiceTray {
     const list = pairUp(hits, this.spent, n.values, broken(n.values, n.roll.need, n.roll.text));
     this.spent += n.values.length;
     n.stage = 'duel';
+    n.fought = true;
     n.t = 0;
     this.el.classList.add('duel');
     this.open(0, n.roll);
-    this.duel = new Duel(this.scene, list, this.dice, this.geo, { a: this.skins[a], b: this.skins[b] }, { a: BODY[a], b: BODY[b] }, !!n.roll.melee, () => {
+    this.duel = new Duel(this.scene, list, this.dice, this.geo, { a: this.skins[a], b: this.skins[b] }, { a: bodyOf(a), b: bodyOf(b) }, !!n.roll.melee, () => {
       this.canvas.animate([{ transform: 'none' }, { transform: 'translate(5px, 2px)' }, { transform: 'translate(-4px, -1px)' }, { transform: 'none' }], 130);
+    }, (what, side) => {
+      const melee = !!n.roll.melee, strike = n.roll.attack?.sound ?? (melee ? 'swing.blade' : 'gun.rifle');
+      const sound = what === 'strike' ? strike : what === 'broken' ? (melee ? 'slice' : 'shatter') : melee ? 'parry' : 'ricochet';
+      // A long exchange is as loud as a short one.
+      speaker.play(sound, { gain: (what !== 'strike' ? 0.8 : sound.startsWith('spell') ? 0.35 : 0.6) / Math.sqrt(Math.max(1, list.length / 4)), pan: side * 0.4 });
     });
   }
   private endDuel() {
@@ -478,6 +515,7 @@ export class DiceTray {
     this.el.querySelectorAll('.wells span').forEach((s, i) => { const c = n.roll.dice.filter(d => d === i + 1).length; s.textContent = c ? `×${c}` : ''; });
     if (!tell || n.told) return;
     n.told = true;
+    n.roll.told?.(n.fought);
     // The result stays on show above the tray for the rolls that answer it.
     if (part(n.roll.text) !== 'other') this.rows = [...this.rows, { text: n.roll.text, p: n.roll.p, dice: n.values, need: n.roll.need }].slice(-5);
     this.pending = true;
@@ -490,8 +528,16 @@ export class DiceTray {
     n?.done();
     clearTimeout(this.hide);
     // The dice of a fight stay until the next unit acts. Any others are put away.
-    this.hide = window.setTimeout(() => { if (this.now) return; if (this.rows.length) this.el.classList.add('rest'); else this.el.hidden = true; }, 2600);
+    this.hide = window.setTimeout(() => this.rest(), 2600);
   }
+  /** Makes room on the table: only the rolls so far stay, or nothing. */
+  rest() {
+    if (this.now) return;
+    clearTimeout(this.hide);
+    if (this.rows.length) this.el.classList.add('rest'); else this.el.hidden = true;
+  }
+  /** The page height of its top edge as it is now, or of the foot of the page. */
+  edge() { return this.el.hidden ? innerHeight : this.el.getBoundingClientRect().top; }
 
   private tick = (time: number) => {
     const n = this.now;
@@ -500,9 +546,15 @@ export class DiceTray {
     const dt = Math.max(0, Math.min(STEP, (time - this.last) / 1000));
     n.t += dt * (n.stage === 'fly' ? n.pace : 1);
     this.last = time;
-    if (n.stage === 'hand') {
+    if (n.stage === 'hand' || n.stage === 'shake') {
+      if (n.stage === 'shake') {
+        const at = shaking(n.t, this.shook.way);
+        this.loose!.carry(at.x, at.z, at.over);
+        if (n.t >= this.shook.jolts * JOLT) { this.shook.jolts++; this.loose!.jolt(); }
+      }
       this.loose!.step(dt);
       n.left.forEach((i, k) => this.loose!.pose(k, this.dice[i].position, this.dice[i].quaternion));
+      if (n.stage === 'shake' && n.t >= SHAKE) this.toss();
     } else if (n.stage === 'fly') {
       const { data, frames } = n.thrown!, at = Math.min(frames - 1, n.t * 60), f = Math.floor(at), g = Math.min(frames - 1, f + 1), w = n.left.length;
       n.left.forEach((i, k) => {
@@ -510,6 +562,8 @@ export class DiceTray {
         d.position.fromArray(data, a).lerp(this.p.fromArray(data, b), at - f);
         d.quaternion.fromArray(data, a + 3).slerp(this.q.fromArray(data, b + 3), at - f);
       });
+      clatter(n.thrown!.knocks.filter(k => k.frame >= n.heard && k.frame < n.t * 60), 24, inTray);
+      n.heard = n.t * 60;
       if (n.t * 60 > n.thrown!.frames + 4) {
         this.land(n, n.thrown!.bad);
       }
@@ -519,7 +573,7 @@ export class DiceTray {
       if (k === 1) {
         n.left.forEach(i => { this.dice[i].material = this.skins[n.roll.p ?? 2]; });
         n.stage = 'hand';
-        if (n.manual) { this.hint(HINT); this.el.classList.add('hand'); } else this.toss({ x: 0.6 + Math.random() * 0.4, z: Math.random() - 0.5 });
+        if (n.manual) { this.hint(HINT); this.el.classList.add('hand'); } else this.toss();
       }
     } else if (n.stage === 'sort') {
       this.open(Math.min(1, Math.max(0, n.t - 0.3) / 0.25), n.roll);

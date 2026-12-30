@@ -39,6 +39,18 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - Against the AI you deploy your whole team at once: drag units from the shelf, rearrange them freely, then press Confirm. The AI
   deploys after that. With two players, you take turns placing one unit each.
 - Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
+- Everything makes a sound, and quiet music plays behind it. The speaker button at the top left turns it all off, and stays that way.
+  The button next to it opens a slider for each kind of sound.
+- You are blue and the enemy is red, unless you pick other colours before a match. Online, each player sees their own choice.
+- Every unit is shown with its health on its team's colour, then its name. Units of the same kind get a Greek letter, such as Skitterlings β.
+- A green check mark means that a unit has acted this round. Its miniatures go dull as well.
+- Rest the mouse on any unit, or on a button that names one, to see its weapons, special rules and spells.
+  Move onto the card to look up its underlined words. On a touch screen, tap the unit.
+- When the computer is thinking, a doodle at its end of the table says so. It calls out when it moves ("Ah-ha!") and when it attacks ("Grrr!").
+  The "mmm" and the calls each have their own volume slider.
+- Against the AI you can turn on Undo, before the match or at the top left. "Take back" (Ctrl+Z) then undoes your last decision and
+  whatever the computer did since, as often as you like. The dice stay the same: the same move gives the same rolls.
+  Steps from before a page reload can't be taken back.
 - **M** measures between any two points or miniatures. **P** hides the battle log.
 - Grab your dice with the mouse, swing them and let go while moving: they fly the way your hand was going. A plain click only
   puts them back. The Dice button has them thrown for you, or turns them off. Space or "Throw for me" also throws.
@@ -70,6 +82,7 @@ A push to `main` is published only if all of them pass. In a fork, set **Setting
 | `src/net/` | PeerJS host and guest, and what the host accepts from a guest. |
 | `src/ui/` | Menus, team editor and the game screen. |
 | `src/ui/table/` | The 3D table and dice tray (three.js, cannon-es). |
+| `src/ui/sound/` | Sound effects and music, made in the browser with Web Audio. There are no sound files. |
 | `src/models/` | Miniatures, buildings and plants. See [Models](#models) for sources and licences. |
 
 Game state is plain JSON and includes the dice seed, so every mode uses the same engine and any game can be saved.

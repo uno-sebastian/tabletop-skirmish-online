@@ -48,7 +48,7 @@ export function explain(term: string, shown = term): { title: string; text: stri
 // ---- Marking words on the page ----
 
 /** Names people gave to things, places that can't be pointed at, and form fields. */
-const PLAIN = 'input, textarea, select, script, style, h1, .term, [data-plain], .title, .banner, .tags, .tip, .side, .corner, .names, .card h3, .team summary, .tally, .editor legend';
+const PLAIN = 'input, textarea, select, script, style, h1, .term, .unit, [data-plain], .title, .banner, .tags, .tip, .side, .corner, .names, .card h3, .team summary, .tally, .editor legend';
 const BLOCK = 'p, li, td, th, dt, dd, button, summary, label, h2, h3, h4, div, section';
 /** Clicking these does something else, so words in them open by hovering or a long press. */
 const BUSY = 'button, summary, a, label';
@@ -93,6 +93,8 @@ let timer = 0;
 
 const closeTo = (n: number) => { for (const b of stack.splice(n)) b.el.remove(); };
 export const closeGlossary = () => { clearTimeout(timer); closeTo(0); };
+/** A box is open for a word in this part of the page. */
+export const explaining = (el: Element) => stack.some(b => b.from && b.el.isConnected && el.contains(b.from));
 /** Closes boxes that only opened because the pointer was there. */
 const drop = (n: number) => { while (stack.length > n && !stack[stack.length - 1].pinned) closeTo(stack.length - 1); };
 const boxOf = (t: Element | null) => stack.findIndex(b => t && b.el.contains(t));

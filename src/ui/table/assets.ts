@@ -103,6 +103,9 @@ export const containerOf = (long: number, wide: number) => `container-${long}x${
 const CONTAINERS = Object.keys(urls).flatMap(k => k.match(/(container-[\d.x]+)\.obj$/)?.[1] ?? []);
 export const PLANTS = ['flora-1', 'flora-2', 'flora-3', 'flora-4'], ROCKS = ['rubble-1', 'rubble-2', 'rubble-3', 'rubble-4'];
 export const PAINTED = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.82, metalness: 0.05 });
+/** The same for units that have had their turn this round. */
+export const SPENT = PAINTED.clone();
+SPENT.color.set('#6d7178');
 
 const raw = new Map<string, BufferGeometry>();
 const done = new Map<string, BufferGeometry>();

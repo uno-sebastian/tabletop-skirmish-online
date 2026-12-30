@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { autoplay, begin, drag, fling, long, scene, spot, state, strict, tap } from './helpers';
 
 for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI, resuming halfway`, async ({ page }) => {
+  // The AI takes its time to think, each turn of the match.
+  test.setTimeout(long(150_000));
   const clean = strict(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Play the AI' }).click();
@@ -15,7 +17,7 @@ for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI,
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wargame.save.v1')!).ai)).toBe(foe);
   await autoplay(page);
   const end = page.locator('.finale');
-  await expect(end.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: long(50_000) });
+  await expect(end.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: long(100_000) });
   const winner = (await state(page)).winner;
   await expect(end.locator('h2')).toHaveText(winner === 0 ? 'Victory' : winner === 1 ? 'Defeat' : 'A draw');
   await end.getByRole('button', { name: 'Look at the table' }).click();
@@ -214,7 +216,11 @@ test('throw the dice by hand, without giving away the result', async ({ page }) 
   await page.mouse.move(at.x + 60, at.y - 120, { steps: 5 });
   await fling(page, at.x + 260, at.y - 20);
   await expect(tray).not.toHaveClass(/hand|held/);
-  await expect(tray).toContainText(/Master Carbine at Brood Matriarch, \d hits?/, { timeout: long(15_000) });
+  await expect(async () => {
+    // Now and then a die ends up tilted, and has to be thrown again.
+    if (await tray.getByText('Throw it again').isVisible()) await tray.getByRole('button', { name: 'Throw for me' }).click({ timeout: long(1000) });
+    await expect(tray).toContainText(/Master Carbine at Brood Matriarch, \d hits?/, { timeout: long(1500) });
+  }).toPass({ timeout: long(20_000) });
   // Any more rolls can be skipped, and then the log has everything.
   await expect(async () => {
     if (await tray.getByRole('button', { name: 'Skip' }).isVisible()) await tray.getByRole('button', { name: 'Skip' }).click({ timeout: long(2_500) });
@@ -502,7 +508,8 @@ test('losing one miniature gets a slide too', async ({ page }) => {
   const slide = page.locator('.fall.part');
   await expect(slide).toBeVisible({ timeout: long(25_000) });
   await expect(slide).toContainText('1 down, 2 left');
-  await expect(slide.locator('.float canvas')).toBeVisible();
+  // The two that are left stand behind the one that falls.
+  await expect(slide.locator('.float canvas[data-lost="1"][data-left="2"]')).toBeVisible();
   // Long enough to read.
   await page.waitForTimeout(2500);
   await expect(slide).toBeVisible();
@@ -591,6 +598,8 @@ test('a unit waits at the edge while the dice decide its jump', async ({ page })
     expect(edge.y).toBeCloseTo(4, 1);
     await expect.poll(async () => (await where()).x, { timeout: long(15_000) }).toBeGreaterThan(23.3);
     await expect.poll(async () => (await where()).y, { timeout: long(15_000) }).toBeCloseTo(height, 1);
+    expect(await page.evaluate(() => (window as any).speaker.heard)).toContain('jump');
+    await page.evaluate(() => { (window as any).speaker.heard.length = 0; });
     await expect(page.locator('.tray')).not.toHaveClass(/hand|away/);
     await page.evaluate(() => { const s = (window as any).game.state; Object.assign(s, { active: null, pending: [] }); for (const u of s.units) Object.assign(u, { activated: false, shaken: false, hurt: 0 }); });
   }

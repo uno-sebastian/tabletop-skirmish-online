@@ -128,6 +128,8 @@ export interface LogEntry {
   dice?: number[];
   /** Lowest face that counts as a success, for colouring. */
   need?: number;
+  /** For a spell being cast: the units it was aimed at, by id. A spell that fizzles leaves no other trace of them. */
+  on?: string[];
 }
 
 export type Phase = 'objectives' | 'deploy' | 'scout' | 'ambush' | 'play' | 'over';
@@ -184,6 +186,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 9;
+export const STATE_VERSION = 10;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

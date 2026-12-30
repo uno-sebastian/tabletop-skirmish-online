@@ -1,4 +1,4 @@
-import { Body, Box, ContactMaterial, GSSolver, Material, NaiveBroadphase, Plane, Quaternion as Q, Vec3, World } from 'cannon-es';
+import { Body, Box, type ContactEquation, ContactMaterial, GSSolver, Material, NaiveBroadphase, Plane, Quaternion as Q, Vec3, World } from 'cannon-es';
 import { Quaternion, Vector3 } from 'three';
 import { BOARD } from '../../engine/types';
 
@@ -13,7 +13,7 @@ import { BOARD } from '../../engine/types';
 
 /** Tray size in die widths. */
 export const TRAY = { w: 15, d: 6.6 };
-const TICK = 1 / 60, LONGEST = 240, LONGEST_BOARD = 320;
+const TICK = 1 / 60, LONGEST = 300, LONGEST_BOARD = 320;
 /** Frames over which a thrown die gets its extra turn. */
 const TWIST = 14;
 /** Frames after which dice start to tire, so that a big heap doesn't keep slumping. */
@@ -37,7 +37,11 @@ export interface Throw {
   /** x, y, z then a quaternion, for each die in each frame. */
   data: Float32Array;
   size: number;
+  /** Every time a die hits something, in order. */
+  knocks: Knock[];
 }
+/** `speed` is in die widths a second. `die` means that it hit another die, and x and z are where. */
+export interface Knock { frame: number; speed: number; die: boolean; x: number; z: number }
 
 /** Where each die waits before it is thrown: a loose pile at the left of the tray. */
 export function pile(n: number, size: number): Vector3[] {
@@ -66,7 +70,11 @@ export function earlier(trail: TrailPoint[], ms: number): TrailPoint {
 
 /** Slower than this, in die widths a second, letting go only puts the dice back down. */
 export const GENTLE = 6;
+/** Knocks slower than this can't be heard, in die widths a second. */
+export const SOFT = 1.6;
 const FASTEST = 40, GRAVITY = 48;
+/** How fast dice whirl when they are shaken and thrown for the player, in radians a second: about three times as fast as a hand makes them roll. */
+const WHIRL = 50;
 /** Collision groups. Dice in the hand, or on their way into the tray, pass over its walls. */
 const DIE = 1, FLOOR = 2, WALL = 4;
 
@@ -83,10 +91,14 @@ export class Dice {
   /** Where the hand is, while it holds the dice. */
   private hand: Vec3 | null = null;
   private slots: Vec3[];
+  /** How each die tumbles in a hand that shakes them. */
+  private whirls: Vec3[] | null = null;
   private inside = new Set<Body>();
   private world = new World({ gravity: new Vec3(0, -GRAVITY, 0) });
   private spare = 0;
   private was: { p: Vec3; q: Q }[];
+  /** Called when a die that is waiting or held hits something. */
+  onKnock: ((k: Omit<Knock, 'frame'>) => void) | null = null;
 
   /** With `arena`, dice are thrown over the battlefield, in inches, and can fall off it. Otherwise they stay in the tray. */
   constructor(n: number, readonly size = n > 8 ? 0.78 : 1, private rnd: () => number = Math.random, private arena: Solid[] | null = null) {
@@ -121,6 +133,11 @@ export class Dice {
       b.position.set(p.x, p.y, p.z);
       b.quaternion.setFromEuler(rnd() * 6, rnd() * 6, rnd() * 6);
       world.addBody(b);
+      b.addEventListener('collide', (e: { body: Body; contact: ContactEquation }) => {
+        const die = e.body.type === Body.DYNAMIC;
+        // Both dice report the same knock.
+        if (this.onKnock && !(die && e.body.id < b.id)) this.onKnock({ speed: Math.abs(e.contact.getImpactVelocityAlongNormal()), die, x: b.position.x, z: b.position.z });
+      });
       this.inside.add(b);
       return b;
     });
@@ -146,8 +163,16 @@ export class Dice {
     this.hand = new Vec3(x, this.lift + over, z);
   }
 
+  /** One jolt of a shaking hand: from now on every die tumbles its own way, until the next jolt. */
+  jolt() { this.whirls = this.bodies.map(() => this.whirl(WHIRL * 0.6)); }
+  /** A turn of about this speed around any axis, all of them equally likely. */
+  private whirl(speed: number): Vec3 {
+    const { rnd } = this, y = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - y * y), k = speed * (0.75 + rnd() * 0.5);
+    return new Vec3(Math.cos(a) * r * k, y * k, Math.sin(a) * r * k);
+  }
+
   /** Lets go. The dice keep whatever speed they had, and fall back into the tray. */
-  drop() { this.hand = null; }
+  drop() { this.hand = this.whirls = null; }
 
   private tick() {
     const { hand, rnd } = this, v = new Vec3();
@@ -165,6 +190,7 @@ export class Dice {
         b.angularVelocity.x = b.angularVelocity.x * 0.96 + (v.z * 6 + rnd() - 0.5) * roll;
         b.angularVelocity.z = b.angularVelocity.z * 0.96 + (-v.x * 6 + rnd() - 0.5) * roll;
         b.angularVelocity.y *= 0.96;
+        if (this.whirls) b.angularVelocity.lerp(this.whirls[i], 0.3, b.angularVelocity);
       } else if (this.arena) {
         if (!this.inside.has(b)) { this.inside.add(b); b.collisionFilterMask = DIE | FLOOR | WALL; }
       } else if (!this.inside.has(b)) {
@@ -195,6 +221,16 @@ export class Dice {
     q.set(a.q.x, a.q.y, a.q.z, a.q.w).slerp(new Quaternion(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w), k);
   }
 
+  /** Remembers how the dice move now. Calling the result puts them back to that, for another go. */
+  mark(): () => void {
+    const was = this.bodies.map(b => ({ b, p: b.position.clone(), q: b.quaternion.clone(), v: b.velocity.clone(), w: b.angularVelocity.clone(), mask: b.collisionFilterMask, inside: this.inside.has(b), line: b.linearDamping, turn: b.angularDamping }));
+    return () => was.forEach(o => {
+      o.b.position.copy(o.p); o.b.quaternion.copy(o.q); o.b.velocity.copy(o.v); o.b.angularVelocity.copy(o.w);
+      Object.assign(o.b, { collisionFilterMask: o.mask, linearDamping: o.line, angularDamping: o.turn, aabbNeedsUpdate: true });
+      if (o.inside) this.inside.add(o.b); else this.inside.delete(o.b);
+    });
+  }
+
   /** The dice's own average speed over the table. */
   drift() {
     const s = { x: 0, z: 0 }, n = this.bodies.length;
@@ -204,18 +240,21 @@ export class Dice {
 
   /**
    * Lets go at this speed, in die widths a second, and works out the rest so that the dice show `values`.
-   * With `last`, tilted dice are let off, so that nobody throws for ever.
+   * With `last`, tilted dice are let off, so that nobody throws for ever. With `wild`, they fly higher and whirl much faster.
    */
-  fling(values: number[], to: { x: number; z: number }, last = false): Throw {
+  fling(values: number[], to: { x: number; z: number }, last = false, wild = false): Throw {
     const { rnd } = this, speed = Math.hypot(to.x, to.z), k = Math.min(1, FASTEST / (speed || 1)), x = to.x * k, z = to.z * k, v = speed * k, own = this.drift();
+    // A big heap is high enough as it is, and would take too long to settle.
+    const lob = Math.min(7, 60 / this.bodies.length);
     for (const b of this.bodies) {
       // Dice leave the hand together, but each a little differently.
       const f = 0.82 + rnd() * 0.36;
       b.velocity.set(x * f + (b.velocity.x - own.x) * 0.5 + (rnd() - 0.5) * (3 + v * 0.16), 2 + rnd() * 4, z * f + (b.velocity.z - own.z) * 0.5 + (rnd() - 0.5) * (3 + v * 0.16));
       const spin = 0.6 + rnd() * 0.7, loose = 8 + v * 0.5;
       b.angularVelocity.set(z * spin + (rnd() - 0.5) * loose, (rnd() - 0.5) * loose, -x * spin + (rnd() - 0.5) * loose);
+      if (wild) { b.velocity.y += lob; b.angularVelocity.vadd(this.whirl(WHIRL), b.angularVelocity); }
     }
-    this.hand = null;
+    this.hand = this.whirls = null;
     return this.record(values, last);
   }
 
@@ -233,12 +272,15 @@ export class Dice {
         && Math.abs(q.x * data[o + 3] + q.y * data[o + 4] + q.z * data[o + 5] + q.w * data[o + 6]) > 0.9995;
     });
     let f = 0;
+    const knocks: Knock[] = [];
+    this.onKnock = k => { if (k.speed > SOFT) knocks.push({ ...k, frame: f }); };
     for (let done = false; f < longest && !done; f++) {
       bodies.forEach((b, i) => data.set([b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w], (f * n + i) * 7));
       done = rest(f);
       if (f > tired) for (const b of bodies) b.linearDamping = b.angularDamping = Math.min(flat(b) ? 0.97 : 0.4, 0.12 + (f - tired) * 0.012);
       this.tick();
     }
+    this.onKnock = null;
     const q = new Quaternion(), none = new Quaternion(), fix = new Quaternion(), part = new Quaternion(), up = new Vector3(), bad = new Map<number, Mishap>();
     for (let i = 0; i < n; i++) {
       // The side that ended on top, as the die itself sees it.
@@ -251,13 +293,29 @@ export class Dice {
       // Turned over the first moments of the tumble, so no die visibly changes its face as it leaves the hand.
       for (let k = 0; k < f; k++) q.fromArray(data, (k * n + i) * 7 + 3).multiply(part.slerpQuaternions(none, fix, Math.min(1, k / TWIST))).toArray(data, (k * n + i) * 7 + 3);
     }
-    return { frames: f, data, size: this.size, bad };
+    return { frames: f, data, size: this.size, bad, knocks };
   }
 }
 
-/** A throw nobody made by hand. `aim` is its direction and strength, about 0 to 1.5 each way. */
+/** More dice than this take too long to work out more than once. */
+const FEW = 16;
+/**
+ * A throw nobody made by hand: wild, and one where the dice lie flat if one of a few goes has that. The physics never looks at
+ * `values`, so picking a tidy throw can't favour any number. `aim` is its direction and strength, about 0 to 1.5 each way.
+ */
 export function simulate(values: number[], aim: { x: number; z: number }, dice = new Dice(values.length), last = false): Throw {
-  return dice.fling(values, { x: 17 * (0.55 + aim.x * 0.6), z: aim.z * 12 }, last);
+  const back = dice.mark(), go = () => dice.fling(values, { x: 17 * (0.55 + aim.x * 0.6), z: aim.z * 12 }, last, true);
+  let best = go();
+  for (let i = 0; i < 2 && best.bad.size && values.length <= FEW; i++) { back(); const t = go(); if (t.bad.size < best.bad.size) best = t; }
+  return best;
+}
+
+/** How long dice are shaken before they are thrown for the player, and the time from one jolt to the next, in seconds. */
+export const SHAKE = 0.65, JOLT = 0.11;
+/** Where a hand that shakes dice is after `t` seconds: to and fro, starting from above the pile. `way` makes every shake different. */
+export function shaking(t: number, way: number): { x: number; z: number; over: number } {
+  const k = Math.min(1, t / 0.15), a = t * Math.PI * 2;
+  return { x: -TRAY.w / 2 + 2.6 + k * (0.8 + Math.sin(a * 4.1 + way) * 1.5), z: k * Math.sin(a * 3.3 + way * 2) * 1.1, over: k * Math.sin(a * 5 + way * 3) * 0.5 };
 }
 
 /** Where dice end up once sorted: one column per number, filled from the front. */
