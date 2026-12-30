@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { long, scene, spot, state, strict, tap } from './helpers';
+import { long, scene, spot, state, strict, sweep, tap } from './helpers';
 
 test('choose colours, which swap when they clash and stay for the next game', async ({ page }) => {
   const clean = strict(page);
@@ -118,8 +118,8 @@ test('resting on a unit, or on a button for one, shows what it can do', async ({
   await expect(card).toContainText('Brood Matriarch');
   // The way there leads over other things, but the card waits, and its words can be looked up.
   const word = card.locator('.stats .term').first(), box = page.locator('.gloss');
-  const to = (await word.boundingBox())!;
-  await page.mouse.move(to.x + 5, to.y + 5, { steps: 25 });
+  const from = (await target.boundingBox())!, to = (await word.boundingBox())!;
+  await sweep(page, { x: from.x + from.width / 2, y: from.y + from.height / 2 }, { x: to.x + 5, y: to.y + 5 });
   await expect(box).toHaveCount(1);
   await page.waitForTimeout(900);
   await expect(card).toContainText('Brood Matriarch');

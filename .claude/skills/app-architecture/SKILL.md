@@ -183,3 +183,15 @@ the game state. There is no server to send them to. `problems.ts` shows the note
 | `tests/net/` | Joining, playing, cheating, dropping and reconnecting, with a fake PeerJS |
 | `tests/builder/` | Saving, importing, points, limits, call-outs, sounds, miniatures, dice physics, building sizes |
 | `tests/e2e/` | The same things in real browsers over real WebRTC |
+
+### In CI
+
+- The browser tests run in 8 parts, one test at a time, on machines without a graphics card. They are several times slower than at home, so
+  use `long(ms)` for timeouts. `CI=1 npx playwright test <file> -g "<name>" --repeat-each=5` runs a test the same way.
+- Each part takes about as long as the others, going by `tests/e2e/times.json`. Every run saves its own times; `scripts/e2e.ts` says how to
+  turn those of a few runs into a new `times.json`. A new test counts as an average one until then.
+- Pushing a branch doesn't start CI, but a pull request does, and so does `gh workflow run deploy.yml --ref <branch>`.
+- There are no retries, on purpose: they would hide faults in timing. The usual ones are:
+  - The game has a limit in real time (a hand that rests, a double click, a slide that ends), and the test waits for the page in between. Use
+    `sweep`, `fling`, `twice` and `stays` from `helpers.ts`.
+  - The test reads something that is only noted when the next frame is drawn.

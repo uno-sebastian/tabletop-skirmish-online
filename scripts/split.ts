@@ -1,3 +1,10 @@
+/** How long each test takes on average, in seconds. Each run gives the times in milliseconds of the tests that passed in it. */
+export function average(runs: [string, number][][]): Record<string, number> {
+  const all = new Map<string, number[]>();
+  for (const [t, ms] of runs.flat()) all.set(t, [...(all.get(t) ?? []), ms]);
+  return Object.fromEntries([...all].sort(([a], [b]) => (a < b ? -1 : 1)).map(([t, l]) => [t, +(l.reduce((a, b) => a + b, 0) / l.length / 1000).toFixed(1)]));
+}
+
 export interface Part { tests: string[]; time: number }
 
 /**

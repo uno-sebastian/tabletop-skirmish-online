@@ -1,70 +1,24 @@
-# Next: green CI, then faster CI
+# Next: check that CI is green, then use its timings
 
-Written 2026-12-30, on branch `fix-climb-test` (pushed up to `a05ca4b`, no pull request yet). Delete this file once it is done.
+Written 2026-12-30, on branch `fix-climb-test`, no pull request yet. Delete this file once it is done.
 
 **Goal:** the GitHub Action passes reliably, and takes about 3 to 4 minutes instead of 6 to 8, with every test kept.
 
-## Where things stand
+## Done
 
-- All features are built. Everything passes locally: 416 unit tests, 62 browser tests.
-- Neither CI run has passed. Each failed on one browser test, a different one each time:
+- The dice test ("flicked across the tray") is fixed. Proven cause: a gap of over 300 ms between two mouse moves counts as a rest, and the
+  test waited for the page at each move. The game was right, so only the test changed. Other tests with the same kind of fault were fixed too.
+- The browser tests run in 8 parts, and each part saves its times as `browser-test-times-<part>`, kept for 7 days.
+- Locally all pass: 417 unit tests, 62 browser tests, the build. The CI notes are in the `app-architecture` skill.
 
-| Run | Browser parts 1 to 4, minutes | Failed |
-|---|---|---|
-| 52812712079 | 5.2, 5.0, 4.1, 7.8 | `feats.spec.ts`, "a special rule is called out". Fixed in `a05ca4b`, and passed in the next run |
-| 52815440727 | 4.3, 5.1, 5.7, 5.9 | `play.spec.ts:636`, "dice out on the battlefield can be flicked across the tray". **Not fixed** |
+## Left
 
-- Nearly all the time is browser tests. Setup is about 10 s a job, and the unit tests take about a minute alongside.
-- Pushing a branch doesn't start CI. It runs for `main`, for pull requests, or with
-  `gh workflow run deploy.yml --ref fix-climb-test`.
-
-## Step 1: fix the dice test
-
-It failed at line 655: `ways` was `[true, true, false, false, false, true, true, true]`, so the dice went back into the tray
-during the sweep across it.
-
-Likely cause, not yet proven: dice go back in when the pointer rests over the tray for `DWELL` = 300 ms (`src/ui/table/grip.ts`).
-The test makes 8 moves and asks the page for `holding` after each. On a slow machine one of those gaps can pass 300 ms, which
-is a real rest as far as the game can tell.
-
-1. Prove it: note the time of each move in the page, or add a wait of over 300 ms between two moves, and see the same pattern.
-2. If so, fix the test and leave `DWELL` alone. For example, note `holding` in the page on each `pointermove`, and send the
-   moves without asking in between. The exact timing is already covered by `tests/builder/grip.test.ts`.
-3. If it isn't, look for a real bug in `Grip.rest` or in how `dice.ts` calls it on slow frames.
-4. Look through the other browser tests for the same two faults: a real-time limit in the game that a slow test can overrun,
-   and reading something before the next frame has been drawn.
-
-Done when: it passes 5 times with `CI=1 npx playwright test play -g "flicked across the tray" --repeat-each=5`.
-
-## Step 2: eight parts instead of four
-
-In `.github/workflows/deploy.yml`: `part: [1, ..., 8]`, `/8` in the command, and "of 8" in the job name. The repository is
-public, so standard machines cost nothing. `scripts/split.ts` already takes any number of parts.
-
-The browser tests add up to about 22 minutes of machine time, so 8 parts come to just under 3 minutes each if evenly dealt.
-The limit is the longest single test, a whole game against the AI, at about 2 minutes.
-
-## Step 3: timings from GitHub's own machines
-
-`tests/e2e/times.json` was measured on the home computer, and lacks 5 of the 62 tests.
-
-1. Have each part also write Playwright's JSON report (`PLAYWRIGHT_JSON_OUTPUT_NAME`, as `time` does in `scripts/e2e.ts`) and
-   upload it, also when it passes.
-2. Add a way to `scripts/e2e.ts` to build `times.json` from a folder of those reports. Leave out tests that failed.
-3. Use the average of two or three runs. The machines differ: the same part 4 took 7.8 minutes once and 5.9 the next time.
-   So expect a modest gain from this step, and don't chase perfectly equal parts.
-
-## Step 4: check it
-
-1. `npm test`, `npm run build` and `npm run test:e2e`.
-2. **Ask before pushing.** Then start CI by hand, and run it three times. All three must pass.
-3. Update the CI notes in `.claude/skills/app-architecture/SKILL.md` and, if needed, the README.
-4. Ask whether to open a pull request into `main`. Merging publishes the site.
-
-## Not doing
-
-- Automatic retries: they would have hidden the timing faults found so far.
-- Dropping or shortening the two whole AI games: nothing else plays a full match against each AI.
-- Skipping browser tests for some changes.
-- Two tests at once on each machine: drawing without a graphics card is slow enough already. Only worth a try if step 2 isn't
-  enough, and only kept if repeated runs stay steady.
+1. The user agreed to three CI runs of this branch, started by hand after the push of 2026-12-30. See
+   `gh run list --branch fix-climb-test`. All three must pass. They have to go one after another, as a new run cancels the last:
+   `gh workflow run deploy.yml --ref fix-climb-test`.
+2. If one fails, find the cause. No retries, and no dropped or shortened tests. For the traces: `gh run download <run>`.
+3. Make `tests/e2e/times.json` from those runs, which is still from the home computer and lacks 5 tests. For each run:
+   `gh run download <run> --pattern 'browser-test-times-*' --dir reports/<run>`, then `npm run test:e2e:part -- times reports`, and
+   delete `reports`. Expect a modest gain, and don't chase perfectly equal parts.
+4. Run `npm test`, delete this file, commit. **Ask before pushing.**
+5. Ask whether to open a pull request into `main`. Merging publishes the site.

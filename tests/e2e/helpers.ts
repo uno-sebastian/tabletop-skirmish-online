@@ -58,6 +58,39 @@ export async function drag(page: Page, from: [number, number], to: [number, numb
 /** Swings the mouse there and lets go at once. Waiting for the page in between would look like the hand had stopped. */
 export const fling = (page: Page, x: number, y: number) => Promise.all([page.mouse.move(x, y), page.mouse.up()]);
 
+/**
+ * Moves the mouse from one place on the page to another as a hand does: steadily, whether or not the page keeps up. Waiting for
+ * the page at each step would look like a hand that rests now and then, as a slow machine can take longer than the game's limits.
+ */
+export async function sweep(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps = 25) {
+  const sent: Promise<void>[] = [];
+  for (let i = 1; i <= steps; i++) {
+    sent.push(page.mouse.move(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps));
+    await new Promise(ok => setTimeout(ok, 40));
+  }
+  await Promise.all(sent);
+}
+
+/** Two clicks in quick succession. Playwright's own waits for the page in between, which can be too slow for a double click. */
+export const twice = (page: Page, x: number, y: number) => Promise.all([
+  page.mouse.move(x, y), page.mouse.down({ clickCount: 1 }), page.mouse.up({ clickCount: 1 }), page.mouse.down({ clickCount: 2 }), page.mouse.up({ clickCount: 2 }),
+]);
+
+/**
+ * Whether something that is yet to appear is still there this many milliseconds later. Call it before, and await it after. The
+ * page keeps the time itself, because a test can notice late that something has appeared.
+ */
+export function stays(page: Page, selector: string, ms: number): Promise<boolean> {
+  const answer = page.evaluate(([selector, ms]) => new Promise<boolean>(ok => {
+    const there = () => !!document.querySelector(selector)?.checkVisibility();
+    const look = () => { if (there()) setTimeout(() => ok(there()), ms); else requestAnimationFrame(look); };
+    look();
+  }), [selector, ms] as const);
+  // If the test fails before it asks, that is the failure to report.
+  answer.catch(() => {});
+  return answer;
+}
+
 /** For things that take many frames. CI machines draw several times slower. */
 export const long = (ms: number) => (process.env.CI ? ms * 4 : ms);
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { autoplay, begin, drag, fling, long, meet, scene, spot, state, strict, tap } from './helpers';
+import { autoplay, begin, drag, fling, long, meet, scene, spot, state, stays, strict, sweep, tap, twice } from './helpers';
 
 for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI, resuming halfway`, async ({ page }) => {
   // The AI takes its time to think, each turn of the match.
@@ -337,7 +337,7 @@ test('objectives: slow clicks only try spots, dragging adjusts, a double click p
   await expect(page.locator('.hold-tag')).toBeHidden();
   expect((await shown())!.x).toBeCloseTo(30, 0);
   expect(await placed()).toBe(0);
-  await page.mouse.dblclick(b.x, b.y);
+  await twice(page, b.x, b.y);
   await expect.poll(placed).toBe(1);
   expect((await state(page)).objectives[0].x).toBeCloseTo(12, 0);
   clean();
@@ -582,14 +582,13 @@ test('losing one miniature gets a slide too', async ({ page }) => {
     g.send({ t: 'shoot', weapon: g.state.units.find((k: any) => k.id === '0-0').def.weapons.findIndex((w: any) => w.range > 0), target: id });
   }, squad.id);
   expect((await state(page)).units.find((u: any) => u.id === squad.id).models).toHaveLength(2);
-  const slide = page.locator('.fall.part');
+  const slide = page.locator('.fall.part'), readable = stays(page, '.fall.part', 2500);
   await expect(slide).toBeVisible({ timeout: long(25_000) });
   await expect(slide).toContainText('1 down, 2 left');
   // The two that are left stand behind the one that falls.
   await expect(slide.locator('.float canvas[data-lost="1"][data-left="2"]')).toBeVisible();
   // Long enough to read.
-  await page.waitForTimeout(2500);
-  await expect(slide).toBeVisible();
+  expect(await readable).toBe(true);
   await slide.click({ force: true }); // It never stops moving.
   await expect(slide).toBeHidden({ timeout: long(1000) });
   clean();
@@ -616,7 +615,7 @@ for (const me of [0, 1]) test(`a unit that routs runs off the slide and the tabl
   const s = await state(page);
   expect(s.log.some((l: any) => /Skitterlings.* routs$/.test(l.text))).toBe(true);
   // First a slide for the two that were killed.
-  const part = page.locator('.fall.part'), slide = page.locator('.fall.whole.fled');
+  const part = page.locator('.fall.part'), slide = page.locator('.fall.whole.fled'), whole = stays(page, '.fall.whole.fled', 3000);
   await expect(part).toBeVisible({ timeout: long(30_000) });
   await part.click({ force: true });
   await expect(slide).toBeVisible({ timeout: long(30_000) });
@@ -624,8 +623,7 @@ for (const me of [0, 1]) test(`a unit that routs runs off the slide and the tabl
   await expect(slide).toContainText(me ? 'Your unit ran away' : 'Enemy unit ran away');
   await expect(slide.locator('.float canvas[data-ran="2"][data-lost="2"]')).toBeVisible();
   // It stays until they have all run out of the picture.
-  await page.waitForTimeout(3000);
-  await expect(slide).toBeVisible();
+  expect(await whole).toBe(true);
   await expect(slide).toBeHidden({ timeout: long(8000) });
   await expect.poll(() => page.evaluate(() => [...(window as any).table.minis.keys()].filter((k: string) => k.startsWith('1-1/'))), { timeout: long(10_000) }).toEqual([]);
   expect(await page.evaluate(() => [...(window as any).seen.ran].sort())).toEqual(['1-1/0', '1-1/1']);
@@ -650,9 +648,14 @@ test('dice out on the battlefield can be flicked across the tray, and go back in
   await page.mouse.move(left, mid, { steps: 6 });
   await expect.poll(out).toBe(true);
   // Right across the tray and out on the other side: they stay out all the way.
-  const ways: boolean[] = [];
-  for (let i = 1; i <= 8; i++) { await page.mouse.move(left + (right - left) * i / 8, mid); ways.push(await out()); }
-  expect(ways).not.toContain(false);
+  await page.evaluate(() => {
+    const w = window as any, ways: { over: boolean; out: boolean }[] = w.ways = [];
+    addEventListener('pointermove', e => { const r = document.querySelector('.tray')!.getBoundingClientRect(); ways.push({ over: e.clientX > r.left && e.clientX < r.right, out: w.table.dice.holding }); });
+  });
+  await sweep(page, { x: left, y: mid }, { x: right, y: mid });
+  const ways: { over: boolean; out: boolean }[] = await page.evaluate(() => (window as any).ways);
+  expect(ways.some(w => w.over)).toBe(true);
+  expect(ways.filter(w => !w.out)).toEqual([]);
   // Held still over the tray, they go back in.
   await page.mouse.move(box.x + box.width / 2, mid, { steps: 4 });
   await expect.poll(out, { timeout: long(3000) }).toBe(false);
@@ -799,6 +802,8 @@ test('a player who does nothing is told that it is their turn', async ({ page })
   const clean = strict(page);
   await meet(page, { '0-0': [24, 30], '1-0': [24, 8] }, [], 0);
   const nudge = page.locator('.nudge');
+  // The time counts from the last thing the player did, not from whenever the table was ready.
+  await page.keyboard.press('Shift');
   await page.waitForTimeout(6000);
   await expect(nudge).toBeHidden();
   await expect(nudge).toHaveText("It's your turn", { timeout: long(8000) });
