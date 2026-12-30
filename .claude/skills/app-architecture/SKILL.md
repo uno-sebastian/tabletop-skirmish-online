@@ -94,7 +94,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
   `aftermath` gives the player their view back (`Table.release`), unless they moved the camera themselves. With dice off the camera stays put.
   A unit that must jump waits at the edge for its dice. A move the player has confirmed is played out too: `Table.putBack` first returns the unit to its start.
   Meanwhile the table shows `staged`, not `shown`, so redraw with `drawTable()` rather than calling `table.sync` yourself.
-- Spells and special rules get a call-out (`.feat`) at the top of the table, and `Marks.signs` puts an outline and a word on the caster, the targets
+- Spells and special rules get a call-out (`.feat`) above the choices, and `Marks.signs` puts an outline and a word on the caster, the targets
   and anyone else involved. `perform` passes only lines whose dice have landed to `viewOf`, so a call-out can't give away a result. Keep it that way: never
   build one from `ses.state`. A spell is announced first (`herald`), then `reveal` adds each line, then the tray shrinks and the camera makes room, and `read`
   holds play until `readingTime` is over or it is clicked. Rules that follow each other share one call-out.
@@ -128,7 +128,10 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - `src/models/README.md` says where the models come from and how to add one. The credits on the main menu are made from `src/models/sources.json`.
 - On a slow device the table lowers its own quality, then drops shadows (`easeOff`).
 
-- Everything a player is asked to do is in `.dock`, at the bottom centre: the prompt, or the dice tray in its place. Keep it that way, so that nobody has to search.
+- Everything a player is told or asked is at the bottom centre of the page, in `.dock`: the prompt, or the dice tray in its place, and on top of that call-outs (`.feat`),
+  the reminder (`.nudge`) and the AI's doodle and cries (`.ponder`). New messages go in there too. The side panel makes the dock narrower but never moves it, and its text and
+  buttons are centred. What must work over dialogs (`.notes`, `.crash`) can't be inside it, so it sits right above it with `--dock`, the height the dock reaches.
+  Exceptions: slides, banners and "Your turn", which cover the page for a moment, and boxes that belong to what the pointer is on. `play.spec.ts` checks all this.
 - `callTurn` rings and shows "Your turn" when the other side is done and it has all been shown. `nudge` reminds a player who does nothing for 10 seconds. A tab in the
   background says it in its title, because nothing is played out or heard there.
 

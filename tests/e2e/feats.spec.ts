@@ -21,8 +21,8 @@ for (const dice of ['off', 'auto'] as const) for (const works of [true, false]) 
   const seq = (await state(page)).seq;
   // Nothing covers them. With dice off the camera is the player's own business.
   if (dice === 'auto') await expect.poll(async () => {
-    const at = async (l: Locator) => (await l.boundingBox())!, box = await at(card(page)), tray = await page.locator('.tray').isVisible() ? (await at(page.locator('.tray'))).y : 800;
-    return Promise.all((await page.locator('.role.sign').all()).map(async l => { const r = await at(l); return r.y >= box.y + box.height && r.y + r.height <= tray; }));
+    const at = async (l: Locator) => (await l.boundingBox())!, bar = await at(page.locator('.bar')), dock = await at(page.locator('.dock'));
+    return Promise.all((await page.locator('.role.sign').all()).map(async l => { const r = await at(l); return r.y >= bar.y + bar.height && r.y + r.height <= dock.y; }));
   }, { timeout: long(4000) }).toEqual([true, true]);
   await page.waitForTimeout(1000);
   await expect(card(page)).toBeVisible();

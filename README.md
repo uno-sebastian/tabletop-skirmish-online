@@ -46,7 +46,7 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - A green check mark means that a unit has acted this round. Its miniatures go dull as well.
 - Rest the mouse on any unit, or on a button that names one, to see its weapons, special rules and spells.
   Move onto the card to look up its underlined words. On a touch screen, tap the unit.
-- When the computer is thinking, a doodle at its end of the table says so. It calls out when it moves ("Ah-ha!") and when it attacks ("Grrr!").
+- When the computer is thinking, a doodle pops up above the words that say so. It calls out when it moves ("Ah-ha!") and when it attacks ("Grrr!").
   The "mmm" and the calls each have their own volume slider.
 - Against the AI you can turn on Undo, before the match or at the top left. "Take back" (Ctrl+Z) then undoes your last decision and
   whatever the computer did since, as often as you like. The dice stay the same: the same move gives the same rolls.

@@ -89,7 +89,7 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .savebar { position: sticky; bottom: 0; background: var(--night); border-top: 1px solid var(--line); padding: .8rem 0; display: grid; gap: .5rem; }
 
 /* Game: the table fills the window and everything else floats over it. */
-.game { --glass: #1d222bea; position: fixed; inset: 0; overflow: hidden; }
+.game { --glass: #1d222bea; --side: clamp(16rem, 26vw, 21rem); position: fixed; inset: 0; overflow: hidden; }
 .game > :not(.table) { position: absolute; }
 .table { position: absolute; inset: 0; } .table canvas { display: block; touch-action: none; }
 .no-3d { max-width: 32rem; margin: 30vh auto 0; padding: 1rem; font-size: 1.1rem; }
@@ -108,11 +108,13 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .sliders input { min-height: 1.55rem; padding: 0; border: 0; background: none; accent-color: var(--go); }
 .keys { border: 1px solid var(--line); border-radius: 4px; } .keys summary { cursor: pointer; font-weight: 600; line-height: 1.4rem; }
 .keys dl { display: grid; grid-template-columns: auto auto; gap: .2rem .8rem; margin-top: .4rem; } .keys dt { font-weight: 600; } .keys dd { color: var(--fog); }
-.panel { top: 4.4rem; right: .75rem; bottom: .75rem; width: 21rem; overflow: auto; display: flex; flex-direction: column; gap: .7rem; background: var(--glass); border-radius: 6px; padding: .7rem; }
+.panel { top: 4.4rem; right: .75rem; bottom: .75rem; width: var(--side); overflow: auto; display: flex; flex-direction: column; gap: .7rem; background: var(--glass); border-radius: 6px; padding: .7rem; }
 .wide .panel { display: none; } .show-panel { top: 4.4rem; right: .75rem; min-height: 2.2rem; padding: .3rem .7rem; background: var(--glass); } .game:not(.wide) .show-panel { display: none; }
-/* Everything a player is asked to do happens in one place: choices, confirming, and throwing dice. */
+/* Everything a player is told or asked happens in one place, at the bottom centre of the page: messages, choices, confirming and throwing dice.
+   Whatever is new goes in here too. The side panel makes it narrower, but never moves it. */
 .dock { left: 50%; bottom: .75rem; width: min(38rem, 100vw - 1.5rem); translate: -50% 0; z-index: 3; display: grid; gap: .5rem; pointer-events: none; } .dock > * { pointer-events: auto; }
-@media (min-width: 60.01rem) { .game:not(.wide) .dock { left: calc(50% - 11rem); width: min(38rem, 100vw - 25rem); } }
+@media (min-width: 60.01rem) { .game:not(.wide) .dock { width: min(38rem, 100vw - 2 * var(--side) - 3rem); } }
+@media (min-width: 60.01rem) and (max-width: 75rem) { .game:not(.wide) .modes { grid-template-columns: 1fr 1fr; } }
 .tray:not(.rest, [hidden]) + .prompt { display: none; }
 .prompt { max-height: 45dvh; overflow: auto; background: var(--glass); border-radius: 6px; padding: .8rem; }
 .tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -146,31 +148,29 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .peek.wide { width: min(46rem, 100vw - 1rem); columns: 2; column-gap: 0; } .peek.wide > * { break-inside: avoid; }
 .peek .spells { border-top: 1px solid var(--line); padding-top: .45rem; }
 
-/* The computer thinks, on its side of the table. The doodle pops up from behind the words. */
-.ponder { top: 4.4rem; left: 50%; translate: -50% 0; z-index: 4; pointer-events: none; display: grid; justify-items: center; } .ponder[hidden] { display: none; }
-.ponder p { position: relative; background: #1d222bf7; border: 1px solid var(--line); border-radius: 6px; padding: .4rem 1rem; font: 600 1.25rem/1.2 var(--head); color: var(--pale); white-space: nowrap; animation: rise .25s both; }
-.ponder i { font-style: normal; animation: blink 1.2s infinite; } .ponder i:nth-of-type(2) { animation-delay: .2s; } .ponder i:nth-of-type(3) { animation-delay: .4s; }
+/* The computer thinks. The doodle pops up from behind the words. */
+.dock > .ponder { position: absolute; bottom: 100%; left: 50%; translate: -50% 0; pointer-events: none; display: grid; justify-items: center; } .dock > .ponder[hidden] { display: none; } .dock > .cry { bottom: calc(100% + .5rem); }
+.ponder p { position: relative; background: #1d222bf7; border: 1px solid var(--line); border-radius: 6px; padding: .4rem 1rem; font: 600 1.25rem/1.2 var(--head); color: var(--pale); white-space: nowrap; }
+.dots i { font-style: normal; animation: blink 1.2s infinite; } .dots i:nth-of-type(2) { animation-delay: .2s; } .dots i:nth-of-type(3) { animation-delay: .4s; }
 .doodle { height: 8.5rem; overflow: hidden; margin-bottom: -2px; } .doodle svg { display: block; height: 100%; translate: 0 105%; transition: translate .3s cubic-bezier(.2, 1.5, .4, 1); } .face .doodle svg { translate: 0 0; }
 .doodle path { fill: none; stroke: #14171c; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; } .doodle .under { stroke: #fff; stroke-width: 11; } .doodle .body { fill: #fff; } .doodle .dot, .doodle .mouth { fill: #14171c; } .doodle .dot.under { fill: #fff; stroke: none; }
 .arm { transform-origin: 42px 88px; } .hum .arm { animation: scratch 1s ease-in-out both; }
 @keyframes scratch { 0%, 100% { transform: none; } 18%, 58% { transform: translateY(-5px) rotate(9deg); } 38%, 78% { transform: translateY(-3px) rotate(3deg); } }
 @keyframes blink { 0%, 60%, 100% { opacity: 1; } 30% { opacity: .15; } }
-@media (min-width: 60.01rem) { .game:not(.wide) .ponder { left: calc(50% - 11rem); } }
 /* It calls out as it acts. */
-.cry .doodle svg { translate: 0 0; transform-origin: 50% 100%; animation: spring .4s cubic-bezier(.2, 1.7, .4, 1) both; } .cry p { font-size: 1.7rem; animation-name: spring; }
+.cry .doodle svg { translate: 0 0; transform-origin: 50% 100%; animation: spring .4s cubic-bezier(.2, 1.7, .4, 1) both; } .cry p { font-size: 1.7rem; animation: spring .25s both; }
 .cry.move p { color: var(--go); border-color: var(--go); } .cry.attack p { color: var(--red-lit); border-color: var(--red-lit); }
 .cry.attack .doodle { animation: rattle .09s .15s 5 alternate; }
 @keyframes spring { from { transform: scale(.8, .55); } } @keyframes rattle { from { transform: translateX(-3px); } to { transform: translateX(3px); } }
-@media (prefers-reduced-motion: reduce) { .ponder * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .ponder *, .dots i { animation: none !important; transition: none !important; } }
 
-/* A spell or special rules, called out at the top of the table. The units it is about are marked, so it must not cover them. */
+/* A spell or special rules, called out above the choices. The units it is about are marked, and the camera keeps them clear of it. */
 .turn { inset: 0; z-index: 6; pointer-events: none; display: grid; place-items: center; font: 700 clamp(3rem, 9vw, 6.5rem)/1 var(--head); color: var(--go); text-shadow: 0 .25rem 0 #0009, 0 0 3rem #000; animation: call 2.2s both; } .turn[hidden] { display: none; }
 @keyframes call { 0% { opacity: 0; scale: 1.5; } 12%, 70% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .turn { animation: none; } }
-.nudge { top: 4.4rem; left: 50%; translate: -50% 0; z-index: 4; pointer-events: none; background: #1d222bf7; border: 1px solid var(--go); border-radius: 6px; padding: .4rem 1rem; font: 600 1.25rem/1.2 var(--head); color: var(--go); animation: gloss .25s; } .nudge[hidden] { display: none; }
-@media (min-width: 60.01rem) { .game:not(.wide) .nudge { left: calc(50% - 11rem); } }
+.dock > .nudge { justify-self: center; pointer-events: none; background: #1d222bf7; border: 1px solid var(--go); border-radius: 6px; padding: .4rem 1rem; font: 600 1.25rem/1.2 var(--head); color: var(--go); animation: gloss .25s; } .dock > .nudge[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .nudge { animation: none; } }
-.feat { top: 4.4rem; left: 50%; translate: -50% 0; z-index: 5; width: max-content; max-width: min(34rem, 100vw - 1.6rem); } .feat[hidden] { display: none; } .feat.done { cursor: pointer; }
+.feat { justify-self: center; min-width: min(20rem, 100%); max-width: min(34rem, 100%); } .feat[hidden] { display: none; } .feat.done { cursor: pointer; }
 .tale { display: grid; justify-items: center; gap: .3rem; text-align: center; background: #1d222bf7; border: 1px solid var(--line); border-top: 5px solid var(--c); border-radius: 6px; padding: .6rem 1.2rem .7rem; box-shadow: 0 .6rem 2rem #000a; animation: tale .25s both cubic-bezier(.2, 1.4, .4, 1); }
 .tale > small { font-size: .95rem; color: var(--lit); font-weight: 600; } .tale h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); line-height: 1; }
 .tale .who { font-size: 1.05rem; } .tale .about { color: var(--fog); } .verdict { font: 600 1.5rem/1.15 var(--head); } .verdict.good { color: var(--go); } .verdict.dull { color: var(--fog); }
@@ -178,7 +178,6 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .tale .onward { animation: none; min-height: 1.9rem; padding: .1rem .8rem; }
 .role.sign { background: #fff; } .role.sign.wait { background: #ffcf5c; } .role.sign.good { background: #a5e8b2; } .role.sign.bad { background: #ff9a80; } .role.sign.dull { background: #c3c9d2; }
 @keyframes tale { from { scale: .92; opacity: 0; } }
-@media (min-width: 60.01rem) { .game:not(.wide) .feat { left: calc(50% - 11rem); max-width: min(34rem, 100vw - 46rem); } }
 @media (prefers-reduced-motion: reduce) { .tale, .tale * { animation: none !important; } }
 
 /* Dice tray */
@@ -278,11 +277,11 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 @keyframes rise { from { opacity: 0; translate: 0 1.5rem; } }
 @media (prefers-reduced-motion: reduce) { .bout, .bout *, .intro *, .fresh .die, .fall, .fall * { animation: none !important; } .candle .flame { opacity: 0; } }
 .aside { color: var(--fog); font-size: .92rem; }
-.prompt { display: grid; gap: .6rem; align-content: start; } .prompt h2 { font-size: 1.6rem; } .prompt h2.p0, .prompt h2.p1 { color: var(--lit); }
-.note { font-weight: 600; } .modes, .pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; } .pick { grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); } .modes button, .pick button { text-align: left; } .modes small, .pick small { display: block; }
+.prompt { display: grid; gap: .6rem; align-content: start; text-align: center; } .prompt .acts { justify-content: center; } .prompt h2 { font-size: 1.6rem; } .prompt h2.p0, .prompt h2.p1 { color: var(--lit); }
+.note { font-weight: 600; } .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; } .pick { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; } .pick button { flex: 0 1 10.5rem; } .modes small, .pick small { display: block; }
 .pick:empty { display: none; }
-.arranging .prompt { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem .8rem; } .arranging .prompt > p:not(.note, .error) { flex: 1 1 16rem; }
-.arranging .prompt h2 { font-size: 1.35rem; } .arranging .prompt .error { order: -1; flex: 1 0 100%; } .arranging .prompt .pick { display: flex; flex-wrap: wrap; } .arranging .prompt .acts { margin-left: auto; }
+.arranging .prompt { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem 1rem; padding: .6rem .8rem; } .arranging .prompt > p:not(.note, .error) { flex: 1 0 100%; }
+.arranging .prompt h2 { font-size: 1.35rem; } .arranging .prompt .error { order: -1; flex: 1 0 100%; }
 .detail { flex: none; }
 .legend { list-style: none; font-size: .92rem; display: grid; gap: .35rem; color: var(--fog); } .legend b { color: var(--pale); }
 .tabs { display: flex; gap: .4rem; flex: none; position: sticky; top: 0; z-index: 1; background: #1d222b; border-radius: 4px; } .tabs .hide { margin-left: auto; } .tabs button { min-height: 2.2rem; padding: .3rem .7rem; }
@@ -292,12 +291,12 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 .dice { display: flex; flex-wrap: wrap; gap: 3px; margin-top: .25rem; } .dice i { font: 600 .85rem/1.35rem var(--head); width: 1.35rem; text-align: center; border-radius: 3px; background: var(--line); }
 .dice .ok { background: var(--pale); color: var(--ink); } .dice .no { color: var(--fog); }
 .say { flex: none; display: grid; grid-template-columns: 1fr auto; gap: .4rem; position: sticky; bottom: 0; background: #1d222b; border-radius: 4px; } .say[hidden] { display: none; } .say small { grid-column: 1 / -1; } .say small:empty { display: none; }
-/* Messages from the other player lie on top of everything, even of dialogs. */
-.game .notes { position: fixed; inset: 4.4rem auto auto .75rem; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; width: min(20rem, 100vw - 1.5rem); display: none; gap: .5rem; } .game .notes:popover-open { display: grid; }
-.notes .note { background: #1d222bfa; border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 6px; padding: .6rem .8rem; box-shadow: 0 .6rem 2rem #000a; animation: note .35s both cubic-bezier(.2, 1.6, .4, 1); } .notes .note b { color: var(--lit); } .notes .note p { font-size: 1.1rem; overflow-wrap: anywhere; } .notes .note .acts { margin-top: .4rem; justify-content: flex-start; } .notes .note button { min-height: 2rem; padding: .2rem .7rem; }
-@keyframes note { from { opacity: 0; translate: -2rem 0; } }
+/* Messages from the other player lie on top of everything, even of dialogs. `--dock` is how high the choices reach. */
+.game .notes { position: fixed; inset: auto auto min(var(--dock, .25rem) + .5rem, 100dvh - 14rem) 50%; translate: -50% 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; width: min(20rem, 100vw - 1.5rem); display: none; gap: .5rem; } .game .notes:popover-open { display: grid; } .game dialog > .notes, dialog > .crash { bottom: .75rem; }
+.notes .note { text-align: center; background: #1d222bfa; border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 6px; padding: .6rem .8rem; box-shadow: 0 .6rem 2rem #000a; animation: note .35s both cubic-bezier(.2, 1.6, .4, 1); } .notes .note b { color: var(--lit); } .notes .note p { font-size: 1.1rem; overflow-wrap: anywhere; } .notes .note .acts { margin-top: .4rem; justify-content: center; } .notes .note button { min-height: 2rem; padding: .2rem .7rem; }
+@keyframes note { from { opacity: 0; translate: 0 2rem; } }
 @media (prefers-reduced-motion: reduce) { .notes .note { animation: none; } }
-.crash { position: fixed; inset: .75rem auto auto 50%; translate: -50% 0; margin: 0; width: min(30rem, 100vw - 1.5rem); background: #1d222b; color: var(--pale); border: 1px solid var(--red-lit); border-radius: 6px; padding: .8rem 1rem; box-shadow: 0 .6rem 2rem #000a; z-index: 70; } .crash b { font: 600 1.3rem/1.2 var(--head); } .crash p { margin: .3rem 0; overflow-wrap: anywhere; }
+.crash { position: fixed; inset: auto auto min(var(--dock, .25rem) + .5rem, 100dvh - 16rem) 50%; translate: -50% 0; text-align: center; margin: 0; width: min(30rem, 100vw - 1.5rem); background: #1d222b; color: var(--pale); border: 1px solid var(--red-lit); border-radius: 6px; padding: .8rem 1rem; box-shadow: 0 .6rem 2rem #000a; z-index: 70; } .crash .acts { justify-content: center; } .crash b { font: 600 1.3rem/1.2 var(--head); } .crash p { margin: .3rem 0; overflow-wrap: anywhere; }
 .problem pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; max-height: 16rem; overflow: auto; background: var(--ink); padding: .6rem; border-radius: 4px; }
 .roster { display: grid; gap: .3rem; margin: .4rem 0 1rem; } .roster button { text-align: left; } .roster .dead { opacity: .5; text-decoration: line-through; }
 
@@ -306,12 +305,11 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 @media (max-width: 60rem) {
   .side small { display: none; } .bar { flex-wrap: wrap; gap: .3rem; left: .4rem; right: .4rem; top: .4rem; } .round { font-size: 1rem; padding: .6rem; } .side b { font-size: 1.2rem; min-width: 1.6rem; } .side span { font-size: .9rem; }
   .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; } .tools .sound, .tools .pair:has([data-act=undo]) { order: -1; flex: none; } .mixer { left: .4rem; right: .4rem; width: auto; top: 6.2rem; max-height: 55dvh; }
-  .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .modes, .pick { grid-template-columns: 1fr 1fr; } .prompt h2 { font-size: 1.3rem; }
+  .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .modes { grid-template-columns: 1fr 1fr; } .pick button { flex-basis: calc(50% - .2rem); } .prompt h2 { font-size: 1.3rem; }
   .arranging .prompt { padding: .5rem .6rem; gap: .4rem .6rem; }
   .show-panel { right: .4rem; top: 6.2rem; }
-  .ponder { left: .8rem; top: 6.2rem; translate: none; } .doodle { height: 5.6rem; } .ponder p { font-size: 1.05rem; padding: .3rem .7rem; } .cry p { font-size: 1.4rem; }
-  .nudge { top: 6.2rem; }
-  .feat { top: 6.2rem; width: calc(100vw - .8rem); max-width: none; } .tale { padding: .4rem .7rem .5rem; } .tale li, .tale .who { font-size: .98rem; } .verdict { font-size: 1.25rem; }
+  .doodle { height: 5.6rem; } .cry p { font-size: 1.4rem; }
+  .feat { justify-self: stretch; max-width: none; } .tale { padding: .4rem .7rem .5rem; } .tale li, .tale .who { font-size: .98rem; } .verdict { font-size: 1.25rem; }
   .panel { right: .4rem; top: 6.2rem; bottom: auto; width: min(23rem, calc(100vw - .8rem)); max-height: 55dvh; z-index: 4; }
   .keys { display: none; }
 }

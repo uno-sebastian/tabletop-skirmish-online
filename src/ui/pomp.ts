@@ -37,7 +37,7 @@ export function clashHtml(c: Clash): string {
   return `<div class="bout ${c.kind}">${side(c.a, c.kind === 'melee' ? 'Charging' : 'Shooting')}<h2>${pick(CRY[c.kind])}</h2>${side(c.b, c.kind === 'melee' ? 'Standing ground' : 'Under fire')}</div>`;
 }
 
-/** The call-out for a spell or for special rules, at the top of the table. `done` when all is told and it only waits to be read. */
+/** The call-out for a spell or for special rules, above the choices. `done` when all is told and it only waits to be read. */
 export function featHtml(views: View[], done: boolean): string {
   const [v] = views, more = done ? '<button class="quiet onward">Continue</button>' : '';
   if (v.feat.kind === 'rule') return `<div class="tale rules p${v.feat.p}" data-plain><small>${views.length > 1 ? 'Special rules' : v.sort}</small>

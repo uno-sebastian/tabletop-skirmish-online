@@ -164,21 +164,25 @@ export class GameView {
       <div class="table"></div>
       <header class="bar"></header>
       <nav class="tools" aria-label="Table tools"></nav>
-      <div class="dock"><div class="tray" role="group" aria-label="Dice tray" hidden></div><section class="prompt" aria-live="polite"></section></div>
+      <div class="dock">
+        <div class="ponder" aria-hidden="true" hidden></div>
+        <div class="feat" role="status" hidden></div>
+        <p class="nudge" role="status" hidden></p>
+        <div class="tray" role="group" aria-label="Dice tray" hidden></div><section class="prompt" aria-live="polite"></section>
+      </div>
       <button class="show-panel" data-act="panel" title="Show the battle log and unit details (P)">Show battle log</button>
       <aside class="panel"><nav class="tabs"></nav><section class="detail"></section><section class="feed"></section>
         <form class="say" autocomplete="off" hidden><input maxlength="${MOST_WORDS}" enterkeyhint="send"><button>Send</button><small role="status"></small></form></aside>
       <div class="notes" role="log" aria-label="Messages" data-plain></div>
-      <div class="ponder" aria-hidden="true" hidden></div>
       <div class="banner" aria-hidden="true" hidden></div>
       <p class="turn" role="status" hidden></p>
-      <p class="nudge" role="status" hidden></p>
-      <div class="feat" role="status" hidden></div>
       <div class="tip" hidden></div>
       <aside class="peek" aria-label="Unit details" hidden></aside>
       <section class="mixer" data-plain role="dialog" aria-label="Sound levels" hidden></section>
     </div>`;
     const o = { signal: this.abort.signal };
+    // Messages that lie on top of everything stay clear of the choices, see `--dock` in the styles.
+    this.dockSize.observe(this.q('.dock'));
     wireMixer(root.querySelector('.mixer')!, this.abort.signal);
     root.addEventListener('click', e => this.onButton(e), o);
     root.querySelector('.say')!.addEventListener('submit', e => { e.preventDefault(); this.say(); }, o);
@@ -226,8 +230,13 @@ export class GameView {
     else this.hadTurn = this.mine;
   }
 
+  /** Tells the page how much of its foot is taken up. */
+  private dockSize = new ResizeObserver(() => document.documentElement.style.setProperty('--dock', `${Math.round(innerHeight - this.q('.dock').getBoundingClientRect().top)}px`));
+
   destroy() {
     this.abort.abort();
+    this.dockSize.disconnect();
+    document.documentElement.style.removeProperty('--dock');
     settle(this.root);
     watchGame(null);
     this.notes.forEach(clearTimeout);
@@ -252,12 +261,12 @@ export class GameView {
   }
   private unit(id: string | null) { return this.s.units.find(u => u.id === id) ?? null; }
 
-  /** Shows the computer thinking, across the table from the player, or puts that away. */
+  /** Shows the computer thinking, on top of the words that say so, or puts that away. */
   ponder(step: Ponder | null) {
     const el = this.q('.ponder') as HTMLElement, cried = el.classList.contains('cry');
     clearTimeout(this.crying);
     el.classList.remove('cry', 'move', 'attack');
-    if (step && (el.hidden || cried)) el.innerHTML = ponderHtml(this.s.names[1]);
+    if (step && (el.hidden || cried)) el.innerHTML = ponderHtml();
     el.hidden = !step;
     el.classList.toggle('face', step === 'face' || step === 'hum');
     el.classList.toggle('hum', step === 'hum');
@@ -568,7 +577,7 @@ export class GameView {
   /** Puts a call-out on show and marks its units. With `done` it goes away once it has been read. */
   private tell(views: View[], done: boolean) {
     clearTimeout(this.cardTimer);
-    // They share the top of the table.
+    // They share the space above the choices.
     this.ponder(null);
     const el = this.q('.feat') as HTMLElement;
     el.innerHTML = featHtml(views, done);
@@ -646,8 +655,9 @@ export class GameView {
   private clearing(rolls = true) {
     const b = this.q('.table').getBoundingClientRect(), bar = this.q('.bar').getBoundingClientRect(), tools = this.q('.tools').getBoundingClientRect(), slim = innerWidth <= 960;
     const right = this.open && !slim ? this.q('.panel').getBoundingClientRect().left - b.left : b.width, edge = slim ? 14 : 60;
-    const log = this.q('.show-panel').getBoundingClientRect(), card = this.q('.feat').getBoundingClientRect(), top = Math.max(slim ? Math.max(tools.bottom, log.bottom) : bar.bottom, card.height ? card.bottom + SIGNS : 0) - b.top + 12;
-    return { left: edge, right: right - edge, top, bottom: Math.max(top + 150, (rolls ? this.tray!.top() : this.tray!.edge()) - b.top - 12) };
+    const log = this.q('.show-panel').getBoundingClientRect(), card = this.q('.feat').getBoundingClientRect().height, top = (slim ? Math.max(tools.bottom, log.bottom) : bar.bottom) + (card ? SIGNS : 0) - b.top + 12;
+    // A call-out lies on top of the tray.
+    return { left: edge, right: right - edge, top, bottom: Math.max(top + 150, (rolls ? this.tray!.top() - card : this.tray!.edge()) - b.top - 12) };
   }
   private rest() { if (!this.playing && !this.intro && !this.telling) this.idle.splice(0).forEach(f => f()); }
 
@@ -1167,7 +1177,10 @@ export class GameView {
     const r = (k.from?.closest('.dock, .panel') ?? k.from)?.getBoundingClientRect() ?? { left: k.x - 26, right: k.x + 26 }, top = k.from?.getBoundingClientRect().top ?? k.y - 40, w = el.offsetWidth, h = el.offsetHeight;
     const x = r.right + 8 + w <= innerWidth ? r.right + 8 : r.left - 12 - w;
     el.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
-    el.style.top = `${Math.max(8, Math.min(top, innerHeight - h - 8))}px`;
+    // Never over the choices. A card that is too high for the space above them scrolls.
+    const at = this.q('.dock').getBoundingClientRect(), left = parseFloat(el.style.left), over = !k.from && left < at.right && left + w > at.left && at.top >= CARD;
+    if (over) el.style.maxHeight = `${at.top - 16}px`;
+    el.style.top = `${Math.max(8, Math.min(top, over ? at.top - 8 - Math.min(h, at.top - 16) : innerHeight - h - 8))}px`;
   }
 
   private tip(html: string | null, x = 0, y = 0) {
@@ -1549,7 +1562,7 @@ export class GameView {
     if (this.rolling) return `<h2>Rolling dice</h2><p>${this.dice === 'throw' ? 'Pick your dice up in the tray, swing them and let go. You can also carry them out and throw them across the battlefield. ' : ''}Click the tray to skip ahead.</p>`;
     if (this.ses.notice) return `<h2>Please wait</h2><p>${esc(this.ses.notice)}</p>`;
     const by = actor(s), name = esc(s.names[by]);
-    if (!this.mine) return `<h2>${name} is deciding</h2><p>Click any unit to see its card.</p>`;
+    if (!this.mine) return `<h2>${name} is ${this.ses.mode === 'ai' ? 'thinking<span class="dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>' : 'deciding'}</h2><p>Click any unit to see its card.</p>`;
     const you = this.ses.me === null ? `${name}: ` : '';
     const g = this.ghost;
     const confirm = g ? `<p class="note">${esc(g.note)}</p><div class="acts"><button class="main" data-act="confirm">Confirm</button><button data-act="cancel">Cancel</button></div>` : '';

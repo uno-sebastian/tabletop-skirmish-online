@@ -138,7 +138,7 @@ test('the computer is seen to think: words, then a doodle, then its hum, then it
   });
   await expect(page.locator('.ponder')).toBeHidden();
   await rush(page, [10, 40], [10, 32]);
-  await expect(page.locator('.ponder')).toContainText('Computer is thinking');
+  await expect(page.locator('.prompt')).toContainText('Computer is thinking');
   await expect.poll(() => page.evaluate(() => Object.keys((window as any).times).length), { timeout: long(10_000) }).toBe(8);
   const t = await page.evaluate(() => (window as any).times);
   // Timers may be late, so only the order and rough gaps are certain.

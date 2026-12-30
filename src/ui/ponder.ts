@@ -2,7 +2,7 @@ import type { Action, GameState } from '../engine/types';
 import { esc } from './dom';
 import type { Sound } from './sound/recipes';
 
-/** How far the computer's thinking has got on screen: only the words, then the doodle too, then it scratches its head. */
+/** How far the computer's thinking has got on screen: only the words, then the doodle, then it scratches its head. */
 export type Ponder = 'words' | 'face' | 'hum';
 /** What the computer calls out as it acts: it has had an idea, or it goes for somebody. */
 export type Mood = 'move' | 'attack';
@@ -45,5 +45,6 @@ const CALLING: Record<Mood, string> = {
     '<path d="M39 82 L57 103 L84 88 L92 94"/><path d="M97 82 L81 103 L54 88 L46 94"/>'),
 };
 
-export const ponderHtml = (name: string) => `<div class="doodle">${THINKING}</div><p>${esc(name)} is thinking<i>.</i><i>.</i><i>.</i></p>`;
+/** The words are among the choices, right below. */
+export const ponderHtml = () => `<div class="doodle">${THINKING}</div>`;
 export const cryHtml = (c: Cry) => `<div class="doodle">${CALLING[c.mood]}</div><p>${esc(c.words)}</p>`;

@@ -833,3 +833,56 @@ test('choices and dice share one place, in the middle at the foot of the page', 
   expect(await middle('.tray')).toEqual(at);
   clean();
 });
+
+for (const [w, h, panel] of [[1280, 800, 'open'], [1280, 800, 'shut'], [1000, 760, 'open'], [390, 844, 'shut']] as const) test(`every message and choice is at the bottom centre, ${w} wide with the battle log ${panel}`, async ({ page }) => {
+  const clean = strict(page);
+  await page.addInitScript(p => localStorage.setItem('wargame.panel', p), panel);
+  await page.setViewportSize({ width: w, height: h });
+  await meet(page, { '0-0': [24, 30], '1-0': [24, 18] }, [], 0);
+  // Whatever tells or asks the player something belongs in the dock. The others are the table, its tools, and what covers the page for a moment.
+  expect(await page.locator('.game > *').evaluateAll(l => l.filter(e => e.tagName !== 'DIALOG').map(e => e.classList[0]))).toEqual(
+    ['table', 'bar', 'tools', 'dock', 'show-panel', 'panel', 'notes', 'banner', 'turn', 'tip', 'peek', 'mixer']);
+  // Each kind of message in turn, on top of the choices and not over them.
+  const at = await page.evaluate(async () => {
+    const q = (s: string) => document.querySelector<HTMLElement>(s)!, out: Record<string, number[]> = {}, frame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    const box = (e: Element) => { for (const a of e.getAnimations({ subtree: true })) a.finish(); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.top, r.bottom, r.left, r.right]; };
+    out.prompt = box(q('.prompt'));
+    for (const s of ['.nudge', '.feat', '.ponder']) {
+      const el = q(s);
+      el.innerHTML = '<p>Something to read</p>';
+      el.hidden = false;
+      out[s] = box(el);
+      el.hidden = true;
+    }
+    const { showProblem } = await import(/* @vite-ignore */ '/src/ui/problems.ts' as string);
+    showProblem({ error: 'Boom', at: '', last: '', times: 1 });
+    await frame();
+    out.crash = box(q('.crash'));
+    q('.crash').remove();
+    const notes = q('.notes');
+    notes.innerHTML = '<div class="note p1"><p>Hello</p></div>';
+    notes.popover = 'manual';
+    notes.showPopover();
+    out.notes = box(notes);
+    notes.hidePopover();
+    out.panel = box(q('.panel'));
+    return out;
+  });
+  const { panel: side, prompt, ...messages } = at;
+  expect(Math.abs(prompt[0] - w / 2)).toBeLessThan(1);
+  expect(h - prompt[2]).toBeLessThan(16);
+  if (panel === 'open') expect(prompt[4]).toBeLessThanOrEqual(side[3]);
+  for (const [name, m] of Object.entries(messages)) {
+    expect(Math.abs(m[0] - w / 2), name).toBeLessThan(1);
+    expect(m[2], name).toBeLessThanOrEqual(prompt[1] + 1);
+    expect(prompt[1] - m[2], name).toBeLessThan(24);
+  }
+  // A unit's card leaves the choices in view.
+  if (w > 960) {
+    await tap(page, 24, 30);
+    await expect(page.locator('.peek')).toBeVisible();
+    const [card, dock] = [(await page.locator('.peek').boundingBox())!, (await page.locator('.dock').boundingBox())!];
+    expect(card.y + card.height <= dock.y || card.x >= dock.x + dock.width || card.x + card.width <= dock.x).toBe(true);
+  }
+  clean();
+});
