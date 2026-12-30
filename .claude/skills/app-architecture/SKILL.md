@@ -169,7 +169,7 @@ the game state. There is no server to send them to. `problems.ts` shows the note
 - Escape all text with `esc()` and coerce all numbers with `num()`. Names and even coordinates can come from another player.
 - First click previews, Confirm or a second click commits (except while arranging an army, where one Confirm ends it all). Keep this: it prevents misclicks on phones. Objectives need a real
   double click instead of a second click, because people click around a lot while choosing a spot.
-- Dialogs are `<dialog>` elements inside `.game`. The AI waits until the welcome is closed (`whenIdle`).
+- Dialogs are `<dialog>` elements inside `.game`, opened with `openDialog` in `ui/top.ts`. An open one blocks clicks on everything outside it, so whatever must work on top of it (messages, the crash note) goes through `onTop`, which moves it into the dialog. Call `settle(d)` before taking an open dialog off the page. The AI waits until the welcome is closed (`whenIdle`).
 - In development, `window.game` is the current session: `game.state`, `game.send(...)`, `window.table` is the 3D table and `window.tray` the dice tray.
 - Browser tests find a spot on the table with `table.screen({x, y})`. Use `tap`, `drag` and `begin` (closes the welcome) from `tests/e2e/helpers.ts`; dice are off unless a test asks for them.
   `meet` starts a match against the AI with chosen units, spells and exact dice. A test that lets the AI play on should click `.feat` away, as `autoplay` does.

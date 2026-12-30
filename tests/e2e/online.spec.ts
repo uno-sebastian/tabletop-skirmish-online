@@ -103,6 +103,8 @@ test('each player sees what the other picks up, moves and thinks better of', asy
   await expect(guest.locator('.turn')).toBeHidden();
   await expect(host.locator('.turn')).toBeHidden();
   const was = await lead(host, '1-0'), before = (await state(host)).seq;
+  // The units are still on their way to where they were put, which takes a while on a slow device.
+  await guest.evaluate(() => (window as any).table.settled());
   const a = await spot(guest, 24, 8), b = await spot(guest, 26, 11);
   await guest.mouse.move(a.x, a.y);
   await guest.mouse.down();
@@ -152,8 +154,7 @@ test('dice thrown over the battlefield are seen and heard by the other player', 
   clean();
 });
 
-// FIXME: an open dialog blocks clicks on everything outside it, so a message's buttons don't work until it is closed.
-test.fixme('players send each other messages, which are read, answered and put away', async ({ browser }) => {
+test('players send each other messages, which are read, answered and put away', async ({ browser }) => {
   const { host, guest, code, clean } = await table(browser);
   await join(guest, code);
   // The host's welcome is still open, and must not hide what the guest says.
@@ -183,6 +184,14 @@ test.fixme('players send each other messages, which are read, answered and put a
   await expect(answer).toContainText('And you');
   await answer.getByRole('button', { name: 'Close' }).click();
   await expect(guest.locator('.notes')).toBeHidden();
+  // Answering while a dialog is open closes it, as nothing can be typed behind it.
+  await guest.getByLabel('Message Hal').fill('Ready?');
+  await guest.keyboard.press('Enter');
+  await expect(note).toContainText('Ready?');
+  await host.getByRole('button', { name: 'Leave' }).click();
+  await note.getByRole('button', { name: 'Reply' }).click();
+  await expect(host.locator('.sure')).toHaveCount(0);
+  await expect(host.getByLabel('Message Gia')).toBeFocused();
   // Nobody is there to read it any more.
   await host.getByRole('button', { name: 'Leave' }).click();
   await host.getByRole('button', { name: 'Leave the match' }).click();

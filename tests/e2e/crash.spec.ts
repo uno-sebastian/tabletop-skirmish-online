@@ -1,8 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { begin, state } from './helpers';
 
-// FIXME: an open dialog blocks clicks on everything outside it, so the note's buttons don't work until it is closed.
-test.fixme('an error is told on top of everything, and kept with the game for a report', async ({ page, context }) => {
+test('an error is told on top of everything, and kept with the game for a report', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
   // Nothing to report, so nothing about it.
@@ -29,14 +28,29 @@ test.fixme('an error is told on top of everything, and kept with the game for a 
   await begin(page);
   await expect(page.locator('.intro')).toHaveCount(0);
 
+  // A note that is already there can still be used when a dialog opens, and stays when the dialog or the game is gone.
+  await fail('Bang');
+  await expect(note).toContainText('Bang');
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await note.getByRole('button', { name: 'Copy report' }).click();
+  await expect(note.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await page.getByRole('button', { name: 'Keep playing' }).click();
+  await expect(page.locator('.sure')).toHaveCount(0);
+  await expect(note).toBeVisible();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('button', { name: 'Leave the match' }).click();
+  await expect(page.getByRole('button', { name: 'Single device' })).toBeVisible();
+  await note.getByRole('button', { name: 'Close' }).click();
+  await expect(note).toHaveCount(0);
+
   await page.goto('/');
-  await page.getByRole('button', { name: 'Problem reports (1)' }).click();
+  await page.getByRole('button', { name: 'Problem reports (2)' }).click();
   const report = page.locator('.problem');
-  await expect(report).toHaveCount(1);
-  await expect(report.locator('summary')).toContainText('Boom <img src=x');
+  await expect(report).toHaveCount(2);
+  await expect(report.last().locator('summary')).toContainText('Boom <img src=x');
   await expect(report.locator('img')).toHaveCount(0);
   const file = page.waitForEvent('download');
-  await report.getByRole('button', { name: 'Save as a file' }).click();
+  await report.first().getByRole('button', { name: 'Save as a file' }).click();
   expect((await file).suggestedFilename()).toMatch(/^problem-[\d-]+\.json$/);
   await page.getByRole('button', { name: 'Delete all reports' }).click();
   await expect(report).toHaveCount(0);

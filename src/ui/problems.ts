@@ -1,5 +1,6 @@
 import { forget, reports, type Report } from './crash';
 import { esc, num } from './dom';
+import { offTop, onTop } from './top';
 
 /** What the player sees of errors: a note when one happens, and the page with all reports. */
 
@@ -19,13 +20,10 @@ export function showProblem(r: Report) {
     <div class="acts"><button class="main" data-crash="copy">Copy report</button><button data-crash="close">Close</button></div>`;
   el.addEventListener('click', e => {
     const b = (e.target as Element).closest<HTMLElement>('[data-crash]');
-    if (b?.dataset.crash === 'close') el.remove();
+    if (b?.dataset.crash === 'close') offTop(el);
     else if (b) copy(r, b);
   });
-  document.body.append(el);
-  // Dialogs lie on top of everything else, except for what comes after them.
-  el.popover = 'manual';
-  el.showPopover?.();
+  onTop(el, document.body);
 }
 
 function copy(r: Report, b: HTMLElement) {

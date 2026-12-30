@@ -14,6 +14,7 @@ import { esc, keep, num, recall, render } from './dom';
 import { speaker, type Sound } from './sound';
 import { openMixer, wireMixer } from './sound/window';
 import { wear } from './colors';
+import { onTop, openDialog, settle } from './top';
 import { unitLabel } from './label';
 import { cryHtml, ponderHtml, type Cry, type Ponder } from './ponder';
 import { fleeTime } from './table/flee';
@@ -227,6 +228,7 @@ export class GameView {
 
   destroy() {
     this.abort.abort();
+    settle(this.root);
     watchGame(null);
     this.notes.forEach(clearTimeout);
     clearTimeout(this.crying);
@@ -360,10 +362,7 @@ export class GameView {
     el.innerHTML = `<b>${esc(this.s.names[from])}</b><p>${esc(text)}</p><div class="acts"><button data-act="reply">Reply</button><button class="quiet" data-act="heard">Close</button></div>`;
     all.append(el);
     while (all.children.length > NOTES) all.firstElementChild!.remove();
-    // Dialogs lie on top of everything else, except for what comes after them.
-    all.popover = 'manual';
-    all.hidePopover?.();
-    all.showPopover?.();
+    onTop(all, this.q('.game'));
     speaker.play('note');
     this.unread = document.hidden;
     this.nameTab();
@@ -386,6 +385,9 @@ export class GameView {
   private unread = false;
   /** Opens the battle log, where the answer is typed. */
   private reply() {
+    // It can't be typed into while a dialog is open.
+    this.begin();
+    for (const d of this.root.querySelectorAll('dialog')) d.close();
     this.tab = 'log';
     if (!this.open) { this.open = true; keep('panel', 'open'); this.fit(); }
     this.draw();
@@ -842,13 +844,13 @@ export class GameView {
     d.innerHTML = introHtml(this.ses.state);
     speaker.play('whoosh.start');
     this.q('.game').append(d);
-    d.addEventListener('close', () => this.begin());
-    d.showModal();
+    openDialog(d, () => this.begin());
   }
   private begin() {
     const d = this.intro;
     if (!d) return;
     this.intro = null;
+    settle(d);
     d.remove();
     this.rest();
     this.callTurn();
@@ -866,8 +868,7 @@ export class GameView {
     d.setAttribute('aria-label', 'The match is over');
     d.innerHTML = finaleHtml(s, me, score(s), this.endActs(true));
     this.q('.game').append(d);
-    d.addEventListener('close', () => { this.finale = null; this.stage?.hide(); d.remove(); this.draw(); });
-    d.showModal();
+    openDialog(d, () => { this.finale = null; this.stage?.hide(); d.remove(); this.draw(); });
     // The winners take a bow, or your own team is remembered.
     const cast = (list: Unit[]) => list.map(u => ({ def: u.def, owner: u.owner, count: u.status === 'dead' ? u.def.models : u.models.length || u.def.models }));
     if (end === 'loss') this.float(d, cast(s.units.filter(u => u.owner === me && u.status === 'dead')), 'ghost');
@@ -889,8 +890,7 @@ export class GameView {
     d.innerHTML = `<h2 id="sure">Are you sure you want to leave?</h2><p>${local ? 'Your game is saved. You can pick it up again from the menu.' : 'The game will end for both players.'}</p>
       <div class="acts"><button class="main" data-act="stay-here" autofocus>Keep playing</button><button data-act="leave">Leave the match</button></div>`;
     this.q('.game').append(d);
-    d.addEventListener('close', () => d.remove());
-    d.showModal();
+    openDialog(d, () => d.remove());
   }
 
   private adopt(s: GameState) {
