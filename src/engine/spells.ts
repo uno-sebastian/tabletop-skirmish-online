@@ -51,7 +51,7 @@ export const castNeed = (u: Unit, shift: number) =>
 
 export function resolveSpell(s: GameState, u: Unit, x: Spell, targets: Unit[], shift: number) {
   const need = castNeed(u, shift), d = d6(s), ok = d >= need;
-  s.log.push({ k: 'dice', p: u.owner, dice: [d], need, text: `${u.def.name} casts ${x.name}${ok ? '' : ', which fizzles'}` });
+  s.log.push({ k: 'dice', p: u.owner, dice: [d], need, on: targets.map(t => t.id), text: `${u.def.name} casts ${x.name}${ok ? '' : ', which fizzles'}` });
   if (!ok) return;
   for (const t of targets) {
     if (t.status !== 'board') continue;

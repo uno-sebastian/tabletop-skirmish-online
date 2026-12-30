@@ -159,10 +159,22 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 @keyframes spring { from { transform: scale(.8, .55); } } @keyframes rattle { from { transform: translateX(-3px); } to { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { .ponder * { animation: none !important; transition: none !important; } }
 
+/* A spell or special rules, called out at the top of the table. The units it is about are marked, so it must not cover them. */
+.feat { top: 4.4rem; left: 50%; translate: -50% 0; z-index: 5; width: max-content; max-width: min(34rem, 100vw - 1.6rem); } .feat[hidden] { display: none; } .feat.done { cursor: pointer; }
+.tale { display: grid; justify-items: center; gap: .3rem; text-align: center; background: #1d222bf7; border: 1px solid var(--line); border-top: 5px solid var(--c); border-radius: 6px; padding: .6rem 1.2rem .7rem; box-shadow: 0 .6rem 2rem #000a; animation: tale .25s both cubic-bezier(.2, 1.4, .4, 1); }
+.tale > small { font-size: .95rem; color: var(--lit); font-weight: 600; } .tale h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); line-height: 1; }
+.tale .who { font-size: 1.05rem; } .tale .about { color: var(--fog); } .verdict { font: 600 1.5rem/1.15 var(--head); } .verdict.good { color: var(--go); } .verdict.dull { color: var(--fog); }
+.tale ul { list-style: none; display: grid; gap: .35rem; text-align: left; } .tale li { font-size: 1.05rem; } .rules li b { font: 600 1.3rem/1.2 var(--head); color: var(--go); margin-right: .2rem; } .rules .bad b, .rules .dull b { color: var(--pale); }
+.tale .onward { animation: none; min-height: 1.9rem; padding: .1rem .8rem; }
+.role.sign { background: #fff; } .role.sign.wait { background: #ffcf5c; } .role.sign.good { background: #a5e8b2; } .role.sign.bad { background: #ff9a80; } .role.sign.dull { background: #c3c9d2; }
+@keyframes tale { from { scale: .92; opacity: 0; } }
+@media (min-width: 60.01rem) { .game:not(.wide) .feat { left: calc(50% - 11rem); max-width: min(34rem, 100vw - 46rem); } }
+@media (prefers-reduced-motion: reduce) { .tale, .tale * { animation: none !important; } }
+
 /* Dice tray */
 .tray { left: 50%; bottom: .75rem; width: min(36rem, 100vw - 1.5rem); translate: -50% 0; background: #1b1512f5; border-radius: 8px; padding: .5rem .6rem .4rem; border-top: 4px solid var(--fog); }
 .tray.p0, .tray.p1 { border-color: var(--c); } .tray[hidden] { display: none; }
-.tray header { display: flex; align-items: center; gap: .5rem; min-height: 2.6rem; } .tray header p { flex: 1; line-height: 1.2; } .tray header b { font: 600 1.15rem/1.15 var(--head); } .tray header span { color: var(--fog); font-size: .9rem; display: block; }
+.tray header { display: flex; align-items: center; gap: .5rem; min-height: 2.6rem; } .tray header p { flex: 1; line-height: 1.2; } .tray header b { font: 600 1.15rem/1.15 var(--head); } .tray header p > span { color: var(--fog); font-size: .9rem; display: block; }
 .tray [data-tray=throw] { display: none; } .tray.hand [data-tray=throw] { display: block; }
 .felt { aspect-ratio: 15 / 6.4; position: relative; touch-action: none; user-select: none; } .felt canvas { position: absolute; z-index: 1; max-width: none; pointer-events: none; } .hand .felt.over { cursor: grab; } .held .felt { cursor: grabbing !important; }
 .hint { display: none; position: absolute; z-index: 2; inset: auto 0 8%; text-align: center; color: var(--fog); pointer-events: none; } .hand:not(.held) .hint { display: block; }
@@ -279,6 +291,7 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
   .arranging .prompt { right: .4rem; width: auto; padding: .5rem .6rem; gap: .4rem .6rem; }
   .show-panel { right: .4rem; top: 6.2rem; }
   .ponder { left: .8rem; top: 6.2rem; translate: none; } .doodle { height: 5.6rem; } .ponder p { font-size: 1.05rem; padding: .3rem .7rem; } .cry p { font-size: 1.4rem; }
+  .feat { top: 6.2rem; width: calc(100vw - .8rem); max-width: none; } .tale { padding: .4rem .7rem .5rem; } .tale li, .tale .who { font-size: .98rem; } .verdict { font-size: 1.25rem; }
   .panel { right: .4rem; top: 6.2rem; bottom: auto; width: min(23rem, calc(100vw - .8rem)); max-height: 55dvh; z-index: 4; }
   .tray { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; }
   .keys { display: none; }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { Dice, FACES, TRAY, earlier, mishap, normalOf, rail, simulate, wells, type Solid, type Throw } from '../../src/ui/table/throw';
+import { Dice, FACES, JOLT, SHAKE, TRAY, earlier, mishap, normalOf, rail, shaking, simulate, wells, type Solid, type Throw } from '../../src/ui/table/throw';
 
 /** Repeatable stand-in for Math.random. */
 const seeded = (a: number) => () => (a = (a * 16807) % 2147483647) / 2147483647;
@@ -83,6 +83,45 @@ describe('dice in the hand', () => {
       landed(t, values);
       expect(t.frames).toBeGreaterThan(20);
     }
+  });
+});
+
+describe('dice thrown for the player', () => {
+  const quats = (d: Dice) => d.bodies.map(b => new Quaternion(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w));
+  const turns = (t: Throw, n: number) => { let a = 0; for (let k = n; k < t.frames * n; k++) a += new Quaternion().fromArray(t.data, (k - n) * 7 + 3).angleTo(new Quaternion().fromArray(t.data, k * 7 + 3)); return a / n / Math.PI / 2; };
+  /** Shakes the dice as the tray does. Returns how often each has turned over in the hand. */
+  const shake = (d: Dice, way: number) => {
+    let a = 0, jolts = 0;
+    for (let t = 0; t < SHAKE; t += 1 / 60) {
+      const h = shaking(t, way), was = quats(d);
+      d.carry(h.x, h.z, h.over);
+      if (t >= jolts * JOLT) { jolts++; d.jolt(); }
+      d.step(1 / 60);
+      quats(d).forEach((q, i) => { a += q.angleTo(was[i]); });
+    }
+    return a / d.bodies.length / Math.PI / 2;
+  };
+  test('they are shaken and whirl about three times as much as in a plain throw, and still show the rolled numbers', () => {
+    for (const n of [1, 4, 10]) {
+      let wild = 0, plain = 0, bad = 0;
+      for (let s = 1; s <= 20; s++) {
+        const values = Array.from({ length: n }, (_, i) => ((i * 5 + s) % 6) + 1), a = new Dice(n, undefined, seeded(s * 771)), b = new Dice(n, undefined, seeded(s * 771));
+        a.step(1); b.step(1);
+        wild += shake(a, s);
+        const t = simulate(values, { x: 0.8, z: (s % 3) / 3 - 0.3 }, a);
+        landed(t, values);
+        wild += turns(t, n); bad += t.bad.size;
+        plain += turns(b.fling(values, { x: 17, z: 0 }), n);
+      }
+      expect(wild / plain).toBeGreaterThan(2.7);
+      expect(bad / n / 20).toBeLessThan(0.03);
+    }
+  });
+  test('how they tumble has nothing to do with what was rolled', () => {
+    const go = (v: number) => simulate([v, v, v], { x: 0.8, z: 0.2 }, new Dice(3, undefined, seeded(9)));
+    const a = go(1), b = go(6);
+    expect(a.frames).toBe(b.frames);
+    for (let k = 0; k < a.frames * 3; k++) for (let c = 0; c < 3; c++) expect(a.data[k * 7 + c]).toBe(b.data[k * 7 + c]);
   });
 });
 

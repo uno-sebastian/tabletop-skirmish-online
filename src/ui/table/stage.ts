@@ -7,12 +7,21 @@ import { look } from './figure';
 import { Wreck, type How } from './wreck';
 import { STEP, calm, weak } from './device';
 
-export interface Cast { def: UnitDef; owner: number; count: number; /** Place of the first one in its unit, which decides the poses. */ from?: number }
+export interface Cast { def: UnitDef; owner: number; count: number; /** Place of the first one in its unit, which decides the poses. */ from?: number;
+  /** How many of its unit are still standing, for a slide about a loss. They stand behind the `count` that fall. */ left?: number }
 /** Bright and proud, or pale and fading like a ghost. */
 export type Mood = 'proud' | 'ghost';
 /** More than this are not drawn, so that they stay large enough to recognise. */
 export const MOST = 12;
 const TILT = 0.2;
+/** How much higher and further back the survivors stand, as a part of their height and in inches. */
+const RAISE = 0.42, BEHIND = 1.8;
+
+/** Where `lost` miniatures stand in front of the `left` survivors of their unit, in places from the middle. Survivors look out between those in front. */
+export function ranks(lost: number, left: number): { x: number; back: boolean }[] {
+  const shift = (lost - left) % 2 ? 0 : 0.25, row = (n: number, by: number, back: boolean) => Array.from({ length: n }, (_, i) => ({ x: i - (n - 1) / 2 + by, back }));
+  return [...row(lost, shift, false), ...row(left, -shift, true)];
+}
 
 /** Miniatures that float and slowly turn, in front of a slide or a dialog. */
 export class Stage {
@@ -24,7 +33,7 @@ export class Stage {
   private last = 0;
   private t = 0;
   private mood: Mood = 'proud';
-  private items: { g: Group; y: number; wreck?: Wreck }[] = [];
+  private items: { g: Group; y: number; wreck?: Wreck; safe: boolean }[] = [];
   private base = new CylinderGeometry(0.93, 1, 0.13, 36).translate(0, 0.065, 0);
   private rims = SIDES.map(c => new MeshStandardMaterial({ color: c.rim, roughness: 0.5 }));
   private pale = new MeshStandardMaterial({ color: '#7f8da0', roughness: 0.6 });
@@ -46,32 +55,38 @@ export class Stage {
 
   /**
    * Puts these miniatures in `box` until `hide`. Returns false if there is nothing to show. With `end`, they are first shown
-   * whole for a while and then destroyed one by one, each with a noise.
+   * whole for a while and then destroyed one by one, each with a noise. The rest of their unit stays standing behind them.
    */
   show(box: Element, cast: Cast[], mood: Mood, end?: { how: How; noise: (how: How) => void }): boolean {
     this.hide();
     this.mood = mood;
     let room = MOST;
-    for (const c of cast) {
-      const r = baseRadius(c.def);
-      for (let i = 0; i < c.count && room > 0; i++) {
-        const { geo, size } = look(c.def, c.owner, (c.from ?? 0) + i);
+    const context = cast.some(c => c.left), wrecks = !!end && !calm();
+    const place = (c: Cast, from: number, count: number, safe: boolean) => {
+      // Without a blow to see, only a pale colour tells the lost from the rest.
+      const r = baseRadius(c.def), faded = !safe && (mood === 'ghost' || (context && !wrecks));
+      for (let i = 0; i < count && room > 0; i++) {
+        const { geo, size } = look(c.def, c.owner, from + i);
         if (!geo) continue;
         room--;
-        const g = new Group(), body = new Mesh(geo, mood === 'ghost' ? this.faded : PAINTED), rim = new Mesh(this.base, mood === 'ghost' ? this.pale : this.rims[c.owner ? 1 : 0]);
+        const g = new Group(), body = new Mesh(geo, faded ? this.faded : PAINTED), rim = new Mesh(this.base, faded ? this.pale : this.rims[c.owner ? 1 : 0]);
         rim.scale.set(r, 1, r);
         body.scale.setScalar(size);
         body.position.y = 0.13;
         g.add(rim, body);
         g.userData = { r, tall: (geo.boundingBox?.max.y ?? 1.35) * size + 0.13 };
         this.group.add(g);
-        this.items.push({ g, y: 0 });
+        this.items.push({ g, y: 0, safe });
       }
-    }
-    if (end && !calm()) this.items.forEach((it, i) => { it.wreck = new Wreck(end.how, it.g, it.g.children[1] as Mesh, i, this.items.length, end.noise); });
+    };
+    for (const c of cast) place(c, c.from ?? 0, c.count, false);
+    const lost = this.items.length;
+    for (const c of cast) place(c, 0, c.left ?? 0, true);
+    if (wrecks) this.items.slice(0, lost).forEach((it, i) => { it.wreck = new Wreck(end.how, it.g, it.g.children[1] as Mesh, i, lost, end.noise); });
+    Object.assign(this.renderer.domElement.dataset, { lost, left: this.items.length - lost });
     if (!this.items.length) return false;
     // Fades the finished picture. With see-through materials the bases would show through the legs.
-    this.renderer.domElement.style.opacity = mood === 'ghost' ? '0.75' : '';
+    this.renderer.domElement.style.opacity = mood === 'ghost' && !context ? '0.75' : '';
     box.append(this.renderer.domElement);
     this.watch.observe(box);
     this.t = 0;
@@ -101,6 +116,16 @@ export class Stage {
     const box = this.renderer.domElement.parentElement, w = box?.clientWidth ?? 0, h = box?.clientHeight ?? 0, n = this.items.length;
     if (!w || !h || !n) return;
     const wide = Math.max(...this.items.map(i => i.g.userData.r as number)) * 2 + 0.75, tall = Math.max(...this.items.map(i => i.g.userData.tall as number)) + 0.7;
+    const left = this.items.filter(i => i.safe).length;
+    if (left) {
+      const at = ranks(n - left, left), raise = (tall - 0.7) * RAISE, xs = at.map(p => p.x);
+      this.items.forEach((it, i) => {
+        it.y = (at[i].back ? raise / 2 : -raise / 2) - (tall - 0.7) / 2;
+        it.g.position.set((at[i].x - (Math.max(...xs) + Math.min(...xs)) / 2) * wide, it.y, at[i].back ? -BEHIND : 0);
+      });
+      this.view(w, h, (Math.max(...xs) - Math.min(...xs) + 1) * wide, tall + raise + BEHIND * Math.sin(TILT));
+      return;
+    }
     let rows = 1, best = 0;
     for (let k = 1; k <= 3; k++) { const s = Math.min(w / (Math.ceil(n / k) * wide), h / (k * tall)); if (s > best * 1.05) { best = s; rows = k; } }
     const cols = Math.ceil(n / rows);
@@ -109,9 +134,13 @@ export class Stage {
       it.y = ((rows - 1) / 2 - r) * tall - (tall - 0.7) / 2;
       it.g.position.set(((i % cols) - (inRow - 1) / 2) * wide, it.y, 0);
     });
+    this.view(w, h, cols * wide, rows * tall);
+  }
+  /** Moves the camera until this much of the scene fits, in inches. */
+  private view(w: number, h: number, wide: number, tall: number) {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
-    const half = Math.tan((this.camera.fov / 2) * Math.PI / 180), back = Math.max((rows * tall) / 2 / half, (cols * wide) / 2 / (half * this.camera.aspect)) + 1.2;
+    const half = Math.tan((this.camera.fov / 2) * Math.PI / 180), back = Math.max(tall / 2 / half, wide / 2 / (half * this.camera.aspect)) + 1.2;
     this.camera.position.copy(new Vector3(0, Math.sin(TILT), Math.cos(TILT)).multiplyScalar(back));
     this.camera.lookAt(0, 0, 0);
     this.camera.updateProjectionMatrix();

@@ -508,7 +508,8 @@ test('losing one miniature gets a slide too', async ({ page }) => {
   const slide = page.locator('.fall.part');
   await expect(slide).toBeVisible({ timeout: long(25_000) });
   await expect(slide).toContainText('1 down, 2 left');
-  await expect(slide.locator('.float canvas')).toBeVisible();
+  // The two that are left stand behind the one that falls.
+  await expect(slide.locator('.float canvas[data-lost="1"][data-left="2"]')).toBeVisible();
   // Long enough to read.
   await page.waitForTimeout(2500);
   await expect(slide).toBeVisible();

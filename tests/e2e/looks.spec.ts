@@ -63,7 +63,7 @@ test('the sound window: sliders for each kind of sound, which are kept', async (
   const open = page.locator('[data-act=mixer]').first(), box = page.getByRole('dialog', { name: 'Sound levels' });
   await expect(box).toBeHidden();
   await open.click();
-  await expect(box.getByRole('slider')).toHaveCount(22);
+  await expect(box.getByRole('slider')).toHaveCount(23);
   const heard = () => page.evaluate(() => (window as any).speaker.heard as string[]);
   await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
   await box.getByLabel('Dice throws').fill('50');

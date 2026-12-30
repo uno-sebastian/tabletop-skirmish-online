@@ -21,6 +21,8 @@ export const autoplay = (page: Page) => page.evaluate(async () => {
   w.bot = setInterval(() => {
     // The AI waits for the welcome to be closed.
     document.querySelector<HTMLElement>('[data-act=begin]')?.click();
+    // Reads fast.
+    document.querySelector<HTMLElement>('.feat:not([hidden])')?.click();
     const g = w.game;
     if (g.state.phase === 'over' || g.notice || sent === g.state.seq) return;
     if (g.me !== null && actor(g.state) !== g.me) return;
@@ -72,6 +74,50 @@ export async function scene(page: Page, units: Record<string, number[]>, terrain
     localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'hotseat', state: s }));
   }, { units, terrain, turn });
   await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+}
+
+/**
+ * A match against the AI, with these units at [x, y, spell tokens, wounds] and exactly these dice. The computer is Mire Brood,
+ * whose Matriarch casts, and it is the turn of `turn`. Each side knows one spell, of this `kind`.
+ * `rules` gives units one more special rule.
+ */
+export async function meet(page: Page, units: Record<string, number[]>, dice: number[], turn = 1, mode = 'ai', kind = 'hits', rules: Record<string, string> = {}) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play the AI' }).click();
+  await page.locator('#t0').selectOption('cinder');
+  await page.locator('#t1').selectOption('mire');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.evaluate(({ units, turn, mode, kind, rules }) => {
+    const s = (window as any).game.state;
+    Object.assign(s, { seq: s.seq + 1, terrain: [], phase: 'play', round: 1, turn, first: turn, objectives: [{ x: 40, y: 40, owner: null }] });
+    // One spell each, so there is no doubt about which it will be.
+    s.spells = s.spells.map((l: any[]) => l.filter(x => x.kind === kind).sort((a, b) => a.cost - b.cost).slice(0, 1));
+    for (const u of s.units) {
+      const at = units[u.id];
+      u.status = at ? 'board' : 'dead';
+      u.models = at ? Array.from({ length: u.def.models }, (_, i) => ({ x: at[0] + i * 1.1, y: at[1], w: i === u.def.models - 1 ? at[3] ?? 0 : 0 })) : [];
+      u.tokens = at?.[2] ?? 0;
+      if (rules[u.id]) u.def.rules.push({ n: rules[u.id] });
+    }
+    localStorage.setItem('wargame.save.v1', JSON.stringify({ mode, state: s, ai: 'official' }));
+  }, { units, turn, mode, kind, rules });
+  await page.reload();
+  await page.evaluate(async dice => {
+    const load = (p: string) => import(/* @vite-ignore */ p);
+    (await load('/src/engine/rng.ts')).riggedDice.push(...dice);
+    const w = window as any, notes: any[] = w.notes = [];
+    const look = () => {
+      const el = document.querySelector<HTMLElement>('.feat'), tray = document.querySelector<HTMLElement>('.tray');
+      if (el && tray && w.game) {
+        const n = { card: el.hidden ? '' : el.innerText.replace(/\s+/g, ' '), tray: tray.hidden ? '' : tray.querySelector<HTMLElement>('header')!.innerText.replace(/\s+/g, ' '), seq: w.game.state.seq }, last = notes[notes.length - 1];
+        if (!last || last.card !== n.card || last.tray !== n.tray || last.seq !== n.seq) notes.push({ ...n, t: performance.now(), heard: [...w.speaker.heard] });
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  }, dice);
   await page.getByRole('button', { name: 'Resume game' }).click();
   await page.locator('.table[data-ready]').waitFor();
 }

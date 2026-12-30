@@ -5,7 +5,8 @@ import type { Kit } from './kit';
 export type Sound =
   | `die.${Surface | 'felt' | 'die'}` | `step.${Surface}` | `thonk.${Surface}` | `topple.${Surface}` | 'slup'
   | `swing.${Blade}` | `gun.${Gun}` | 'slice' | 'shatter' | 'parry' | 'ricochet' | 'ignore'
-  | `spell.${Element}.${0 | 1}` | `bless.${0 | 1}` | `curse.${0 | 1}` | 'fizzle' | 'mend'
+  | `spell.${Element}.${0 | 1}` | `bless.${0 | 1}` | `curse.${0 | 1}` | 'fizzle' | 'mend' | `cast.${'harm' | 'gift'}`
+  | 'ward' | 'surge' | 'wild' | 'resolve' | 'falter' | 'grim' | 'counter' | 'dash' | 'emerge'
   | `whoosh.${'melee' | 'ranged' | 'won' | 'lost' | 'start'}` | `wreck.${'cut' | 'break'}` | 'select'
   | 'jump' | `climb.${'wood' | 'metal'}`
   | 'boom' | 'click' | 'crash' | 'hum' | `cry.${'move' | 'attack'}.${0 | 1}` | 'triumph' | 'loss';
@@ -301,6 +302,32 @@ export const RECIPES: Record<Sound, Recipe> = {
   fizzle: k => { k.tone({ f: 620, to: 150, dur: 0.35, g: 0.16, type: 'triangle' }); k.hiss({ f: 4200, to: 1100, q: 1.5, dur: 0.45, g: 0.2 }); for (let i = 0; i < 4; i++) k.hiss({ f: 3000, q: 5, dur: 0.02, at: 0.12 + i * 0.09, g: 0.2 }); },
   mend: k => { [392, 494, 587].forEach((f, i) => k.tone({ f, a: 0.04, dur: 0.5, at: i * 0.1, g: 0.17, type: 'triangle' })); k.hiss({ f: 2600, q: 6, dur: 0.03, g: 0.16 }); k.hiss({ f: 2600, q: 6, dur: 0.03, at: 0.09, g: 0.16 }); },
 
+  // A spell being spoken. It swells and then breaks off, because nobody knows yet whether it works.
+  'cast.harm': k => {
+    for (const f of [82, 123, 164]) k.tone({ f, to: f * 1.5, a: 0.55, dur: 0.95, g: 0.17, type: 'sawtooth', cut: 900 });
+    k.hiss({ f: 380, to: 2900, q: 2.2, a: 0.65, dur: 0.85, g: 0.35 });
+    k.ring(311, BELL, { at: 0.05, a: 0.03, dur: 0.9, g: 0.1 });
+  },
+  'cast.gift': k => {
+    for (const f of [262, 393, 524]) k.tone({ f, to: f * 1.5, a: 0.5, dur: 0.95, g: 0.12, type: 'triangle' });
+    k.hiss({ f: 1800, to: 6400, q: 3, a: 0.6, dur: 0.85, g: 0.22 });
+    k.ring(784, BELL, { at: 0.05, a: 0.03, dur: 0.9, g: 0.09 });
+  },
+
+  /** A shield of tokens goes up against a spell. */
+  ward: k => { k.ring(k.vary(392, 0.02), GLASS, { a: 0.03, dur: 0.8, g: 0.24 }); k.tone({ f: 196, to: 147, a: 0.05, dur: 0.5, g: 0.28 }); k.hiss({ f: 1500, to: 700, q: 3, dur: 0.25, g: 0.25 }); },
+  /** More tokens go into one. */
+  surge: k => { [330, 440, 660].forEach((f, i) => k.tone({ f, to: f * 1.25, at: i * 0.08, a: 0.03, dur: 0.35, g: 0.22, type: 'triangle' })); k.hiss({ f: 900, to: 3600, q: 3, a: 0.25, dur: 0.4, g: 0.2 }); },
+  /** It could have gone either way. */
+  wild: k => { [523, 392, 622, 466, 784].forEach((f, i) => k.tone({ f: k.vary(f, 0.05), at: i * 0.075, dur: 0.12, g: 0.3, type: 'triangle' })); k.hiss({ f: 2400, q: 4, at: 0.36, dur: 0.12, g: 0.25 }); },
+  resolve: k => { horns(k, [[294, 0, 0.25], [392, 0.17, 0.6]], 0.26, 1500); drum(k, 0.17, 0.4); },
+  falter: k => { k.tone({ f: 330, to: 262, dur: 0.28, g: 0.3, type: 'triangle' }); k.tone({ f: 262, to: 165, at: 0.22, dur: 0.5, g: 0.32, type: 'triangle' }); },
+  /** They stay, whatever it costs. */
+  grim: k => { drum(k, 0, 0.5); drum(k, 0.26, 0.6); horns(k, [[147, 0.02, 0.8], [220, 0.02, 0.8]], 0.2, 700); },
+  counter: k => { k.hiss({ f: 1300, to: 4200, q: 2, a: 0.05, dur: 0.13, g: 0.45 }); k.ring(k.vary(1250), METAL, { at: 0.1, dur: 0.5, g: 0.22 }); k.tone({ f: 200, to: 90, at: 0.1, dur: 0.1, g: 0.4 }); },
+  dash: k => { rush(k, 600, 3000, 0.22, 0.45); rush(k, 800, 3600, 0.2, 0.35, 0.16); },
+  emerge: k => { k.tone({ f: 73, to: 110, a: 0.35, dur: 0.75, g: 0.35 }); rush(k, 300, 2100, 0.5, 0.4); k.ring(233, BELL, { at: 0.4, dur: 0.7, g: 0.12 }); },
+
   boom: k => {
     k.hiss({ type: 'highpass', f: 1500, dur: 0.06, g: 0.6 });
     k.hiss({ type: 'lowpass', f: 2600, to: 75, dur: 1.25, g: 0.9 });
@@ -375,4 +402,4 @@ export const LEVEL: Partial<Record<Sound, number>> = {
 };
 
 /** How much of a sound comes back from the walls of the room. Anything else gets a little. */
-export const echo = (s: Sound) => (/^(boom|whoosh|wreck|triumph|loss|bless|curse|spell|crash)/.test(s) ? 0.4 : /^(gun|parry|ricochet|ignore|mend)/.test(s) ? 0.2 : /^(hum|cry|slup|select)/.test(s) ? 0.04 : 0.07);
+export const echo = (s: Sound) => (/^(boom|whoosh|wreck|triumph|loss|bless|curse|spell|cast|crash)/.test(s) ? 0.4 : /^(gun|parry|ricochet|ignore|mend|ward|surge|wild|resolve|falter|grim|counter|dash|emerge)/.test(s) ? 0.2 : /^(hum|cry|slup|select)/.test(s) ? 0.04 : 0.07);

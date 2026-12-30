@@ -28,7 +28,8 @@ test('host and guest play a whole game and then a rematch', async ({ browser }) 
   await autoplay(host);
   await autoplay(guest);
   await expect(host.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: long(45_000) });
-  await expect(guest.locator('.finale')).toContainText('The host can start another game');
+  // The last losses each get their slide first.
+  await expect(guest.locator('.finale')).toContainText('The host can start another game', { timeout: long(20_000) });
   // One side's victory is the other's defeat.
   expect([await host.locator('.finale h2').textContent(), await guest.locator('.finale h2').textContent()].sort().join()).toMatch(/^(Defeat,Victory|A draw,A draw)$/);
   const [a, b] = [await state(host), await state(guest)];

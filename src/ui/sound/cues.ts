@@ -81,6 +81,15 @@ export interface Cue { sound: Sound; n: number }
 const MOST = 5;
 const some = (sound: Sound, n: number): Cue[] => (n > 0 ? [{ sound, n: Math.min(MOST, n) }] : []);
 
+/** Special rules and spell tokens that make a noise of their own. */
+const POWERS: [RegExp, Sound][] = [
+  [/ spends \d+ to resist$/, 'ward'], [/^\d+ extra tokens? behind /, 'surge'], [/ is unpredictable: /, 'wild'],
+  [/ is (Fearless and holds firm|Steadfast and recovers)$/, 'resolve'], [/ is (Fearless|Steadfast)$/, 'falter'], [/ will not retreat$/, 'grim'],
+  [/ counters$/, 'counter'], [/ slips away$/, 'dash'], [/ arrives from ambush$/, 'emerge'],
+];
+/** The words of a spell, before anybody knows whether it works. */
+export const castSound = (x: Spell | undefined): Sound => (x?.kind === 'bless' ? 'cast.gift' : 'cast.harm');
+
 /**
  * What one line of the log sounds like, once its dice have landed. `attack` is the attack that it belongs to.
  * With `fought`, the dice have already fought it out in the tray, with the noise that goes with it.
@@ -88,6 +97,8 @@ const some = (sound: Sound, n: number): Cue[] => (n > 0 ? [{ sound, n: Math.min(
 export function cuesOf(l: LogEntry, s: GameState, attack: Attack | null, fought = false): Cue[] {
   const t = l.text, dice = l.dice ?? [];
   if (/ casts /.test(t)) return t.endsWith(', which fizzles') ? some('fizzle', 1) : some(spellIn(l, s)?.sound ?? 'spell.arcane.0', 1);
+  const power = POWERS.find(([what]) => what.test(t));
+  if (power) return some(power[1], 1);
   const block = / blocks(?: \(cover\))?: (\d+) wounds? through$/.exec(t);
   if (block) {
     if (fought) return [];

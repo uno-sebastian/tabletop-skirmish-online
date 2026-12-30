@@ -5,7 +5,7 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Player } from '../../engine/types';
 import { esc, num } from '../dom';
-import { Dice, FACES, GENTLE, TRAY, UP, earlier, mishap, normalOf, rail, simulate, wells, type Knock, type Mishap, type TrailPoint, type Throw } from './throw';
+import { Dice, FACES, GENTLE, JOLT, SHAKE, TRAY, UP, earlier, mishap, normalOf, rail, shaking, simulate, wells, type Knock, type Mishap, type TrailPoint, type Throw } from './throw';
 import { broken, part, strikes } from '../rolls';
 import { Duel, pairUp } from './duel';
 import type { Table } from './table';
@@ -87,7 +87,7 @@ export class DiceTray {
   private dice: Mesh[] = [];
   private frame = 0;
   private now: {
-    roll: Roll; values: number[]; stage: 'hand' | 'fly' | 'away' | 'redo' | 'sort' | 'read' | 'duel' | 'told'; t: number; thrown: Throw | null; from: Spot[]; goal: Spot[]; done: () => void; pace: number;
+    roll: Roll; values: number[]; stage: 'hand' | 'shake' | 'fly' | 'away' | 'redo' | 'sort' | 'read' | 'duel' | 'told'; t: number; thrown: Throw | null; from: Spot[]; goal: Spot[]; done: () => void; pace: number;
     manual: boolean; /** Dice still to be thrown, by index. The others have landed. */ left: number[]; tries: number; /** The result has been told. */ told: boolean; fought: boolean; /** How far into the flight knocks have been heard, in frames. */ heard: number;
   } | null = null;
   private last = 0;
@@ -153,14 +153,14 @@ export class DiceTray {
     this.box.addEventListener('pointercancel', e => { if (e.pointerId === this.press?.id) this.letGo(); }, o);
     el.addEventListener('click', e => {
       const b = (e.target as Element).closest<HTMLElement>('[data-tray]');
-      if (b?.dataset.tray === 'throw') this.toss({ x: 0.7, z: 0 });
+      if (b?.dataset.tray === 'throw') this.shake();
       else if (b?.dataset.tray === 'skip') this.skip();
       else if (b?.dataset.tray === 'clear') this.clear();
     }, o);
     window.addEventListener('keydown', e => {
       if (e.code !== 'Space' || !this.now || (e.target as Element).closest?.('button, input, select')) return;
       e.preventDefault();
-      if (this.now.stage === 'hand') this.toss({ x: 0.7, z: 0 }); else this.skip();
+      if (this.now.stage === 'hand') this.shake(); else this.skip();
     }, o);
   }
 
@@ -262,7 +262,7 @@ export class DiceTray {
     this.open(0, roll);
     return new Promise(done => {
       this.now = { roll, values, stage: 'hand', t: 0, thrown: null, from: [], goal: [], done, pace: manual ? BY_HAND : HURRY, manual, left: values.map((_, i) => i), tries: 0, told: false, fought: false, heard: 0 };
-      if (!manual) this.toss({ x: 0.6 + Math.random() * 0.4, z: Math.random() - 0.5 });
+      if (!manual) this.toss();
       cancelAnimationFrame(this.frame);
       this.last = performance.now();
       this.frame = requestAnimationFrame(this.tick);
@@ -367,7 +367,22 @@ export class DiceTray {
 
   /** Throws the dice at this speed, from wherever they are. */
   private launch(to: { x: number; z: number }) { this.fly((v, last) => this.loose!.fling(v, to, last)); }
-  private toss(aim: { x: number; z: number }) { this.fly((v, last) => simulate(v, aim, this.loose!, last)); }
+  /** Throws the dice for the player, never twice the same way. */
+  private toss() { const aim = { x: 0.6 + Math.random() * 0.4, z: Math.random() - 0.5 }; this.fly((v, last) => simulate(v, aim, this.loose!, last)); }
+  /** The player asked for a throw: the dice are picked up and given a good shake first. */
+  private shake() {
+    const n = this.now;
+    if (!n || n.stage !== 'hand') return;
+    this.letGo();
+    if (calm()) { this.toss(); return; }
+    n.stage = 'shake';
+    n.t = 0;
+    this.shook = { way: Math.random() * Math.PI * 2, jolts: 0 };
+    this.el.classList.remove('hand');
+    this.box.classList.remove('over');
+  }
+  /** Which shake this is, and how many jolts the dice have had. */
+  private shook = { way: 0, jolts: 0 };
   /** Throws the dice held over the battlefield. The tray waits for them to come back. */
   private away(to: { x: number; z: number }) {
     const n = this.now!;
@@ -409,7 +424,7 @@ export class DiceTray {
 
   private fly(how: (values: number[], last: boolean) => Throw) {
     const n = this.now;
-    if (!n || n.stage !== 'hand') return;
+    if (!n || (n.stage !== 'hand' && n.stage !== 'shake')) return;
     this.letGo();
     n.tries++;
     n.thrown = how(n.left.map(i => n.values[i]), n.tries >= TRIES);
@@ -513,8 +528,16 @@ export class DiceTray {
     n?.done();
     clearTimeout(this.hide);
     // The dice of a fight stay until the next unit acts. Any others are put away.
-    this.hide = window.setTimeout(() => { if (this.now) return; if (this.rows.length) this.el.classList.add('rest'); else this.el.hidden = true; }, 2600);
+    this.hide = window.setTimeout(() => this.rest(), 2600);
   }
+  /** Makes room on the table: only the rolls so far stay, or nothing. */
+  rest() {
+    if (this.now) return;
+    clearTimeout(this.hide);
+    if (this.rows.length) this.el.classList.add('rest'); else this.el.hidden = true;
+  }
+  /** The page height of its top edge as it is now, or of the foot of the page. */
+  edge() { return this.el.hidden ? innerHeight : this.el.getBoundingClientRect().top; }
 
   private tick = (time: number) => {
     const n = this.now;
@@ -523,9 +546,15 @@ export class DiceTray {
     const dt = Math.max(0, Math.min(STEP, (time - this.last) / 1000));
     n.t += dt * (n.stage === 'fly' ? n.pace : 1);
     this.last = time;
-    if (n.stage === 'hand') {
+    if (n.stage === 'hand' || n.stage === 'shake') {
+      if (n.stage === 'shake') {
+        const at = shaking(n.t, this.shook.way);
+        this.loose!.carry(at.x, at.z, at.over);
+        if (n.t >= this.shook.jolts * JOLT) { this.shook.jolts++; this.loose!.jolt(); }
+      }
       this.loose!.step(dt);
       n.left.forEach((i, k) => this.loose!.pose(k, this.dice[i].position, this.dice[i].quaternion));
+      if (n.stage === 'shake' && n.t >= SHAKE) this.toss();
     } else if (n.stage === 'fly') {
       const { data, frames } = n.thrown!, at = Math.min(frames - 1, n.t * 60), f = Math.floor(at), g = Math.min(frames - 1, f + 1), w = n.left.length;
       n.left.forEach((i, k) => {
@@ -544,7 +573,7 @@ export class DiceTray {
       if (k === 1) {
         n.left.forEach(i => { this.dice[i].material = this.skins[n.roll.p ?? 2]; });
         n.stage = 'hand';
-        if (n.manual) { this.hint(HINT); this.el.classList.add('hand'); } else this.toss({ x: 0.6 + Math.random() * 0.4, z: Math.random() - 0.5 });
+        if (n.manual) { this.hint(HINT); this.el.classList.add('hand'); } else this.toss();
       }
     } else if (n.stage === 'sort') {
       this.open(Math.min(1, Math.max(0, n.t - 0.3) / 0.25), n.roll);

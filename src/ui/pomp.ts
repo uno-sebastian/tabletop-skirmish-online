@@ -3,6 +3,7 @@ import { esc, num } from './dom';
 import { mapOf } from '../engine/maps';
 import type { Clash, Fall } from './rolls';
 import { unitLabel } from './label';
+import type { View } from './feats';
 
 /** The showy parts: the welcome before a match and the banner when a fight starts. */
 
@@ -34,6 +35,18 @@ const CRY = { ranged: ['Open fire', 'Weapons free', 'Light them up'], melee: ['I
 export function clashHtml(c: Clash): string {
   const side = (u: Clash['a'], text: string) => `<div class="fighter p${u.owner ? 1 : 0}"><small>${text}</small>${unitLabel(u)}</div>`;
   return `<div class="bout ${c.kind}">${side(c.a, c.kind === 'melee' ? 'Charging' : 'Shooting')}<h2>${pick(CRY[c.kind])}</h2>${side(c.b, c.kind === 'melee' ? 'Standing ground' : 'Under fire')}</div>`;
+}
+
+/** The call-out for a spell or for special rules, at the top of the table. `done` when all is told and it only waits to be read. */
+export function featHtml(views: View[], done: boolean): string {
+  const [v] = views, more = done ? '<button class="quiet onward">Continue</button>' : '';
+  if (v.feat.kind === 'rule') return `<div class="tale rules p${v.feat.p}" data-plain><small>${views.length > 1 ? 'Special rules' : v.sort}</small>
+    <ul>${views.map(k => `<li class="${k.tone}"><b>${esc(k.feat.name)}</b> ${unitLabel(k.feat.by)} <span>${esc(k.verdict)}</span></li>`).join('')}</ul>${more}</div>`;
+  const self = v.feat.on.length === 1 && v.feat.on[0].id === v.feat.by.id;
+  return `<div class="tale ${v.feat.kind} p${v.feat.p}" data-plain><small>${v.sort}</small><h2>${esc(v.feat.name)}</h2>
+    <p class="who">${unitLabel(v.feat.by)} ${v.feat.kind === 'heal' ? 'heals' : 'casts it on'} ${self ? 'itself' : v.feat.on.map(unitLabel).join(' ')}</p>
+    ${v.about ? `<p class="about">${esc(v.about)}</p>` : ''}${v.notes.map(n => `<p class="about">${esc(n)}</p>`).join('')}
+    <p class="verdict ${v.tone}">${esc(v.verdict)}</p>${v.facts.length ? `<ul>${v.facts.map(k => `<li>${unitLabel(k.unit)} <span>${esc(k.text)}</span></li>`).join('')}</ul>` : ''}${more}</div>`;
 }
 
 const SHIELD = `<svg class="shield" viewBox="0 0 100 110" aria-hidden="true"><g class="left"><path d="M50 4C36 14 22 17 8 17c0 40 10 70 38 88l-6-26 12-18-14-20z"/></g>

@@ -8,7 +8,7 @@ import { BOARD, ZONE, type GameState, type Player, type Pt, type Terrain, type U
 import { baseRadius, unitHas } from '../../engine/rules';
 import { dist, formation } from '../../engine/geometry';
 import { isContainer } from '../../engine/terrain';
-import { num } from '../dom';
+import { esc, num } from '../dom';
 import { PAINTED, SPENT, loadModels } from './assets';
 import { SIDES } from '../colors';
 import { look } from './figure';
@@ -19,6 +19,7 @@ import { ROOM, type Solid } from './throw';
 import { clatter } from './dice';
 import { speaker } from '../sound';
 import { labelParts } from '../label';
+import type { Sign } from '../feats';
 import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
 import { surfaceAt } from '../sound/cues';
 import { Scenery } from './terrain';
@@ -49,6 +50,8 @@ export interface Marks {
   threats: Map<string, { melee: boolean; ranged: boolean }>;
   /** Who is attacking whom right now. */
   fight: Fight | null;
+  /** The caster of a spell and its targets, or the units that a special rule is about, by id. */
+  signs: Map<string, Sign> | null;
   /** A unit and what it should look at. */
   aim: { unit: string; at: Pt } | null;
 }
@@ -898,7 +901,7 @@ export class Table {
     }
     for (const [k, m] of this.minis) if (!live.has(k) && !m.dying) { m.dying = 0.001; m.move = null; }
     const f = marks.fight;
-    for (const m of this.minis.values()) this.outlines.set(m.group, f && (m.unit === f.from || m.unit === f.to) ? (state.units.find(u => u.id === m.unit)?.owner ? 1 : 0) : null);
+    for (const m of this.minis.values()) this.outlines.set(m.group, (f && (m.unit === f.from || m.unit === f.to)) || marks.signs?.has(m.unit) ? (state.units.find(u => u.id === m.unit)?.owner ? 1 : 0) : null);
     this.drawStream(f);
     this.drawObjectives(state);
     this.drawMarks(state, marks);
@@ -1091,7 +1094,7 @@ export class Table {
         this.tagBox.append(el);
         this.tags.set(u.id, el);
       }
-      el.className = ['tag', `p${u.owner ? 1 : 0}`, u.activated ? 'done' : '', k.rings.get(u.id) ?? '', u.shaken ? 'shaken' : '', k.fight && (k.fight.from === u.id || k.fight.to === u.id) ? 'duel' : ''].join(' ');
+      el.className = ['tag', `p${u.owner ? 1 : 0}`, u.activated ? 'done' : '', k.rings.get(u.id) ?? '', u.shaken ? 'shaken' : '', (k.fight && (k.fight.from === u.id || k.fight.to === u.id)) || k.signs?.has(u.id) ? 'duel' : ''].join(' ');
       el.innerHTML = labelParts(u, `${u.status === 'reserve' ? ' (reserve)' : ''}${u.shaken ? ' · Shaken' : ''}`) + (u.activated && u.status === 'board' ? TICK : '');
     }
     const signs = new Map([...k.threats].map(([id, t]) => [id, { kind: `${t.melee ? 'melee ' : ''}${t.ranged ? 'ranged' : ''}`, html: (t.ranged ? MARK.ranged : '') + (t.melee ? MARK.melee : '') }]));
@@ -1099,6 +1102,7 @@ export class Table {
       signs.set(k.fight.from, { kind: 'from', html: `<span class="role">${k.fight.melee ? 'Striking' : 'Shooting'}</span>` });
       signs.set(k.fight.to, { kind: 'to', html: '<span class="role to">Target</span>' });
     }
+    for (const [id, s] of k.signs ?? []) signs.set(id, { kind: `sign ${s.tone} ${s.text}`, html: `<span class="role sign ${s.tone}">${esc(s.text)}</span>` });
     // Nothing is left to point at once a unit is gone.
     for (const u of s.units) if (u.status === 'dead') signs.delete(u.id);
     for (const [id, el] of this.badges) if (!signs.has(id)) { el.remove(); this.badges.delete(id); }

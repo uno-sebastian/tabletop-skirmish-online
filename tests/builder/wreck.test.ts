@@ -5,6 +5,7 @@ import { playMatch } from '../../src/ai/match';
 import { BUILTIN } from '../../src/data/teams';
 import { choose, chosen } from '../../src/ui/colors';
 import { duel, fallen, fate } from '../../src/ui/rolls';
+import { ranks } from '../../src/ui/table/stage';
 import { cut, shards, wreckTime } from '../../src/ui/table/wreck';
 
 const model = () => { const g = new BoxGeometry(1, 2, 1, 2, 3, 2); g.setAttribute('color', new BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).fill(0.5), 3)); return g; };
@@ -30,6 +31,13 @@ describe('destroying a miniature', () => {
     const g = model(), all = shards(g, 9, () => (a = (a * 16807) % 2147483647) / 2147483647);
     expect(all.length).toBeGreaterThan(2);
     expect(all.reduce((s, x) => s + area(x.geo), 0)).toBeCloseTo(area(g), 4);
+  });
+  test('the survivors stand behind those that fall, and nobody is hidden right behind another', () => {
+    for (let lost = 1; lost <= 4; lost++) for (let left = 1; lost + left <= 5; left++) {
+      const at = ranks(lost, left), front = at.filter(p => !p.back), back = at.filter(p => p.back);
+      expect([front.length, back.length]).toEqual([lost, left]);
+      for (const b of back) for (const f of front) expect(Math.abs(b.x - f.x)).toBeGreaterThanOrEqual(0.5);
+    }
   });
   test('there is time to look at them first', () => { expect(wreckTime(1)).toBeGreaterThan(3500); expect(wreckTime(12)).toBeLessThan(7000); });
   test('losses in a melee are cut, shots break, and those who ran are left alone', () => {
