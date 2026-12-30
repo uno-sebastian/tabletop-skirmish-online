@@ -41,19 +41,25 @@ export function unitCard(d: UnitDef, u?: Unit, spells?: Spell[]): string {
 }
 
 /** What each special rule of a unit, its weapons and the spells on it does. A rule that comes with several numbers is told once, with an X. */
-export function rulesOf(d: UnitDef, boons: { n: string }[] = []): { title: string; text: string }[] {
+export const rulesOf = (d: UnitDef, boons: { n: string }[] = []) => explained([...d.rules, ...d.weapons.flatMap(w => w.rules), ...boons]);
+function explained(list: Rule[]): { title: string; text: string }[] {
   const all = new Map<string, Set<string>>();
-  for (const r of [...d.rules, ...d.weapons.flatMap(w => w.rules), ...boons] as Rule[]) all.set(r.n, (all.get(r.n) ?? new Set()).add(ruleText(r)));
+  for (const r of list) all.set(r.n, (all.get(r.n) ?? new Set()).add(ruleText(r)));
   return [...all].flatMap(([n, shown]) => {
     const e = explain(ALIASES[n] ?? n, shown.size === 1 ? [...shown][0] : n);
     return e ? [{ title: shown.size === 1 ? [...shown][0] : e.title, text: e.text }] : [];
   });
 }
 
+const powers = (rules: { title: string; text: string }[]) => (rules.length ? `<dl class="powers">${rules.map(r => `<div><dt data-plain>${esc(r.title)}</dt> <dd>${esc(r.text)}</dd></div>`).join('')}</dl>` : '');
+
+/** The card shown while the pointer is on the button of a spell. */
+export const spellCard = (x: Spell) => `<article class="card"><header><h3 data-plain>${esc(x.name)}</h3><span class="pts">${num(x.cost)} token${x.cost > 1 ? 's' : ''}</span></header>
+    <p>${spellText(x)}</p></article>${powers(explained(x.kind === 'hits' ? x.rules : [{ n: x.gives }]))}`;
+
 /** The card shown while the pointer is on a unit. It explains each rule right away. Other words have info boxes. */
 export function peekCard(u: Unit, spells: Spell[], note: string): string {
-  const rules = rulesOf(u.def, u.boons);
   return `${unitCard(u.def, u)}${note ? `<p class="far">${note}</p>` : ''}
-    ${rules.length ? `<dl class="powers">${rules.map(r => `<div><dt data-plain>${esc(r.title)}</dt> <dd>${esc(r.text)}</dd></div>`).join('')}</dl>` : ''}
+    ${powers(rulesOf(u.def, u.boons))}
     ${val(u.def, 'Caster') ? spellList(spells) : ''}`;
 }

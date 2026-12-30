@@ -20,6 +20,8 @@ import { openEditor } from './editor';
 import { closeGlossary, watchGlossary } from './glossary';
 import { speaker } from './sound';
 import { cryFor, moodOf } from './ponder';
+import { crumb, report, reports } from './crash';
+import { onProblems, problemsHtml } from './problems';
 import { colorPicker, wireColors } from './colors';
 
 const licence = (kind: string, version: string) => `<a href="https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/" target="_blank" rel="noopener">CC ${esc(kind)} ${version}</a>`;
@@ -42,6 +44,7 @@ const seed = () => crypto.getRandomValues(new Int32Array(1))[0];
 
 function screen(html: string, on: (act: string, id: string, el: HTMLElement) => void, cleanup: () => void = () => {}) {
   leave();
+  crumb('Screen', /<h1>(.*?)<\/h1>/.exec(html)?.[1] ?? '');
   closeGlossary();
   const ac = new AbortController();
   leave = () => { ac.abort(); cleanup(); leave = () => {}; };
@@ -83,7 +86,7 @@ function menu() {
       ${item('teams', 'Teams', 'Browse, change and import teams')}
       ${item('build', 'Build a new team', 'Pick units, weapons and rules')}
     </section></nav>
-    <footer>Unofficial fan project, not affiliated with or endorsed by OPR Games. Get the
+    <footer>${reports().length ? `<button class="quiet problems" data-act="problems">Problem reports (${reports().length})</button> ` : ''}Unofficial fan project, not affiliated with or endorsed by OPR Games. Get the
       <a href="https://www.onepagerules.com/games/grimdark-future-firefight" target="_blank" rel="noopener">free official rules</a>.
       <details class="credits" data-plain><summary>Miniatures and scenery by dutchmogul and others</summary>
         <p>By <a href="https://www.thingiverse.com/dutchmogul/designs" target="_blank" rel="noopener">dutchmogul</a> (Arian Croft, Ill Gotten Games) unless another maker is named. We changed them for this game:
@@ -97,6 +100,15 @@ function menu() {
     else if (act === 'join') join('');
     else if (act === 'teams') teams();
     else if (act === 'build') edit(blank());
+    else if (act === 'problems') problems();
+  });
+}
+
+/** Everything that has gone wrong in this browser, for passing on. */
+function problems() {
+  screen(page('Problem reports', problemsHtml()), (act, id, b) => {
+    if (act === 'menu') menu();
+    else if (onProblems(act, id, b)) problems();
   });
 }
 
@@ -195,6 +207,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
     let next: GameState, mood: ReturnType<typeof moodOf> = null;
     try { const a = foe.choose(was); next = reduce(was, a, 1); mood = moodOf(a, was); } catch (e) {
       console.error('AI chose an illegal action, using a safe one instead', e);
+      report(e, true);
       const s = ses.state, u = ready(s, 1)[0];
       next = reduce(s, s.active ? { t: 'end' } : s.phase === 'play' ? { t: 'activate', unit: u.id, action: 'hold' } : { t: 'pass' }, 1);
     }
@@ -274,7 +287,7 @@ function openHost(name: string, team: Team, map: string) {
       const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map);
       const commit = (s: GameState) => { ses!.state = s; net.sendState(s); view!.update(); };
       ses = {
-        mode: 'host', me: 0, state: fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)),
+        mode: 'host', me: 0, state: fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)), live: m => net.send({ t: 'live', m }),
         quit: menu,
         // seq keeps rising so both views notice the new game.
         rematch: () => { const seq = ses!.state.seq + 1; view!.destroy(); ses!.state = { ...fresh(), seq }; view = new GameView(root, ses!); net.sendState(ses!.state); },
@@ -285,7 +298,8 @@ function openHost(name: string, team: Team, map: string) {
       addEventListener('beforeunload', warnUnload);
       net.sendState(ses.state);
     },
-    rejoined: () => { if (ses) { ses.notice = ''; net.sendState(ses.state); view!.update(); } },
+    live: m => view?.overhear(m),
+    rejoined: () => { crumb('Guest is back'); if (ses) { ses.notice = ''; net.sendState(ses.state); view!.update(); } },
     action: (a, seq) => {
       if (!ses) return;
       const r = judgeGuest(ses.state, a, seq);
@@ -297,7 +311,7 @@ function openHost(name: string, team: Team, map: string) {
     },
     lost: () => { if (ses) { ses.notice = `${ses.state.names[1]} lost connection. Waiting for them to come back.`; view!.update(); } },
     left: () => { if (ses) { ses.notice = `${ses.state.names[1]} left the game.`; ses.ended = true; ses.rematch = null; removeEventListener('beforeunload', warnUnload); view!.update(); } },
-    error: why => { if (!ses) wait(`<p class="error" role="alert">${esc(why)}</p>`); },
+    error: why => { crumb('Connection', why); if (!ses) wait(`<p class="error" role="alert">${esc(why)}</p>`); },
   });
   screen(page('Host a game', '<div class="wait" aria-live="polite"><p>Getting a code...</p></div>'), (act, _, b) => {
     if (act === 'menu') menu();
@@ -335,6 +349,7 @@ function connect(code: string, name: string, team: Team) {
             reduce(ses!.state, a, 1); // Checks the rules locally first, for an instant error message.
             net.send(a, ses!.state.seq);
           },
+          live: m => net.live(m),
           quit: menu,
         };
         const stop = leave;
@@ -349,7 +364,8 @@ function connect(code: string, name: string, team: Team) {
       ses.notice = '';
       if (fresh) { view!.destroy(); view = new GameView(root, ses); } else view!.update();
     },
-    reject: why => view?.fail(why),
+    reject: why => { crumb('Host refused', why); view?.fail(why); },
+    live: m => view?.overhear(m),
     lost: () => { if (ses) { ses.notice = 'Connection lost. Trying to reconnect.'; view!.update(); } },
     ended: why => {
       removeEventListener('beforeunload', warnUnload);

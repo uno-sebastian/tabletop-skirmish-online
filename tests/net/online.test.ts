@@ -31,7 +31,7 @@ function table() {
       t.state = r.state;
       t.host.sendState(r.state);
     },
-    lost: () => log.push('lost'), left: () => log.push('left'), error: w => log.push(`error ${w}`),
+    live: m => log.push(`live ${m.k}`), lost: () => log.push('lost'), left: () => log.push('left'), error: w => log.push(`error ${w}`),
   };
   t.host = new Host(ev);
   return t;
@@ -41,7 +41,7 @@ function seat(code: string, name = 'Gia') {
   const g = { log, state: null as GameState | null, guest: null as unknown as Guest };
   const ev: GuestEvents = {
     state: s => { g.state = s; log.push('state'); }, reject: w => log.push(`reject ${w}`),
-    lost: () => log.push('lost'), ended: w => log.push(`ended ${w}`),
+    live: m => log.push(`live ${m.k}`), lost: () => log.push('lost'), ended: w => log.push(`ended ${w}`),
   };
   g.guest = new Guest(code, name, BUILTIN[1], ev);
   return g;
@@ -188,4 +188,16 @@ test('guests are never trusted', () => {
   expect(guestIdentity({ evil: 1 }, BUILTIN[0], 'Hal')!.name).toBe('Guest');
   expect(guestIdentity('Hal', BUILTIN[0], 'Hal')!.name).toBe('Hal 2');
   expect(guestIdentity('x'.repeat(500), BUILTIN[0], 'Hal')!.name).toHaveLength(20);
+});
+
+test('both players can watch each other, and nonsense is dropped', async () => {
+  const { t, g } = await connected();
+  t.host.send({ t: 'live', m: { k: 'done', seq: 1 } });
+  g.guest.live({ k: 'hand', key: [1, 1], how: 'board', x: 3, z: 4 });
+  // Longer than one message may be.
+  g.guest.live({ k: 'throw', key: [1, 1], board: true, n: 10, frames: 301, data: Array(101 * 70).fill(1234), knocks: [], bad: [], props: [] });
+  g.guest.live({ k: 'plan' } as never);
+  await wait();
+  expect(g.log.at(-1)).toBe('live done');
+  expect(t.log.slice(1)).toEqual(['live hand', 'live throw']);
 });

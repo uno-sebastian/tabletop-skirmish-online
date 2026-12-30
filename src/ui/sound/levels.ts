@@ -27,6 +27,8 @@ export const GROUPS: Group[] = [
   { id: 'whoosh', name: 'Banners', has: /^whoosh\./, base: 0.55, sample: 'whoosh.melee' },
   { id: 'wreck', name: 'Models destroyed', has: /^wreck\./, base: 0.6, sample: 'wreck.cut' },
   { id: 'jingle', name: 'Triumph and loss', has: /^(triumph|loss)$/, base: 0.65, sample: 'triumph' },
+  { id: 'turn', name: 'Your turn', has: /^turn$/, sample: 'turn' },
+  { id: 'note', name: 'Messages', has: /^note$/, sample: 'note' },
   { id: 'hum', name: 'AI thinking', has: /^hum$/, base: 1.2, sample: 'hum' },
   { id: 'cry', name: 'AI calling out', has: /^cry\./, base: 1.2, sample: 'cry.move.0' },
 ];

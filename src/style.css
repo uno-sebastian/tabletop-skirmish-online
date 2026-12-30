@@ -110,7 +110,11 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .keys dl { display: grid; grid-template-columns: auto auto; gap: .2rem .8rem; margin-top: .4rem; } .keys dt { font-weight: 600; } .keys dd { color: var(--fog); }
 .panel { top: 4.4rem; right: .75rem; bottom: .75rem; width: 21rem; overflow: auto; display: flex; flex-direction: column; gap: .7rem; background: var(--glass); border-radius: 6px; padding: .7rem; }
 .wide .panel { display: none; } .show-panel { top: 4.4rem; right: .75rem; min-height: 2.2rem; padding: .3rem .7rem; background: var(--glass); } .game:not(.wide) .show-panel { display: none; }
-.prompt { left: .75rem; bottom: .75rem; width: min(23rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 21rem); overflow: auto; background: var(--glass); border-radius: 6px; padding: .8rem; }
+/* Everything a player is asked to do happens in one place: choices, confirming, and throwing dice. */
+.dock { left: 50%; bottom: .75rem; width: min(38rem, 100vw - 1.5rem); translate: -50% 0; z-index: 3; display: grid; gap: .5rem; pointer-events: none; } .dock > * { pointer-events: auto; }
+@media (min-width: 60.01rem) { .game:not(.wide) .dock { left: calc(50% - 11rem); width: min(38rem, 100vw - 25rem); } }
+.tray:not(.rest, [hidden]) + .prompt { display: none; }
+.prompt { max-height: 45dvh; overflow: auto; background: var(--glass); border-radius: 6px; padding: .8rem; }
 .tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .tag { position: absolute; left: 0; top: 0; display: flex; align-items: stretch; font: 600 .78rem/1.25 var(--head); letter-spacing: .02em; color: #fff; white-space: nowrap; border-radius: 3px; overflow: hidden; background: #14171cb8; will-change: transform; }
 .tag i { font-style: normal; padding: .08rem .35rem; min-width: 1.2rem; text-align: center; } .tag b { padding: .08rem .4rem; font-weight: 600; }
@@ -160,6 +164,12 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 @media (prefers-reduced-motion: reduce) { .ponder * { animation: none !important; transition: none !important; } }
 
 /* A spell or special rules, called out at the top of the table. The units it is about are marked, so it must not cover them. */
+.turn { inset: 0; z-index: 6; pointer-events: none; display: grid; place-items: center; font: 700 clamp(3rem, 9vw, 6.5rem)/1 var(--head); color: var(--go); text-shadow: 0 .25rem 0 #0009, 0 0 3rem #000; animation: call 2.2s both; } .turn[hidden] { display: none; }
+@keyframes call { 0% { opacity: 0; scale: 1.5; } 12%, 70% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .turn { animation: none; } }
+.nudge { top: 4.4rem; left: 50%; translate: -50% 0; z-index: 4; pointer-events: none; background: #1d222bf7; border: 1px solid var(--go); border-radius: 6px; padding: .4rem 1rem; font: 600 1.25rem/1.2 var(--head); color: var(--go); animation: gloss .25s; } .nudge[hidden] { display: none; }
+@media (min-width: 60.01rem) { .game:not(.wide) .nudge { left: calc(50% - 11rem); } }
+@media (prefers-reduced-motion: reduce) { .nudge { animation: none; } }
 .feat { top: 4.4rem; left: 50%; translate: -50% 0; z-index: 5; width: max-content; max-width: min(34rem, 100vw - 1.6rem); } .feat[hidden] { display: none; } .feat.done { cursor: pointer; }
 .tale { display: grid; justify-items: center; gap: .3rem; text-align: center; background: #1d222bf7; border: 1px solid var(--line); border-top: 5px solid var(--c); border-radius: 6px; padding: .6rem 1.2rem .7rem; box-shadow: 0 .6rem 2rem #000a; animation: tale .25s both cubic-bezier(.2, 1.4, .4, 1); }
 .tale > small { font-size: .95rem; color: var(--lit); font-weight: 600; } .tale h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); line-height: 1; }
@@ -172,27 +182,28 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 @media (prefers-reduced-motion: reduce) { .tale, .tale * { animation: none !important; } }
 
 /* Dice tray */
-.tray { left: 50%; bottom: .75rem; width: min(36rem, 100vw - 1.5rem); translate: -50% 0; background: #1b1512f5; border-radius: 8px; padding: .5rem .6rem .4rem; border-top: 4px solid var(--fog); }
+.tray { background: #1b1512f5; border-radius: 8px; padding: .5rem .6rem .4rem; border-top: 4px solid var(--fog); }
 .tray.p0, .tray.p1 { border-color: var(--c); } .tray[hidden] { display: none; }
 .tray header { display: flex; align-items: center; gap: .5rem; min-height: 2.6rem; } .tray header p { flex: 1; line-height: 1.2; } .tray header b { font: 600 1.15rem/1.15 var(--head); } .tray header p > span { color: var(--fog); font-size: .9rem; display: block; }
 .tray [data-tray=throw] { display: none; } .tray.hand [data-tray=throw] { display: block; }
-.felt { aspect-ratio: 15 / 6.4; position: relative; touch-action: none; user-select: none; } .felt canvas { position: absolute; z-index: 1; max-width: none; pointer-events: none; } .hand .felt.over { cursor: grab; } .held .felt { cursor: grabbing !important; }
-.hint { display: none; position: absolute; z-index: 2; inset: auto 0 8%; text-align: center; color: var(--fog); pointer-events: none; } .hand:not(.held) .hint { display: block; }
+.felt { aspect-ratio: 15 / 6.4; position: relative; touch-action: none; user-select: none; } .felt canvas { position: absolute; z-index: 1; max-width: none; pointer-events: none; } .hand .felt.over { cursor: grab; } :root.gripping, .gripping * { cursor: none !important; }
+.hint { display: none; position: absolute; z-index: 2; inset: auto 0 8%; text-align: center; color: var(--fog); pointer-events: none; } .hand:not(.held) .hint, .theirs .hint { display: block; }
 .wells { list-style: none; display: grid; grid-template-columns: repeat(6, 1fr); padding: 0 1.2%; } .wells li { text-align: center; color: var(--fog); font: 600 1rem/1.5 var(--head); } .wells b { font-size: 1.25rem; font-weight: 600; } .wells .good { color: var(--go); } .wells span { margin-left: .3rem; }
 /* The rolls so far in a fight, above the tray. */
-.tray { transition: opacity .2s; } .tray.away { opacity: .3; }
-.tray.rest { width: auto; max-width: min(36rem, 100vw - 1.5rem); } .rest > :not(.clash) { display: none; }
+.tray { transition: opacity .2s; } .tray.away { opacity: .2; }
+.tray.rest { justify-self: center; max-width: 100%; } .rest > :not(.clash) { display: none; }
 .clash { display: grid; gap: .35rem; position: relative; padding-right: 2.2rem; } .clash:empty { display: none; } .tray:not(.rest) .clash { padding-bottom: .4rem; border-bottom: 1px solid #ffffff1f; }
 .clash button { position: absolute; right: -.2rem; top: -.25rem; min-height: 1.8rem; padding: .1rem .55rem; font-size: 1.2rem; }
 .exchange p { font: 600 .95rem/1.25 var(--head); } .exchange p { color: var(--lit); }
 .exchange div { display: flex; flex-wrap: wrap; gap: 3px; margin-top: .2rem; }
 .die { width: 1.65rem; height: 1.65rem; fill: var(--c, #5b6270); } .die rect { stroke: #ffffff66; } .die circle { fill: var(--on, #fbf3df); }
-.die.no { opacity: .3; width: 1.25rem; height: 1.25rem; align-self: center; }
+.die { transition: opacity .3s, scale .3s; } .die path { opacity: 0; }
+.die.no { opacity: .3; scale: .78; } .die.cut path, .die.stopped path { opacity: 1; }
 
 .die path { stroke: #14171c; stroke-width: 2.6; fill: none; } .die.no.cut { opacity: .5; }
-.fresh .die { animation: pop .28s both cubic-bezier(.2, 1.8, .4, 1); } .fresh .die.cut { animation-name: crack; }
+.fresh .die { animation: pop .28s both cubic-bezier(.2, 1.8, .4, 1); } .die.cut.now { animation: crack .28s both cubic-bezier(.2, 1.8, .4, 1); }
 @keyframes pop { from { scale: .2; opacity: 0; } }
-@keyframes crack { from { scale: 1.6; rotate: -25deg; opacity: 1; } }
+@keyframes crack { from { scale: 1.6; rotate: -25deg; opacity: 1; } to { scale: .78; opacity: .5; } }
 .wells { transition: opacity .2s; } .duel .wells { opacity: 0; }
 
 /* A fight starts */
@@ -226,6 +237,8 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .candle .flame { fill: #ffc95c; filter: drop-shadow(0 0 12px #ffb52e); transform-origin: 50% 40%; animation: snuff .9s both; } .candle .smoke { stroke: #aab3c0; stroke-dasharray: 60; animation: smoke 1.6s .8s both; }
 .fall { grid-template-columns: minmax(0, 1fr); }
 .float { width: min(100%, 60rem); height: clamp(8rem, 34vh, 19rem); } .float canvas { display: block; }
+/* Those who run away leave by the edge of the screen. */
+.fled .float { width: calc(100% + 2rem); }
 .fall:has(.float) .shield { width: clamp(3rem, 7vh, 4.5rem); } .fall:has(.float) .candle { height: clamp(3.5rem, 10vh, 5.5rem); } .fall:has(.float) h2 { font-size: clamp(2.6rem, min(11vw, 13vh), 6.5rem); }
 .fall .quip { font-size: 1.05rem; } .onward { animation: rise .5s 1.4s both; }
 @keyframes veil { 0%, 100% { opacity: 0; } 5%, 94% { opacity: 1; } }
@@ -265,13 +278,11 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 @keyframes rise { from { opacity: 0; translate: 0 1.5rem; } }
 @media (prefers-reduced-motion: reduce) { .bout, .bout *, .intro *, .fresh .die, .fall, .fall * { animation: none !important; } .candle .flame { opacity: 0; } }
 .aside { color: var(--fog); font-size: .92rem; }
-@media (min-width: 60.01rem) and (max-width: 97rem) { .game:not(.wide) .tray { left: calc(50% + .2rem); width: min(36rem, calc(100vw - 49.5rem)); min-width: 20rem; } }
 .prompt { display: grid; gap: .6rem; align-content: start; } .prompt h2 { font-size: 1.6rem; } .prompt h2.p0, .prompt h2.p1 { color: var(--lit); }
-.note { font-weight: 600; } .modes, .pick { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; } .modes button, .pick button { text-align: left; } .modes small, .pick small { display: block; }
+.note { font-weight: 600; } .modes, .pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; } .pick { grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); } .modes button, .pick button { text-align: left; } .modes small, .pick small { display: block; }
 .pick:empty { display: none; }
-.arranging .prompt { right: .75rem; width: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem .8rem; } .arranging .prompt > p:not(.note, .error) { flex: 1 1 16rem; }
+.arranging .prompt { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem .8rem; } .arranging .prompt > p:not(.note, .error) { flex: 1 1 16rem; }
 .arranging .prompt h2 { font-size: 1.35rem; } .arranging .prompt .error { order: -1; flex: 1 0 100%; } .arranging .prompt .pick { display: flex; flex-wrap: wrap; } .arranging .prompt .acts { margin-left: auto; }
-@media (min-width: 60.01rem) { .arranging:not(.wide) .prompt { right: 22.5rem; } }
 .detail { flex: none; }
 .legend { list-style: none; font-size: .92rem; display: grid; gap: .35rem; color: var(--fog); } .legend b { color: var(--pale); }
 .tabs { display: flex; gap: .4rem; flex: none; position: sticky; top: 0; z-index: 1; background: #1d222b; border-radius: 4px; } .tabs .hide { margin-left: auto; } .tabs button { min-height: 2.2rem; padding: .3rem .7rem; }
@@ -280,6 +291,14 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 .log .bad { font-weight: 600; } .log .round-head { font: 600 1.15rem/1.2 var(--head); border: 0; padding: .7rem 0 .3rem; color: var(--go); }
 .dice { display: flex; flex-wrap: wrap; gap: 3px; margin-top: .25rem; } .dice i { font: 600 .85rem/1.35rem var(--head); width: 1.35rem; text-align: center; border-radius: 3px; background: var(--line); }
 .dice .ok { background: var(--pale); color: var(--ink); } .dice .no { color: var(--fog); }
+.say { flex: none; display: grid; grid-template-columns: 1fr auto; gap: .4rem; position: sticky; bottom: 0; background: #1d222b; border-radius: 4px; } .say[hidden] { display: none; } .say small { grid-column: 1 / -1; } .say small:empty { display: none; }
+/* Messages from the other player lie on top of everything, even of dialogs. */
+.game > .notes { position: fixed; inset: 4.4rem auto auto .75rem; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; width: min(20rem, 100vw - 1.5rem); display: none; gap: .5rem; } .game > .notes:popover-open { display: grid; }
+.note { background: #1d222bfa; border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 6px; padding: .6rem .8rem; box-shadow: 0 .6rem 2rem #000a; animation: note .35s both cubic-bezier(.2, 1.6, .4, 1); } .note b { color: var(--lit); } .note p { font-size: 1.1rem; overflow-wrap: anywhere; } .note .acts { margin-top: .4rem; } .note button { min-height: 2rem; padding: .2rem .7rem; }
+@keyframes note { from { opacity: 0; translate: -2rem 0; } }
+@media (prefers-reduced-motion: reduce) { .note { animation: none; } }
+.crash { position: fixed; inset: .75rem auto auto 50%; translate: -50% 0; margin: 0; width: min(30rem, 100vw - 1.5rem); background: #1d222b; color: var(--pale); border: 1px solid var(--red-lit); border-radius: 6px; padding: .8rem 1rem; box-shadow: 0 .6rem 2rem #000a; z-index: 70; } .crash b { font: 600 1.3rem/1.2 var(--head); } .crash p { margin: .3rem 0; overflow-wrap: anywhere; }
+.problem pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; max-height: 16rem; overflow: auto; background: var(--ink); padding: .6rem; border-radius: 4px; }
 .roster { display: grid; gap: .3rem; margin: .4rem 0 1rem; } .roster button { text-align: left; } .roster .dead { opacity: .5; text-decoration: line-through; }
 
 .spells { margin: .3rem 0; padding-left: 1.2rem; display: grid; gap: .35rem; }
@@ -287,12 +306,12 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 @media (max-width: 60rem) {
   .side small { display: none; } .bar { flex-wrap: wrap; gap: .3rem; left: .4rem; right: .4rem; top: .4rem; } .round { font-size: 1rem; padding: .6rem; } .side b { font-size: 1.2rem; min-width: 1.6rem; } .side span { font-size: .9rem; }
   .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; } .tools .sound, .tools .pair:has([data-act=undo]) { order: -1; flex: none; } .mixer { left: .4rem; right: .4rem; width: auto; top: 6.2rem; max-height: 55dvh; }
-  .prompt { left: .4rem; bottom: .4rem; width: calc(100vw - .8rem); max-height: 38dvh; padding: .6rem; } .prompt h2 { font-size: 1.3rem; }
-  .arranging .prompt { right: .4rem; width: auto; padding: .5rem .6rem; gap: .4rem .6rem; }
+  .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .modes, .pick { grid-template-columns: 1fr 1fr; } .prompt h2 { font-size: 1.3rem; }
+  .arranging .prompt { padding: .5rem .6rem; gap: .4rem .6rem; }
   .show-panel { right: .4rem; top: 6.2rem; }
   .ponder { left: .8rem; top: 6.2rem; translate: none; } .doodle { height: 5.6rem; } .ponder p { font-size: 1.05rem; padding: .3rem .7rem; } .cry p { font-size: 1.4rem; }
+  .nudge { top: 6.2rem; }
   .feat { top: 6.2rem; width: calc(100vw - .8rem); max-width: none; } .tale { padding: .4rem .7rem .5rem; } .tale li, .tale .who { font-size: .98rem; } .verdict { font-size: 1.25rem; }
   .panel { right: .4rem; top: 6.2rem; bottom: auto; width: min(23rem, calc(100vw - .8rem)); max-height: 55dvh; z-index: 4; }
-  .tray { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; }
   .keys { display: none; }
 }

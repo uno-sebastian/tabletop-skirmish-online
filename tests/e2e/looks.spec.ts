@@ -63,7 +63,7 @@ test('the sound window: sliders for each kind of sound, which are kept', async (
   const open = page.locator('[data-act=mixer]').first(), box = page.getByRole('dialog', { name: 'Sound levels' });
   await expect(box).toBeHidden();
   await open.click();
-  await expect(box.getByRole('slider')).toHaveCount(23);
+  await expect(box.getByRole('slider')).toHaveCount(25);
   const heard = () => page.evaluate(() => (window as any).speaker.heard as string[]);
   await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
   await box.getByLabel('Dice throws').fill('50');
@@ -110,7 +110,7 @@ test('resting on a unit, or on a button for one, shows what it can do', async ({
   await expect(target).not.toContainText('wounds left');
   await expect(page.locator('.prompt')).not.toContainText('about');
   await target.hover();
-  // Beside the panel, not over its other buttons.
+  // Beside the choices, not over the other buttons or the table's near edge.
   await expect.poll(async () => {
     const [a, b] = [await card.boundingBox(), await page.locator('.prompt').boundingBox()];
     return !!a && !!b && a.x >= b.x + b.width && a.x < b.x + b.width + 40;

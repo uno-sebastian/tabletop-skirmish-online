@@ -1,7 +1,7 @@
 import {
-  ACESFilmicToneMapping, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide,
+  ACESFilmicToneMapping, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Euler,
   Fog, Group, HemisphereLight, LatheGeometry, MOUSE, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
-  Raycaster, SRGBColorSpace, Scene, Spherical, TOUCH, Vector2, Vector3, WebGLRenderer,
+  Quaternion, Raycaster, SRGBColorSpace, Scene, Spherical, TOUCH, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BOARD, ZONE, type GameState, type Player, type Pt, type Terrain, type Unit } from '../../engine/types';
@@ -14,16 +14,19 @@ import { SIDES } from '../colors';
 import { look } from './figure';
 import { STEP, calm, weak } from './device';
 import { BoardDice } from './boarddice';
+import type { Movable } from './terrain';
 import { Outlines } from './outline';
-import { ROOM, type Solid } from './throw';
-import { clatter } from './dice';
+import { clatter, onPage } from './dice';
 import { speaker } from '../sound';
 import { labelParts } from '../label';
 import type { Sign } from '../feats';
+import { HOPS, hold } from './flee';
 import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
 import { surfaceAt } from '../sound/cues';
 import { Scenery } from './terrain';
 
+/** How fast a unit runs off the table, in inches a second, and how far past the edge it gets before the hand takes it away. */
+const DASH = 15, AWAY = 6;
 /** What `drag` and `canDrag` call the objective that is about to be placed. */
 export const OBJECTIVE = '@objective';
 
@@ -37,7 +40,7 @@ export interface Fight { from: string; to: string; melee: boolean }
 export interface Marks {
   rings: Map<string, Ring>;
   /** Models shown somewhere other than where the rules have them: a move being planned. `held` means in the player's hand. */
-  pose: { unit: string; to: Pt; route: Pt[] | null; bad: boolean; held: boolean; /** Someone else's move being played out, so it leaves a trail. */ walk?: boolean } | null;
+  pose: { unit: string; to: Pt; route: Pt[] | null; bad: boolean; held: boolean; /** Someone else's move being played out, so it leaves a trail. */ walk?: boolean; /** In the other player's hand. News of it comes in steps, so it glides from one to the next. */ far?: boolean } | null;
   reach: { at: Pt[]; color: string }[];
   circles: { at: Pt; r: number; color: string }[];
   tape: Tape | null;
@@ -52,6 +55,8 @@ export interface Marks {
   fight: Fight | null;
   /** The caster of a spell and its targets, or the units that a special rule is about, by id. */
   signs: Map<string, Sign> | null;
+  /** Units that have just run away, by id. They leave the table on foot instead of falling over. */
+  fled: Set<string> | null;
   /** A unit and what it should look at. */
   aim: { unit: string; at: Pt } | null;
 }
@@ -72,6 +77,12 @@ interface Mini {
   goal: Vector3; turn: number;
   move: { path: Vector3[]; legs: Leg[]; t: number; /** In seconds, all legs together. */ dur: number; lift: number; /** Goes on foot instead of being lifted. */ foot: boolean; /** When its next step sounds, and the time between two. */ next: number; stride: number } | null;
   dying: number;
+  /** Runs off the table that way, in inches a second. `n` counts its hops, below zero while it waits for its turn. */
+  flight: { x: number; z: number; turn: number; n: number } | null;
+  /** Follows the other player's hand. */
+  chase: boolean;
+  /** How it stood before dice knocked it over. */
+  stood: { p: Vector3; q: Quaternion; /** Its turn is only ever read from these angles, which can't be worked out again from `q`. */ r: Euler } | null;
 }
 
 /** The signs above enemies that can be charged or shot. */
@@ -300,8 +311,9 @@ export class Table {
     this.scenery = new Scenery(state.terrain);
     scene.add(this.scenery.group, this.tokens, this.marks);
     this.dice = new BoardDice({
-      scene, solids: () => this.solids(), touch: () => this.touch(),
+      scene, props: () => this.props(), touch: () => this.touch(),
       knock: list => clatter(list, 30, k => ({ sound: `die.${this.surface({ x: k.x, y: k.z })}`, pan: this.pan({ x: k.x, y: k.z }) })),
+      toppled: (x, z) => speaker.play(`topple.${this.surface({ x, y: z })}`, { gain: 0.6, pan: this.pan({ x, y: z }) }),
       over: (x, z) => Math.max(1, ...[[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].map(([a, b]) => this.scenery.clearance({ x: x + a, y: z + b }))),
     });
 
@@ -593,16 +605,28 @@ export class Table {
     const { origin: o, direction: d } = this.ray.ray, t = d.y < -0.01 ? Math.min(400, (y - o.y) / d.y) : 400, keep = (v: number) => (free ? v : Math.max(-5, Math.min(BOARD + 5, v)));
     return { x: keep(o.x + d.x * t), z: keep(o.z + d.z * t) };
   }
-  /** Everything dice can bounce off: the table and its edges, scenery and miniatures. */
-  private solids(): Solid[] {
-    const h = BOARD / 2, out: Solid[] = [{ x: h, y: ROOM / 2, z: h, hx: h, hy: -ROOM / 2, hz: h, floor: true }];
-    for (const e of [-1, 1]) {
-      const side = h + e * (h + FRAME / 2), shelf = h + e * (h + FRAME + SIDE / 2);
-      out.push({ x: h, y: -0.65, z: side, hx: h + FRAME, hy: 0.95, hz: FRAME / 2, floor: true }, { x: side, y: -0.65, z: h, hx: FRAME / 2, hy: 0.95, hz: h, floor: true },
-        { x: h, y: -0.85, z: shelf, hx: h, hy: 0.75, hz: SIDE / 2, floor: true });
+  /** Where a spot is on the page, and how many pixels an inch measures there. */
+  seen(p: Vector3) { return onPage(p, this.camera, this.renderer.domElement); }
+  /** Which way the camera is turned around the table. */
+  get yaw() { return this.orbit.getAzimuthalAngle(); }
+  /** Everything dice can knock over: scenery, and the miniatures on the table. */
+  private props(): Movable[] {
+    const out = [...this.scenery.props()];
+    for (const [key, m] of this.minis) {
+      const { r, tall, group: g } = m, { x, y, z } = m.goal, c = tall * 0.3;
+      if (m.dying || x < 0 || z < 0 || x > BOARD || z > BOARD) continue;
+      out.push({
+        key, x, y: y + c, z, mass: Math.max(0.35, Math.min(4, r * r * tall)),
+        // A wide base and a slim figure, so one that has fallen lies on the edge of its base.
+        parts: [{ x: 0, y: 0.065 - c, z: 0, hx: r * 0.85, hy: 0.065, hz: r * 0.85 }, { x: 0, y: tall / 2 - c, z: 0, hx: r * 0.5, hy: tall / 2, hz: r * 0.5 }],
+        show: (p, q) => {
+          if (!p) { if (m.stood) { g.position.copy(m.stood.p); g.rotation.copy(m.stood.r); m.stood = null; } return; }
+          m.stood ??= { p: g.position.clone(), q: g.quaternion.clone(), r: g.rotation.clone() };
+          g.quaternion.multiplyQuaternions(q, m.stood.q);
+          g.position.set(0, -c, 0).applyQuaternion(q).add(p);
+        },
+      });
     }
-    out.push(...this.scenery.solids());
-    for (const m of this.minis.values()) if (!m.dying) out.push({ x: m.goal.x, y: m.goal.y + m.tall / 2, z: m.goal.z, hx: m.r * 0.8, hy: m.tall / 2, hz: m.r * 0.8 });
     return out;
   }
 
@@ -693,7 +717,7 @@ export class Table {
   private easeOff() {
     this.slow = 0;
     this.cut++;
-    this.renderer.setPixelRatio(1);
+    this.renderer.setPixelRatio(Math.min(1, devicePixelRatio));
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
@@ -747,6 +771,7 @@ export class Table {
     let moving = false;
     for (const [k, m] of this.minis) {
       const g = m.group;
+      if (m.flight) { moving = true; if (this.runOff(m, dt)) { this.scene.remove(g); this.minis.delete(k); } continue; }
       if (m.dying) {
         // Tips over, lies there for a moment, then sinks away.
         m.dying += dt / (calm() ? 0.01 : 1);
@@ -758,6 +783,8 @@ export class Table {
         if (m.dying > 1.1) { this.scene.remove(g); this.minis.delete(k); }
         continue;
       }
+      // Lies where the dice left it, until it is put back.
+      if (m.stood) continue;
       if (m.move) {
         const v = m.move;
         v.t = Math.min(1, v.t + dt / v.dur);
@@ -777,6 +804,11 @@ export class Table {
         if (v.t === 1) { m.move = null; g.position.copy(m.goal); this.setDown({ x: m.goal.x, y: m.goal.z }, m.index ? 0.3 : 0.8, m.index * 0.035); }
         moving = true;
       }
+      if (m.chase) {
+        g.position.lerp(m.goal, 1 - Math.exp(-dt * 14));
+        if (g.position.distanceTo(m.goal) < 0.01) { g.position.copy(m.goal); m.chase = false; }
+        moving = true;
+      }
       const d = wrap(m.turn - g.rotation.y);
       if (Math.abs(d) > 0.004) { g.rotation.y += d * Math.min(1, dt * 9); moving = true; }
     }
@@ -788,6 +820,29 @@ export class Table {
     }
     if (moving) this.touch();
     if (this.waiting.length && !this.busy()) this.waiting.splice(0).forEach(f => f());
+  }
+  /** One moment of a miniature being walked off the table. Returns true once it is out of the picture. */
+  private runOff(m: Mini, dt: number): boolean {
+    const f = m.flight!, g = m.group, was = Math.floor(f.n), at = m.goal;
+    f.n += dt * HOPS;
+    if (f.n < 0) return false;
+    at.x += f.x * dt;
+    at.z += f.z * dt;
+    const p = { x: at.x, y: at.z }, past = Math.max(-at.x, at.x - BOARD, -at.z, at.z - BOARD), ground = past < 0 ? this.scenery.stand(p, m.r) : 0;
+    // Up and down whatever is in the way, without a jolt. At the end the hand takes it away.
+    at.y += (ground - at.y) * (1 - Math.exp(-dt * 14));
+    const off = Math.max(0, past - AWAY);
+    g.position.set(at.x, at.y + off * 1.5, at.z);
+    g.scale.setScalar(Math.max(0.001, 1 - off / 4));
+    hold(g, f.n, f.turn, Math.min(0.5, m.tall * 0.3));
+    if (Math.floor(f.n) > was && m.index < 2) speaker.play(`step.${this.surface(p)}`, { gain: m.index ? 0.45 : 0.8, pan: this.pan(p) });
+    const v = g.position.clone().project(this.camera);
+    return off >= 4 || Math.abs(v.x) > 1.15 || Math.abs(v.y) > 1.2;
+  }
+  /** Which way a unit runs: over its own edge or a side, whichever is nearest. */
+  private flight(m: Mini, owner: Player) {
+    const { x, z } = m.goal, home = owner ? z : BOARD - z, side = Math.min(x, BOARD - x), way = home <= side ? { x: 0, z: owner ? -1 : 1 } : { x: x < BOARD / 2 ? -1 : 1, z: 0 };
+    return { x: way.x * DASH, z: way.z * DASH, turn: Math.atan2(way.x, way.z) };
   }
   private endTrail(t: { mesh: Mesh }) {
     this.scene.remove(t.mesh);
@@ -815,7 +870,7 @@ export class Table {
     group.userData = { hit, top, body: geo ? body : null };
     group.rotation.y = u.owner ? 0 : Math.PI;
     this.scene.add(group);
-    return { group, unit: u.id, index, r, tall, goal: new Vector3(), turn: group.rotation.y, move: null, dying: 0 };
+    return { group, unit: u.id, index, r, tall, goal: new Vector3(), turn: group.rotation.y, move: null, dying: 0, flight: null, chase: false, stood: null };
   }
 
   /** Units not on the board yet stand on the shelf at their own side. */
@@ -825,8 +880,7 @@ export class Table {
       const list = s.units.filter(u => u.owner === p && (u.status === 'waiting' || u.status === 'reserve'));
       const wide = list.map(u => { const f = formation({ x: 0, y: 0 }, u.def.models, baseRadius(u.def)); const x = f.map(k => k.x), r = baseRadius(u.def); return { u, f, lo: Math.min(...x) - r, hi: Math.max(...x) + r }; });
       const total = wide.reduce((a, w) => a + w.hi - w.lo, 0), room = 32, gap = Math.max(0.3, Math.min(4.5, (room - total) / Math.max(1, wide.length - 1)));
-      // Kept to that player's right, because the panel with their choices covers the left of the shelf.
-      let x = p ? 1 : BOARD - 1 - total - gap * (wide.length - 1);
+      let x = (BOARD - total - gap * (wide.length - 1)) / 2;
       const z = p ? -FRAME - SIDE / 2 : BOARD + FRAME + SIDE / 2;
       for (const w of wide) {
         const mid = w.f.reduce((a, k) => a + k.y, 0) / w.f.length;
@@ -873,6 +927,8 @@ export class Table {
         else if (off) m.turn = u.owner ? 0 : Math.PI;
         if (goal.distanceTo(m.goal) < 0.01 && !fresh) return;
         m.goal.copy(goal);
+        m.chase = !!pose?.held && !!pose.far && !first && !fresh && !quick;
+        if (m.chase) { m.move = null; return; }
         if (first || fresh || quick || pose?.held) {
           m.move = null;
           m.group.position.copy(goal);
@@ -899,7 +955,15 @@ export class Table {
         if (walks && !pose && i < 2 && goal.y - now.y > STEEP) for (let k = 0; k < 4; k++) speaker.play(`climb.${this.surface(p) === 'metal' ? 'metal' : 'wood'}`, { gain: i ? 0.45 : 0.8, pan: this.pan(p), delay: 0.15 + k * RUNG_TIME + i * 0.07 });
       });
     }
-    for (const [k, m] of this.minis) if (!live.has(k) && !m.dying) { m.dying = 0.001; m.move = null; }
+    const gone = [...this.minis].filter(([k, m]) => !live.has(k) && !m.dying).map(([, m]) => m), ways = new Map<string, ReturnType<Table['flight']>>();
+    for (const m of gone) {
+      m.dying = 0.001;
+      m.move = null;
+      if (quick || !marks.fled?.has(m.unit)) continue;
+      // The whole unit goes the same way.
+      if (!ways.has(m.unit)) ways.set(m.unit, this.flight(m, state.units.find(u => u.id === m.unit)?.owner ?? 0));
+      m.flight = { ...ways.get(m.unit)!, n: -m.index * 0.6 };
+    }
     const f = marks.fight;
     for (const m of this.minis.values()) this.outlines.set(m.group, (f && (m.unit === f.from || m.unit === f.to)) || marks.signs?.has(m.unit) ? (state.units.find(u => u.id === m.unit)?.owner ? 1 : 0) : null);
     this.drawStream(f);
@@ -917,6 +981,7 @@ export class Table {
       const m = this.minis.get(`${id}/${i}`);
       if (!m) return;
       m.move = null;
+      m.chase = false;
       m.goal.set(num(p.x), this.scenery.stand(p, m.r), num(p.y));
       m.group.position.copy(m.goal);
     });

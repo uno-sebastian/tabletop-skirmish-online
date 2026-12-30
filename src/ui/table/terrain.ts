@@ -1,12 +1,12 @@
 import {
   BoxGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DodecahedronGeometry, Group, InstancedMesh, LatheGeometry, Mesh,
-  MeshStandardMaterial, Object3D, Raycaster, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type BufferGeometry, type Material,
+  Matrix4, MeshStandardMaterial, Object3D, Quaternion, Raycaster, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import type { Pt, Terrain } from '../../engine/types';
 import { RUINS, TOWERS, isContainer } from '../../engine/terrain';
 import { levelAt, ptInside } from '../../engine/geometry';
 import { num } from '../dom';
-import type { Solid } from './throw';
+import type { Prop, Solid } from './throw';
 import { MINES, PAINTED, PLANTS, ROCKS, boxOf, containerOf, heightMap, sceneryGeometry } from './assets';
 
 /** Thickness of the clear plastic that mines stand on. */
@@ -64,6 +64,11 @@ function many(geo: BufferGeometry, m: Material, items: Item[]): InstancedMesh {
   return o;
 }
 
+/** A prop that can be drawn somewhere else for a while. Without a place it goes back to where it belongs. */
+export interface Movable extends Prop { show(p: Vector3 | null, q: Quaternion): void }
+/** Dice are heavy next to hollow scenery, so even a building can be shoved, but only a small piece goes flying. */
+const weight = (volume: number) => Math.max(0.8, Math.min(9, 0.7 + volume * 0.025));
+
 const shade = (hex: string, by: number) => new Color(hex).offsetHSL(0, 0, by);
 
 /** Everything standing on the board. Pieces come from the game state, which another player may have sent. */
@@ -84,14 +89,14 @@ export class Scenery {
     cap: new LatheGeometry([[0, 0.42], [0.35, 0.36], [0.72, 0.2], [0.98, -0.05], [1, -0.16], [0.7, -0.1], [0.2, -0.02], [0, 0]].map(([x, y]) => new Vector2(x, y)).reverse(), 16),
   };
 
-  private boxes: Solid[] | null = null;
+  private things: Movable[] | null = null;
 
   constructor(private pieces: Terrain[]) { this.build(); }
 
   /** Called again once the models have arrived. */
   build() {
     this.clear();
-    this.boxes = null;
+    this.things = null;
     for (const t of this.pieces) {
       const g = new Group();
       g.position.set(num(t.x), 0, num(t.y));
@@ -351,29 +356,59 @@ export class Scenery {
     return h;
   }
 
-  /** Boxes in the shape of the scenery, for dice to bounce off. Small stones and mines are left out. */
-  solids(): Solid[] {
-    if (this.boxes) return this.boxes;
-    const out: Solid[] = [];
+  /** Everything that dice can knock over. Small stones and mines are left out: dice roll over them. */
+  props(): Movable[] {
+    if (this.things) return this.things;
+    const out: Movable[] = [];
     this.pieces.forEach((t, i) => {
-      const x = num(t.x), z = num(t.y), hx = num(t.hw), hz = num(t.hh), h = num(t.h);
-      if (t.kind === 'high') out.push({ x, y: h / 2, z, hx, hy: h / 2, hz });
-      else if (t.kind === 'woods') {
-        const k = new Object3D(), size = new Vector3();
-        for (const stems of this.group.children[i]?.children ?? []) {
-          if (!(stems instanceof InstancedMesh) || stems.geometry === this.geos.cap) continue;
-          stems.geometry.computeBoundingBox();
-          stems.geometry.boundingBox!.getSize(size);
-          for (let j = 0; j < stems.count; j++) {
-            stems.getMatrixAt(j, k.matrix);
-            k.matrix.decompose(k.position, k.quaternion, k.scale);
-            const h = k.scale.y * size.y, thick = k.scale.x * size.x * 0.3;
-            if (h > 1.5) out.push({ x: x + k.position.x, y: h / 2, z: z + k.position.z, hx: thick, hy: h / 2, hz: thick });
-          }
-        }
-      } else if (t.kind === 'ruin') this.walls(this.group.children[i], x, z, hx, hz, out);
+      const x = num(t.x), z = num(t.y), hx = num(t.hw), hz = num(t.hh), h = num(t.h), g = this.group.children[i], key = `t${i}`;
+      if (!g) return;
+      const whole = (y: number) => (p: Vector3 | null, q: Quaternion) => {
+        if (!p) { g.position.set(x, 0, z); g.quaternion.identity(); return; }
+        g.quaternion.copy(q);
+        g.position.set(0, -y, 0).applyQuaternion(q).add(p);
+      };
+      if (t.kind === 'high') out.push({ key, x, y: h * 0.4, z, mass: weight(4 * hx * hz * h), parts: [{ x: 0, y: h * 0.1, z: 0, hx, hy: h / 2, hz }], show: whole(h * 0.4) });
+      else if (t.kind === 'woods') this.plants(g, key, x, z, out);
+      else if (t.kind === 'ruin') {
+        const walls: Solid[] = [];
+        this.walls(g, x, z, hx, hz, walls);
+        if (!walls.length) return;
+        const y = 0.7;
+        out.push({ key, x, y, z, mass: weight(walls.reduce((s, w) => s + 8 * w.hx * w.hy * w.hz, 0)), foot: { hx, hz }, parts: walls.map(w => ({ ...w, x: w.x - x, y: w.y - y, z: w.z - z })), show: whole(y) });
+      }
     });
-    return (this.boxes = out);
+    return (this.things = out);
+  }
+  /** Every tall plant of a wood falls on its own. */
+  private plants(g: Object3D, key: string, x: number, z: number, out: Movable[]) {
+    const k = new Object3D(), size = new Vector3(), sets = g.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
+    sets.forEach((stems, s) => {
+      if (stems.geometry === this.geos.cap) return;
+      stems.geometry.computeBoundingBox();
+      stems.geometry.boundingBox!.getSize(size);
+      // A drawn plant is a stem and the cap on it.
+      const parts = stems.geometry === this.geos.stem ? [stems, ...sets.filter(o => o.geometry === this.geos.cap)] : [stems];
+      for (let j = 0; j < stems.count; j++) {
+        stems.getMatrixAt(j, k.matrix);
+        k.matrix.decompose(k.position, k.quaternion, k.scale);
+        const h = k.scale.y * size.y, thick = k.scale.x * size.x * 0.3;
+        if (h <= 1.5) continue;
+        const rest = parts.map(o => { const m = new Matrix4(); o.getMatrixAt(j, m); return m; }), px = k.position.x, pz = k.position.z, y = h * 0.4, go = new Matrix4(), one = new Vector3(1, 1, 1);
+        out.push({
+          key: `${key}.${s}.${j}`, x: x + px, y, z: z + pz, mass: 0.7, parts: [{ x: 0, y: h * 0.1, z: 0, hx: thick, hy: h / 2, hz: thick }],
+          show: (p, q) => parts.forEach((o, i) => {
+            // Turned around its middle, in the coordinates of the wood.
+            const m = rest[i].clone();
+            if (p) m.premultiply(go.makeTranslation(-px, -y, -pz)).premultiply(go.compose(new Vector3(p.x - x, p.y, p.z - z), q, one));
+            o.setMatrixAt(j, m);
+            o.instanceMatrix.needsUpdate = true;
+            // It may have flown out of the space that this wood is known to fill.
+            o.frustumCulled = false;
+          }),
+        });
+      }
+    });
   }
   /** Feels out a ruin from above every half inch, and joins neighbours of the same height into longer boxes. */
   private walls(piece: Object3D | undefined, x: number, z: number, hx: number, hz: number, out: Solid[]) {

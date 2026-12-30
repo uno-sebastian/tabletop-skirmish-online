@@ -5,7 +5,7 @@ import { expect, type Page } from '@playwright/test';
  * don't wait for animations.
  */
 export function strict(page: Page, dice: 'off' | 'auto' | 'throw' = 'off') {
-  page.addInitScript(d => { localStorage.setItem('wargame.dice', d); localStorage.setItem('wargame.panel', 'open'); }, dice);
+  page.addInitScript(d => { localStorage.setItem('wargame.test.dice', d); localStorage.setItem('wargame.panel', 'open'); }, dice);
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   return () => expect(errors).toEqual([]);

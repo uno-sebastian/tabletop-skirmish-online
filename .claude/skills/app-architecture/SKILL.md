@@ -52,6 +52,11 @@ earlier state at once, without playing anything out. The toggle is `wargame.undo
 - PeerJS closes the connection on a JSON message over about 16 KB, and a state is bigger than that. Send with `post()`, which
   splits long messages. The fake peer in the tests has the same limit.
 - Heartbeats find dead links in about 14 seconds. The guest retries for 90 seconds using a secret token to reclaim its seat.
+- Players watch each other through `live` messages (`src/net/live.ts`), sent straight between the browsers like everything else. They are only for show:
+  `cleanLive` rebuilds each one, nothing in the game depends on them, and older versions ignore them. `GameView.share` sends the plan (unit in hand, where, which
+  action) about 15 times a second at most, and `showPlan` draws it. The route is worked out again by the watcher, never sent.
+- Everyone's dice are thrown on their owner's screen. The other browser gets the hand and then the whole throw (`table/replay.ts`), and `DiceTray.watch` waits for it.
+  A `done` message says that a player has seen a step to its end, so no more throws for it will come. If they can't come (`over`, `alone`), the dice are thrown locally.
 - `VITE_PEER=localhost:9100` points at a local PeerJS server. The browser tests use this.
 
 ## The table
@@ -65,10 +70,11 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `maps.ts` | The map picker and its previews |
 | `table/terrain.ts` | A model for each piece of terrain, and how high a miniature stands on it |
 | `table/assets.ts` | Loads and paints the OBJ files. A missing file becomes a stand-in shape |
-| `table/dice.ts`, `table/throw.ts` | The dice tray. `Dice` in `throw.ts` is live physics while the dice lie or are held. `fling` then works out the whole throw at once, and gives each die an extra turn as it leaves the hand so it lands on the engine's roll. Dice thrown for the player (`simulate`) whirl about three times as much as by hand; "Throw for me" shakes them first (`shaking`, `Dice.jolt`). Physics never sees the rolled values, which is why `simulate` may pick the tidiest of three goes. `tests/rules/dice.test.ts` checks that the rolls themselves are fair |
+| `table/dice.ts`, `table/throw.ts` | The dice tray. `Dice` in `throw.ts` is live physics while the dice lie or are held. `fling` then works out the whole throw at once, and gives each die an extra turn as it leaves the hand so it lands on the engine's roll. Dice thrown for the player (`simulate`) whirl about three times as much as by hand; "Throw for me" shakes them first (`shaking`, `Dice.jolt`). Physics never sees the rolled values, which is why `Dice.toss` may pick the tidiest of three goes. `tests/rules/dice.test.ts` checks that the rolls themselves are fair |
 | `table/duel.ts` | Hits and block dice fighting it out in the tray after a block roll. Only for show: `broken` in `rolls.ts` says which dice fail |
 | `table/outline.ts` | Outlines around the two units in a fight, drawn with the stencil buffer |
-| `table/boarddice.ts` | The same dice thrown over the battlefield. `Table.solids()` gives them boxes to bounce off |
+| `table/grip.ts` | The hand that holds the dice, in page pixels. Pure. In the tray it moves further than the pointer (`GAIN`), and the tray's edge holds it back unless it swings fast. The throw is measured from its trail, not from the pointer |
+| `table/boarddice.ts` | The same dice thrown over the battlefield, with the same invisible walls as the tray. `Table.props()` gives them miniatures and scenery (`Scenery.props()`) to knock over. Each `Prop` sleeps until it is hit, its path is recorded in `Throw.props` with the dice, and it is put back before the throw resolves. While a miniature lies there (`Mini.stood`), `animate` leaves it alone |
 | `rolls.ts` | Reads a step from the log: which lines have dice, what they are for without giving away the result, which rolls answer which (`part`), who attacks whom (`duel`), when a fight starts (`clash`), which units were lost (`fallen`) and the route a unit walked (`journey`) |
 | `pomp.ts` | The welcome before a match, the banner when a fight starts, the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
 | `feats.ts` | Spells, healing and special rules in plain words. Pure. `featsOf(prev, next)` finds them in the log, `viewOf(feat, n)` tells one from only its first `n` lines, `deal` groups them when all is told at once. `featHtml` in `pomp.ts` draws the call-out |
@@ -97,12 +103,14 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Never write a tooltip for a game word. `glossary.ts` marks words in anything the page shows, special rules included. To explain a new
   word, add an entry to `src/data/glossary.json`. Put `data-plain` on text that should stay unmarked, such as names people chose.
 - `rolls.ts` matches the wording of log lines. If you reword one in the engine, run `tests/builder/table.test.ts`.
-- Dice that end tilted or off the table (`Throw.bad`) show a random number and are thrown again; the engine's roll is what they
+- Dice can't leave the table or the tray. Going from one to the other, each die keeps its place on the page, its size and its speed (`takeOut`, `bringBack`).
+- A roll is shown above the tray as it fell (`DiceTray.show`) before anything is done with it. `score` and `settle` then mark each die. In a duel they do so blow by blow.
+- Dice that end tilted (`Throw.bad`) show a random number and are thrown again; the engine's roll is what they
   show when they lie flat. After four tries tilted dice count.
 - `Marks.threats` marks enemies only where they stand, from the moment a unit is selected. Don't add lists or off-screen arrows: overlooking a target is part of the game.
 - Don't show players average damage. Working out who to attack is part of the game.
 - `GameView.peekAt` opens a unit's card (`peekCard` in `cards.ts`) for the unit under the pointer, and for buttons listed in `UNIT_BUTTONS`. The card stays open while the pointer is on its way to it, in it, or in an info box opened from it (`reading`, `approach`).
-- Dice setting: `localStorage` key `wargame.dice`, one of `throw`, `auto`, `off`.
+- Players always throw their own dice: there is no setting, on purpose. The browser tests set `wargame.test.dice` to `auto` or `off` to save time, which only works in development. The game also acts as with dice off when 3D can't start.
 - Maps are in `engine/maps.ts`. `GameState.map` holds the id, and `newGame` falls back to `random` for one it doesn't know. To add one, list
   one half of the pieces and let `whole` mirror it. `tests/rules/maps.test.ts` checks spacing, routes and room for objectives, and plays whole games.
   The picker with its previews is `src/ui/maps.ts`; ground colours are `GROUNDS` in `table/table.ts`.
@@ -116,6 +124,10 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - A miniature can have several poses (`files` in `data/minis.ts`). A model's place in its unit decides which one it gets. Losses come off the end, so nobody changes pose.
 - `src/models/README.md` says where the models come from and how to add one. The credits on the main menu are made from `src/models/sources.json`.
 - On a slow device the table lowers its own quality, then drops shadows (`easeOff`).
+
+- Everything a player is asked to do is in `.dock`, at the bottom centre: the prompt, or the dice tray in its place. Keep it that way, so that nobody has to search.
+- `callTurn` rings and shows "Your turn" when the other side is done and it has all been shown. `nudge` reminds a player who does nothing for 10 seconds. A tab in the
+  background says it in its title, because nothing is played out or heard there.
 
 ## Sound
 
