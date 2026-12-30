@@ -169,6 +169,7 @@ test('players send each other messages, which are read, answered and put away', 
   const note = host.locator('.notes .note');
   await expect(note.locator('p')).toHaveText('Good luck! <b>You will need it</b>');
   await expect(note.locator('> b')).toHaveText('Gia');
+  expect(await note.evaluate(el => getComputedStyle(el).borderLeftWidth)).toBe('6px');
   expect(await host.evaluate(() => (window as any).speaker.heard.includes('note'))).toBe(true);
   // It lies on top of the welcome.
   expect(await note.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);

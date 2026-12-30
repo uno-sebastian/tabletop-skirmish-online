@@ -36,6 +36,30 @@ test('the same error again is only counted, and the oldest reports make room', (
   forget();
   expect(reports()).toEqual([]);
 });
+test('the player is told once on each visit, even about an error from an earlier one', async () => {
+  vi.stubGlobal('addEventListener', () => {});
+  vi.stubGlobal('window', {});
+  vi.stubGlobal('console', { ...console });
+  const e = new Error('stuck'), dealt = new Error('dealt with');
+  const visit = async () => {
+    vi.resetModules();
+    const page = await import('../../src/ui/crash'), told: string[] = [];
+    page.watchErrors(r => told.push(r.error));
+    return { page, told };
+  };
+  for (let i = 1; i <= 2; i++) {
+    const { page, told } = await visit();
+    for (let k = 0; k < 3; k++) { page.report(e); later(); }
+    expect(told).toEqual(['Error: stuck']);
+    expect(page.reports()[0].times).toBe(3 * i);
+  }
+  // One that was first dealt with quietly is still news when it isn't.
+  const { page, told } = await visit();
+  page.report(dealt, true); later();
+  expect(told).toEqual([]);
+  page.report(dealt); later();
+  expect(told).toEqual(['Error: dealt with']);
+});
 test('reporting never breaks anything itself', () => {
   watchGame(() => { throw new Error('no game'); });
   report('just words');

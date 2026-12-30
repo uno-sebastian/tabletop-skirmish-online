@@ -24,6 +24,8 @@ type Game = NonNullable<Report['game']>;
 const trail: string[] = [];
 let game: (() => Game) | null = null, tell: ((r: Report) => void) | null = null, busy = false, latest = { message: '', t: -Infinity };
 const start = performance.now();
+/** The errors that the player has been told about since the page opened. Saved reports don't count: after a reload they need to hear it again. */
+const told = new Set<string>();
 
 const text = (v: unknown): string => {
   if (v instanceof Error) return `${v.name}: ${v.message}`;
@@ -53,7 +55,7 @@ function store(list: Report[]) {
   // A full storage has room for fewer, or for one without the game.
   for (const l of [list, list.slice(0, 1), list.slice(0, 1).map(r => ({ ...r, game: null }))]) try { localStorage.setItem(KEY, JSON.stringify(l)); return; } catch { /* Try a shorter one. */ }
 }
-export const forget = () => { try { localStorage.removeItem(KEY); } catch { /* Nothing was kept either. */ } };
+export const forget = () => { told.clear(); try { localStorage.removeItem(KEY); } catch { /* Nothing was kept either. */ } };
 
 /** Writes a report about this error. With `quiet`, the player isn't told, because the game has dealt with it. */
 export function report(error: unknown, quiet = false): Report | null {
@@ -66,7 +68,7 @@ export function report(error: unknown, quiet = false): Report | null {
     if (again) return null;
     latest = { message, t: performance.now() };
     const stack = error instanceof Error ? String(error.stack ?? '').slice(0, 6000) : '', list = reports();
-    let r = list.find(k => k.error === message && k.stack === stack && k.build === __BUILD__), known = !!r;
+    let r = list.find(k => k.error === message && k.stack === stack && k.build === __BUILD__);
     if (r) { r.times = (Number(r.times) || 1) + 1; r.last = now; } else {
       let g: Report['game'] = null;
       try { g = game?.() ?? null; } catch (e) { crumb('The game could not be read', e); }
@@ -75,12 +77,12 @@ export function report(error: unknown, quiet = false): Report | null {
         error: message, stack, trail: [...trail], game: g,
       };
       list.unshift(r);
-      known = false;
     }
     store(list.slice(0, KEEP));
     crumb('ERROR', message);
     // Once is enough for an error that comes back every frame.
-    if (!quiet && !known) tell?.(r);
+    const same = `${message}\n${stack}`;
+    if (!quiet && !told.has(same)) { told.add(same); tell?.(r); }
     return r;
   } catch { return null; } finally { busy = false; }
 }

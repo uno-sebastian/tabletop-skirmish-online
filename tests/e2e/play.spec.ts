@@ -38,6 +38,8 @@ test('move and shoot with the mouse', async ({ page }) => {
   await expect(page.locator('.error')).toContainText('Out of reach');
   await tap(page, 24, 26);
   await expect(page.locator('.note')).toContainText('Advance 4.0"');
+  // Plain text among the choices, not a card like a message from the other player.
+  expect(await page.locator('.prompt .note').evaluate(el => { const s = getComputedStyle(el); return [s.animationName, s.boxShadow, s.borderLeftWidth]; })).toEqual(['none', 'none', '0px']);
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.locator('.prompt')).toContainText('shoot with');
   await page.locator('[data-act=fire]').click();
