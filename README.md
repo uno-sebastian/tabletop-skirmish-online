@@ -53,18 +53,31 @@ Units can climb on containers and platforms, shoot from them and jump between th
   Steps from before a page reload can't be taken back.
 - **M** measures between any two points or miniatures. **P** hides the battle log.
 - Grab your dice with the mouse, swing them and let go while moving: they fly the way your hand was going. A plain click only
-  puts them back. The Dice button has them thrown for you, or turns them off. Space or "Throw for me" also throws.
+  puts them back. Space or "Throw for me" also throws.
+- Online, you see what the other player does as they do it: the unit in their hand, the move they think better of, and their dice, also when they throw them over
+  the battlefield. A chime and "Your turn" tell you when it is up to you again, and there is a reminder after 10 seconds.
+- Online, type below the battle log to send the other player a message. It pops up on their screen with a button to reply, and isn't kept.
 - When units fight, the camera turns to show both above the dice tray, then goes back to your view. Hits and block dice then fight
-  it out in the tray. With dice off, the two units are only outlined.
+  it out in the tray.
 - Every miniature that is removed gets a slide of its own, and so does the end of the match. Click to close a slide early.
+- A unit that routs isn't destroyed but runs away: its miniatures hop off the slide, and then off the table.
 - Walls of ruins that still stand stop movement and sight. Doors, windows and gaps don't stop sight, and low rubble is stepped over.
 - Dotted words explain themselves: point at one, or click or tap it to keep its box open. Words inside a box open another on top, up
   to five. On a touch screen, hold a word that sits on a button. Tapping terrain explains it too.
   The texts are in [`src/data/glossary.json`](src/data/glossary.json): add an entry and it works everywhere.
-- Carry the dice out of the tray to throw them across the battlefield. Dice that don't lie flat, or fall off the table, are
-  thrown again.
+- Carry the dice out of the tray to throw them across the battlefield. A fast swing goes straight over the edge, a slow hand has
+  to pull a little further. Once they are out you can swing them right across the tray: they only go back in if you hold them still
+  over it for a moment. Dice bounce back from the edges of the table, and knock over miniatures and scenery, which are put
+  back afterwards. Dice that don't lie flat are thrown again.
+- Each roll is laid out above the tray just as it fell. Then the dice fight it out, and failed blocks and blocked hits are crossed off one by one.
 
 `npm run build` puts the models in `dist/`. Without the files the game still runs, with plain stand-in shapes.
+
+## When something breaks
+
+A note says so, and you can usually play on. The error is kept in your browser with what led up to it and the game as it was; nothing is sent
+anywhere. **Problem reports** at the foot of the main menu lists the last five. Copy one into a
+[new issue](https://github.com/uno-sebastian/tabletop-skirmish-online/issues/new) to get it fixed, but know that it holds player and team names.
 
 ## Deploy
 

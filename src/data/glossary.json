@@ -68,6 +68,6 @@
     {"term": "Caster", "also": ["Casters"]},
 
     {"term": "Army-wide rule", "text": "A special rule that every unit in the team has."},
-    {"term": "Dice tray", "text": "Where dice are rolled. Swing them and let go, or carry them out and throw them over the battlefield. Dice that land tilted or fall off the table are thrown again."}
+    {"term": "Dice tray", "text": "Where dice are rolled. Swing them and let go, or carry them out and throw them over the battlefield. They bounce back from the edges, and whatever they knock over is put back. Dice that land tilted are thrown again."}
   ]
 }

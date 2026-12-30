@@ -9,7 +9,7 @@ export type Sound =
   | 'ward' | 'surge' | 'wild' | 'resolve' | 'falter' | 'grim' | 'counter' | 'dash' | 'emerge'
   | `whoosh.${'melee' | 'ranged' | 'won' | 'lost' | 'start'}` | `wreck.${'cut' | 'break'}` | 'select'
   | 'jump' | `climb.${'wood' | 'metal'}`
-  | 'boom' | 'click' | 'crash' | 'hum' | `cry.${'move' | 'attack'}.${0 | 1}` | 'triumph' | 'loss';
+  | 'boom' | 'click' | 'crash' | 'hum' | `cry.${'move' | 'attack'}.${0 | 1}` | 'triumph' | 'loss' | 'turn' | 'note';
 
 export interface Voice {
   /** For `hum` and `cry`: the pitch of the voice in hertz. */
@@ -223,6 +223,18 @@ export const RECIPES: Record<Sound, Recipe> = {
   // Barely there on purpose.
   slup: k => { k.tone({ f: k.vary(230), to: 720, a: 0.03, dur: 0.1, g: 0.075 }); k.hiss({ f: 700, to: 2100, q: 3, a: 0.04, dur: 0.09, g: 0.05 }); },
 
+  // Two warm notes on wooden bars, the second one higher: your turn.
+  turn: k => {
+    for (const [f, at, g] of [[294, 0, 0.3], [440, 0.15, 0.34]]) {
+      k.tone({ f, at, a: 0.004, dur: 0.6, g });
+      k.tone({ f: f * 3.93, at, dur: 0.09, g: g * 0.22 });
+      k.hiss({ f: 900, q: 1.5, at, dur: 0.02, g: g * 0.4 });
+    }
+  },
+  // A message: two quick drops of water, the second one higher.
+  note: k => {
+    for (const [f, at] of [[620, 0], [930, 0.11]]) { k.tone({ f, to: f * 1.5, at, a: 0.006, dur: 0.13, g: 0.34 }); k.tone({ f: f * 2, to: f * 3, at, a: 0.004, dur: 0.06, g: 0.08 }); }
+  },
   /** Even softer than picking a unit up, and a little brighter. */
   select: k => { k.tone({ f: k.vary(410, 0.04), to: 610, a: 0.012, dur: 0.07, g: 0.05 }); k.tone({ f: 1230, dur: 0.03, at: 0.035, g: 0.012 }); },
 
@@ -398,8 +410,8 @@ export const LEVEL: Partial<Record<Sound, number>> = {
   'gun.rifle': 2, 'gun.shotgun': 1.2, 'gun.laser': 3.2, 'gun.launcher': 0.55, 'gun.flame': 1.9, 'gun.spit': 3.2,
   'spell.fire.1': 1.7, 'spell.storm.0': 3, 'spell.storm.1': 0.55, 'spell.venom.0': 1.8, 'spell.void.0': 0.4, 'spell.void.1': 0.8,
   'spell.shard.0': 1.5, 'spell.shard.1': 1.9, 'spell.swarm.1': 1.7, 'spell.arcane.0': 0.55, 'spell.arcane.1': 2,
-  'bless.0': 0.6, 'bless.1': 0.6, 'curse.0': 0.7, 'curse.1': 0.65, fizzle: 2, click: 5, hum: 0.4, 'cry.move.0': 0.7, 'cry.move.1': 0.6, 'cry.attack.0': 0.58, 'cry.attack.1': 0.6, triumph: 0.5, loss: 0.5,
+  'bless.0': 0.6, 'bless.1': 0.6, 'curse.0': 0.7, 'curse.1': 0.65, fizzle: 2, click: 5, hum: 0.4, 'cry.move.0': 0.7, 'cry.move.1': 0.6, 'cry.attack.0': 0.58, 'cry.attack.1': 0.6, triumph: 0.5, loss: 0.5, turn: 0.8,
 };
 
 /** How much of a sound comes back from the walls of the room. Anything else gets a little. */
-export const echo = (s: Sound) => (/^(boom|whoosh|wreck|triumph|loss|bless|curse|spell|cast|crash)/.test(s) ? 0.4 : /^(gun|parry|ricochet|ignore|mend|ward|surge|wild|resolve|falter|grim|counter|dash|emerge)/.test(s) ? 0.2 : /^(hum|cry|slup|select)/.test(s) ? 0.04 : 0.07);
+export const echo = (s: Sound) => (/^(turn|boom|whoosh|wreck|triumph|loss|bless|curse|spell|cast|crash)/.test(s) ? 0.4 : /^(gun|parry|ricochet|ignore|mend|ward|surge|wild|resolve|falter|grim|counter|dash|emerge)/.test(s) ? 0.2 : /^(hum|cry|slup|select)/.test(s) ? 0.04 : 0.07);

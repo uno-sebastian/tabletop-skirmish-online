@@ -80,7 +80,7 @@ export function fallHtml(f: Fall, names: string[], me: Player | null): string {
   const models = `${n} model${n === 1 ? '' : 's'}`, units = gone === 1 ? 'unit' : `${gone} units`;
   const who = !gone ? (me === null ? `${names[f.owner]} loses ${models}` : sad ? `You lose ${models}` : `Enemy loses ${models}`)
     : me === null ? `${names[f.owner]} loses ${gone === 1 ? 'a unit' : units}` : `${sad ? 'Your' : 'Enemy'} ${units} ${f.fled ? 'ran away' : sad ? `${gone === 1 ? 'is' : 'are'} lost` : 'destroyed'}`;
-  return `<div class="fall ${sad ? 'lost' : 'won'} ${gone ? 'whole' : 'part'} p${f.owner ? 1 : 0}">${sad ? '' : '<div class="rays"></div>'}${gone ? (sad ? CANDLE : SHIELD) : ''}<h2>${pick(cry)}</h2>
+  return `<div class="fall ${sad ? 'lost' : 'won'} ${gone ? 'whole' : 'part'} ${f.losses.some(l => l.ran) ? 'fled ' : ''}p${f.owner ? 1 : 0}">${sad ? '' : '<div class="rays"></div>'}${gone ? (sad ? CANDLE : SHIELD) : ''}<h2>${pick(cry)}</h2>
     <div class="float"></div><div class="names"><small>${esc(who)}</small>${f.losses.map(l => `<b class="${l.left ? '' : 'gone'}">${esc(l.unit.def.name)}</b>${l.left ? `<span>${num(l.models)} down, ${num(l.left)} left</span>` : ''}`).join('')}</div>
     <p class="quip">${pick(words)}</p><small class="onward">Click to continue</small></div>`;
 }

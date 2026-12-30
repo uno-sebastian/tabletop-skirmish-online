@@ -100,15 +100,15 @@ export function broken(dice: number[], need: number | undefined, text: string): 
   return dice.map((_, i) => low.has(i));
 }
 
-/** How the losses of this step came about: in a melee or not, or null for a unit that ran away. */
+/** How those that didn't run away were lost in this step: in a melee or not. Null if everyone ran. */
 export function fate(prev: GameState, next: GameState, f: Fall): 'cut' | 'break' | null {
-  if (f.fled) return null;
+  if (f.losses.every(l => l.ran)) return null;
   const d = duel(prev, next);
   return (d ? d.kind === 'melee' : newLines(prev, next).some(l => / ravages | retaliates with /.test(l.text))) ? 'cut' : 'break';
 }
 
 /** Miniatures taken off the table from one unit. */
-export interface Loss { unit: Unit; models: number; left: number }
+export interface Loss { unit: Unit; models: number; left: number; /** The unit ran away. */ ran: boolean }
 export interface Fall { owner: Player; losses: Loss[]; /** Whole units were lost, and they ran instead of being killed. */ fled: boolean }
 /** Every miniature lost in this step, by side. */
 export function fallen(prev: GameState, next: GameState): Fall[] {
@@ -119,11 +119,11 @@ export function fallen(prev: GameState, next: GameState): Fall[] {
       if (unit.owner !== owner || unit.status === 'dead' || !now) return [];
       const left = now.status === 'dead' ? 0 : now.models.length;
       // Units still off the table have no models yet.
-      if (now.status === 'dead') return [{ unit, models: unit.models.length || unit.def.models, left }];
-      return unit.status === 'board' && left < unit.models.length ? [{ unit, models: unit.models.length - left, left }] : [];
+      if (now.status === 'dead') return [{ unit, models: unit.models.length || unit.def.models, left, ran: lines.some(k => k.p === owner && k.text === `${unit.def.name} routs`) }];
+      return unit.status === 'board' && left < unit.models.length ? [{ unit, models: unit.models.length - left, left, ran: false }] : [];
     // Destroyed units first.
     }).sort((a, b) => +(a.left > 0) - +(b.left > 0));
     const gone = losses.filter(l => !l.left);
-    return losses.length ? [{ owner, losses, fled: gone.length > 0 && gone.every(l => lines.some(k => k.p === owner && k.text === `${l.unit.def.name} routs`)) }] : [];
+    return losses.length ? [{ owner, losses, fled: gone.length > 0 && gone.every(l => l.ran) }] : [];
   });
 }

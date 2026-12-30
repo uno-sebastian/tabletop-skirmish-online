@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { BoxGeometry, BufferAttribute, Vector3, type BufferGeometry } from 'three';
+import { BoxGeometry, BufferAttribute, Group, Vector3, type BufferGeometry } from 'three';
 import { AIS } from '../../src/ai';
 import { playMatch } from '../../src/ai/match';
 import { BUILTIN } from '../../src/data/teams';
 import { choose, chosen } from '../../src/ui/colors';
 import { duel, fallen, fate } from '../../src/ui/rolls';
 import { ranks } from '../../src/ui/table/stage';
+import { Flight, fleeTime, toddle } from '../../src/ui/table/flee';
 import { cut, shards, wreckTime } from '../../src/ui/table/wreck';
 
 const model = () => { const g = new BoxGeometry(1, 2, 1, 2, 3, 2); g.setAttribute('color', new BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).fill(0.5), 3)); return g; };
@@ -42,14 +43,40 @@ describe('destroying a miniature', () => {
   test('there is time to look at them first', () => { expect(wreckTime(1)).toBeGreaterThan(3500); expect(wreckTime(12)).toBeLessThan(7000); });
   test('losses in a melee are cut, shots break, and those who ran are left alone', () => {
     const seen = new Set<string | null>();
+    let ran = 0;
     for (const [i, t] of BUILTIN.entries()) for (const seed of [3, 60]) playMatch([AIS[0], AIS[0]], [t, BUILTIN[(i + 1) % 3]], seed + i, (a, _, b) => {
       for (const f of fallen(a, b)) {
         const how = fate(a, b, f), d = duel(a, b);
         seen.add(how);
-        if (f.fled) expect(how).toBeNull(); else if (d) expect(how).toBe(d.kind === 'melee' ? 'cut' : 'break');
+        for (const l of f.losses) if (l.ran) { ran++; expect(l.left).toBe(0); }
+        if (f.losses.every(l => l.ran)) expect(how).toBeNull(); else if (d) expect(how).toBe(d.kind === 'melee' ? 'cut' : 'break');
       }
     });
     expect(seen.has('cut') && seen.has('break')).toBe(true);
+    expect(ran).toBeGreaterThan(0);
+  });
+  test('those who run hop from side to side, all the way out of the picture, before the slide ends', () => {
+    expect(toddle(0.5).tip).toBeCloseTo(-toddle(1.5).tip);
+    expect(toddle(0.5).tip).toBeGreaterThan(0.1);
+    for (const n of [0, 1, 2]) expect(toddle(n).up).toBeCloseTo(0);
+    for (const of of [1, 5]) for (let i = 0; i < of; i++) {
+      const g = new Group(), half = 9, home = -half + 1 + i;
+      let steps = 0, last = home;
+      g.userData.tall = 1.5;
+      const f = new Flight(g, i, () => half, () => steps++);
+      for (let t = 0; t < fleeTime(of) / 1000; t += 1 / 60) {
+        g.position.set(home, 0, 0);
+        f.tick(t);
+        expect(g.position.x).toBeGreaterThanOrEqual(last - 1e-9);
+        expect(g.position.y).toBeGreaterThanOrEqual(0);
+        last = g.position.x;
+        // First everyone can have a look at them.
+        if (t < 1.2) { expect(f.turning).toBe(true); expect(last).toBe(home); }
+      }
+      expect(last).toBeGreaterThan(half);
+      expect(g.visible).toBe(false);
+      expect(steps).toBeGreaterThan(6);
+    }
   });
 });
 

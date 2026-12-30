@@ -8,15 +8,19 @@ import { infoOf } from '../engine/terrain';
 import { canDeploy, canPlaceObjective, chargePath, depth, dropTo, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
 import { NUDGE, RuleError, actor, arranging, canNudge, placeable, score } from '../engine/game';
+import { MOST_WORDS, cleanWords, type Live, type Plan } from '../net/live';
+import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
 import { speaker, type Sound } from './sound';
 import { openMixer, wireMixer } from './sound/window';
 import { wear } from './colors';
+import { onTop, openDialog, settle } from './top';
 import { unitLabel } from './label';
 import { cryHtml, ponderHtml, type Cry, type Ponder } from './ponder';
+import { fleeTime } from './table/flee';
 import { wreckTime, type How } from './table/wreck';
 import { attackOf, castSound, cuesOf, type Attack } from './sound/cues';
-import { peekCard, spellText, unitCard } from './cards';
+import { peekCard, spellCard, spellText, unitCard } from './cards';
 import { clash, duel, fallen, fate, journey, moved, newLines, part, why, type Clash, type Fall } from './rolls';
 import { ROWS, deal, featsOf, readingTime, viewOf, type Feat, type Sign, type View } from './feats';
 import { clashHtml, clashTime, ending, fallHtml, fallTime, featHtml, finaleHtml, introHtml } from './pomp';
@@ -36,18 +40,22 @@ export interface Session {
   /** The connection is gone for good, so `notice` is final. */
   ended?: boolean;
   send(a: Action): void;
+  /** Lets the other player watch what this one is doing. Only online. */
+  live?(m: Live): void;
   /** Takes back the player's last decision, and all that the computer did since. Only against the AI. */
   undo?: { left(): number; go(): void };
   quit(): void;
   rematch: (() => void) | null;
 }
 
-/** How dice are shown: thrown by hand, thrown for you, or only listed in the log. */
+/** Players always throw their own dice. Only the browser tests can have them thrown (`auto`) or left out (`off`), to save time. */
 type DiceMode = 'throw' | 'auto' | 'off';
-const DICE: Record<DiceMode, string> = { throw: 'I throw', auto: 'Auto', off: 'Off' };
+const diceMode = (): DiceMode => {
+  const d = import.meta.env.DEV ? recall('test.dice') : null;
+  return d === 'auto' || d === 'off' ? d : 'throw';
+};
 /** How long a cry of the computer stays on screen, in milliseconds. */
 const CRY_TIME = 1500;
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** A move that has been planned but not confirmed. */
 interface Ghost { to: Pt; path: Path | null; action: Action; note: string }
@@ -64,18 +72,32 @@ const SLIDERS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v7M6 1
 /** A unit, and the button or the spot on the page that its card belongs to. */
 interface Peek { id: string | null; from: HTMLElement | null; x: number; y: number }
 interface Waiting extends Peek { timer: number; go: () => void }
-/** Buttons whose `data-id` is a unit. */
-const UNIT_BUTTONS = ['aim', 'fire', 'pick', 'mend', 'look', 'keep'].map(a => `[data-act=${a}]`).join();
+/** Buttons whose `data-id` is a unit, and those that also have a card. Those for spells have the spell's number. */
+const UNIT_BUTTONS = ['aim', 'fire', 'pick', 'mend', 'look', 'keep'].map(a => `[data-act=${a}]`).join(), CARD_BUTTONS = `${UNIT_BUTTONS},[data-act=spell]`;
+const SPELL = '@spell ';
 /** How long the pointer rests on a unit before its card opens, so that cards don't flash by on the way to something else. */
 const PEEK_AFTER = 220;
 /** How long an open card stays once the pointer has left its unit. */
 const PEEK_STAYS = 400;
+/** The narrowest a card may be beside the choices, in pixels. With less room it goes above them, where it covers part of the table. */
+const CARD = 280;
 /** Time to see what a fight did before the camera leaves, in milliseconds. */
 const AFTER = 800;
+/** How long a player can do nothing before they are told that it is their turn, and how often that is looked at, in milliseconds. */
+const IDLE = 10_000, LOOK = 500;
+/** How long "Your turn" stays on screen, in milliseconds. */
+const CALL = 2200;
+/** How long a message from the other player stays, in milliseconds: at least, and for each character. And how many are on show at once. */
+const NOTE = 6000, NOTE_CHAR = 60, NOTES = 3;
+/** Height at the foot of the page that is kept for the choices when the whole table is shown, in pixels. */
+const DOCK = 170;
+/** How often the other player is told where the unit in this player's hand is, in milliseconds. */
+const TELL = 66;
 
 /** A unit, or the objective about to be placed, in the player's hand. */
 interface Held { unit: string; to: Pt; bad: string }
 
+const TITLE = document.title;
 const NOT_THERE = 'Objectives go in the glowing area: outside both deployment zones, over 9" apart and off solid terrain.';
 
 export class GameView {
@@ -97,12 +119,16 @@ export class GameView {
   private playing = false;
   /** Something is being played out on the table: a unit walking, or dice. Blocks input. */
   private rolling: 'walk' | 'dice' | false = false;
+  /** Whose dice are on show, if they aren't this player's. */
+  private thrower: string | null = null;
   /** What to go back to if the drag is called off. */
   private before: { ghost: Ghost | null; mode: Exclude<ActionKind, 'hold'> | null; loose: boolean; sel: string | null } | null = null;
   /** What the table shows while a step is played out, when that isn't simply the state on show. */
   private staged: { state: GameState; pose: Marks['pose'] } | null = null;
   /** The fight on show: outlined on the table, with an arrow from a shooter to its target. */
   private fight: Fight | null = null;
+  /** Units that ran away in the step on show. */
+  private fled: Set<string> | null = null;
   private lastClick: { p: Pt; t: number } | null = null;
   private intro: HTMLDialogElement | null = null;
   private finale: HTMLDialogElement | null = null;
@@ -124,28 +150,30 @@ export class GameView {
   private loose = false;
   private tape: Tape | null = null;
   private reaches = new Map<string, Pt[]>();
-  private dice: DiceMode;
+  private readonly dice = diceMode();
   /** The player wants to be able to take moves back. */
   private practice = recall('undo') === 'on';
   private open: boolean;
 
   constructor(private root: HTMLElement, private ses: Session) {
     this.shown = ses.state;
+    this.seen = ses.state.seq;
     wear(ses.me);
-    const d = recall('dice');
-    this.dice = d === 'throw' || d === 'auto' || d === 'off' ? d : reduced() ? 'off' : 'throw';
     this.open = (recall('panel') ?? (innerWidth > 1500 ? 'open' : 'shut')) === 'open';
     root.innerHTML = `<div class="game">
       <div class="table"></div>
       <header class="bar"></header>
       <nav class="tools" aria-label="Table tools"></nav>
-      <section class="prompt" aria-live="polite"></section>
+      <div class="dock"><div class="tray" role="group" aria-label="Dice tray" hidden></div><section class="prompt" aria-live="polite"></section></div>
       <button class="show-panel" data-act="panel" title="Show the battle log and unit details (P)">Show battle log</button>
-      <aside class="panel"><nav class="tabs"></nav><section class="detail"></section><section class="feed"></section></aside>
+      <aside class="panel"><nav class="tabs"></nav><section class="detail"></section><section class="feed"></section>
+        <form class="say" autocomplete="off" hidden><input maxlength="${MOST_WORDS}" enterkeyhint="send"><button>Send</button><small role="status"></small></form></aside>
+      <div class="notes" role="log" aria-label="Messages" data-plain></div>
       <div class="ponder" aria-hidden="true" hidden></div>
       <div class="banner" aria-hidden="true" hidden></div>
+      <p class="turn" role="status" hidden></p>
+      <p class="nudge" role="status" hidden></p>
       <div class="feat" role="status" hidden></div>
-      <div class="tray" role="group" aria-label="Dice tray" hidden></div>
       <div class="tip" hidden></div>
       <aside class="peek" aria-label="Unit details" hidden></aside>
       <section class="mixer" data-plain role="dialog" aria-label="Sound levels" hidden></section>
@@ -153,10 +181,11 @@ export class GameView {
     const o = { signal: this.abort.signal };
     wireMixer(root.querySelector('.mixer')!, this.abort.signal);
     root.addEventListener('click', e => this.onButton(e), o);
+    root.querySelector('.say')!.addEventListener('submit', e => { e.preventDefault(); this.say(); }, o);
     root.querySelector('.feat')!.addEventListener('click', () => { if (this.card?.timed) this.untell(); }, o);
     // Buttons that stand for a unit show its card too, by mouse or by keyboard.
     const ask = (e: Event) => {
-      const b = (e.target as Element).closest<HTMLElement>(UNIT_BUTTONS), id = b?.dataset.id;
+      const b = (e.target as Element).closest<HTMLElement>(CARD_BUTTONS), id = b?.dataset.act === 'spell' ? SPELL + b.dataset.id : b?.dataset.id;
       if (b && id) this.peekAt(id, b); else if (this.peek?.from || this.wait?.from) this.peekAt(null);
     };
     root.addEventListener('pointerover', e => { if (e.pointerType !== 'touch') ask(e); }, o);
@@ -166,6 +195,10 @@ export class GameView {
     root.addEventListener('pointerdown', e => { if (!(e.target as Element).closest('.peek')) this.closePeek(); }, { ...o, capture: true });
     window.addEventListener('keydown', e => this.onKey(e), o);
     window.addEventListener('resize', () => this.fit(), o);
+    for (const e of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(e, () => this.stir(), { ...o, capture: true, passive: true });
+    window.addEventListener('pointermove', e => { if (e.buttons) this.stir(); }, { ...o, capture: true });
+    document.addEventListener('visibilitychange', () => this.nameTab(), o);
+    this.watch = window.setInterval(() => this.nudge(), LOOK);
     try {
       this.table = new Table(root.querySelector('.table')!, ses.state, ses.me ?? 0, {
         tap: (p, id) => this.onBoard(p, this.unit(id)),
@@ -176,21 +209,33 @@ export class GameView {
         measure: (a, b, from, to) => this.onMeasure(a, b, this.unit(from), this.unit(to)),
       });
       this.tray = new DiceTray(root.querySelector('.tray')!, this.table);
+      this.tray.share = ses.live ?? null;
     } catch (e) {
       console.error(e);
+      report(e, true);
       root.querySelector('.table')!.innerHTML = '<p class="no-3d">This browser could not start 3D graphics, which the table needs. Try turning on hardware acceleration in its settings, or use another browser.</p>';
     }
     // Lets you poke at a running game from the console during development.
     if (import.meta.env.DEV) Object.assign(window, { game: ses, table: this.table, tray: this.tray, speaker });
     speaker.playMusic(true);
+    watchGame(() => ({ mode: ses.mode, me: ses.me, notice: ses.notice, state: ses.state }));
+    crumb('Game on screen', ses.mode, ses.state.map, `seq ${ses.state.seq}`);
     this.adopt(ses.state);
     this.fit();
     if (ses.state.phase === 'objectives' && !ses.state.objectives.length) this.welcome();
+    else this.hadTurn = this.mine;
   }
 
   destroy() {
     this.abort.abort();
+    settle(this.root);
+    watchGame(null);
+    this.notes.forEach(clearTimeout);
     clearTimeout(this.crying);
+    clearInterval(this.watch);
+    clearTimeout(this.calling);
+    document.title = TITLE;
+    clearTimeout(this.telltale);
     speaker.playMusic(false);
     this.idle = [];
     this.queue = [];
@@ -229,14 +274,186 @@ export class GameView {
     this.crying = window.setTimeout(() => this.ponder(null), CRY_TIME);
   }
 
+  // ---- Watching each other ----
+
+  /** The other player's browser tells what they do. Older versions of the game don't. */
+  private heard = false;
+  /** What the other player is thinking of doing. */
+  private rival: Plan | null = null;
+  /** The last state that this player has seen played out. */
+  private seen = -1;
+  /** The other player's browser says what is going on there. */
+  overhear(m: Live) {
+    if (m.k === 'say') return this.note(m.text);
+    this.heard = true;
+    if (m.k === 'done') { if (this.tray) this.tray.over = Math.max(this.tray.over, m.seq); }
+    else if (m.k !== 'plan') this.tray?.deliver(m);
+    else { this.rival = m; if (this.watching()) this.drawTable(); }
+  }
+  /** The other player's plan, if it is about what is on show. */
+  private watching(): Plan | null {
+    const r = this.rival, me = this.ses.me;
+    return r && me !== null && !this.mine && !this.rolling && !this.queue.length && r.seq === this.s.seq && actor(this.s) !== me ? r : null;
+  }
+  /** The route of the other player's plan, worked out here, so that it always follows the rules. */
+  private routeOf(r: Plan): Path | null {
+    const key = JSON.stringify([r.seq, r.unit, r.to, r.act, r.at]);
+    if (this.traced.key === key) return this.traced.path;
+    const s = this.s, u = this.unit(r.unit), foe = this.unit(r.at[0] ?? null);
+    let path: Path | null = null;
+    if (u && r.act && r.to && s.phase === 'play' && !s.active && !s.pending.length && u.status === 'board' && u.owner === actor(s))
+      path = r.act !== 'charge' ? pathTo(s, u, r.to, moveOf(u, r.act)) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveOf(u, 'charge')) : null;
+    this.traced = { key, path };
+    return path;
+  }
+  private traced: { key: string; path: Path | null } = { key: '', path: null };
+  /** Adds the other player's plan to what is on the table. */
+  private showPlan(out: Marks, r: Plan) {
+    const u = this.unit(r.unit);
+    for (const id of r.at) out.rings.set(id, 'look');
+    if (this.s.phase === 'objectives') { out.objective = r.to; return; }
+    if (!u || u.status === 'dead') return;
+    out.rings.set(u.id, 'sel');
+    if (!r.to) return;
+    const path = r.bad ? null : this.routeOf(r), foe = r.act === 'charge' ? this.unit(r.at[0] ?? null) : null;
+    out.pose = { unit: u.id, to: r.to, route: path?.pts ?? null, bad: r.bad, held: r.held, far: true };
+    if (path && !out.tape) out.tape = { pts: path.pts, text: `${r.act![0].toUpperCase()}${r.act!.slice(1)} ${path.len.toFixed(1)}"` };
+    if (foe?.models.length) out.aim = { unit: u.id, at: foe.models[0] };
+  }
+
+  private told = '';
+  private toldAt = 0;
+  private telltale = 0;
+  /** Tells the other player what this one is planning, if that has changed. Not too often, unless it has to be `now`. */
+  private share(now = false) {
+    if (!this.ses.live || !this.mine) return;
+    const s = this.s, g = this.ghost, h = this.held, a = g?.action, flag = s.phase === 'objectives';
+    const plan: Plan = {
+      k: 'plan', seq: s.seq, unit: flag ? null : h?.unit ?? s.pending[0]?.unit ?? this.sel, to: h?.to ?? g?.to ?? null, held: !!h, bad: !!h?.bad,
+      act: a?.t === 'activate' && a.action !== 'hold' ? a.action : null, at: a?.t === 'activate' && a.action === 'charge' ? [a.target] : this.picks,
+    };
+    const text = JSON.stringify(plan), wait = this.toldAt + TELL - performance.now();
+    if (text === this.told) return;
+    if (!now && wait > 0) { this.telltale ||= window.setTimeout(() => { this.telltale = 0; this.share(); }, wait); return; }
+    this.told = text;
+    this.toldAt = performance.now();
+    this.ses.live(plan);
+  }
+
+  // ---- Messages ----
+
+  /** Sends what has been typed to the other player. It isn't kept. */
+  private say() {
+    const box = this.q('.say input') as HTMLInputElement, text = cleanWords(box.value);
+    if (!text || !this.ses.live || this.ses.notice) return;
+    this.ses.live({ k: 'say', text });
+    box.value = '';
+    speaker.play('select');
+    const sent = this.q('.say small');
+    sent.textContent = 'Sent';
+    window.setTimeout(() => { sent.textContent = ''; }, 1500);
+  }
+  /** Timers that put messages away. */
+  private notes = new Set<number>();
+  /** The other player has something to say. It pops up over everything else for a while. */
+  private note(text: string) {
+    const all = this.q('.notes') as HTMLElement, el = document.createElement('div'), from = other(this.ses.me ?? 0);
+    el.className = `note p${from}`;
+    el.innerHTML = `<b>${esc(this.s.names[from])}</b><p>${esc(text)}</p><div class="acts"><button data-act="reply">Reply</button><button class="quiet" data-act="heard">Close</button></div>`;
+    all.append(el);
+    while (all.children.length > NOTES) all.firstElementChild!.remove();
+    onTop(all, this.q('.game'));
+    speaker.play('note');
+    this.unread = document.hidden;
+    this.nameTab();
+    // Nobody reads it while the page is in the background.
+    let left = NOTE + NOTE_CHAR * text.length;
+    const timer = window.setInterval(() => {
+      if (el.isConnected && (document.hidden || el.matches(':hover, :focus-within') || (left -= LOOK) > 0)) return;
+      clearInterval(timer);
+      this.notes.delete(timer);
+      this.unnote(el);
+    }, LOOK);
+    this.notes.add(timer);
+  }
+  private unnote(el: Element | null) {
+    const all = this.q('.notes') as HTMLElement;
+    el?.remove();
+    if (!all.children.length) all.hidePopover?.();
+  }
+  /** A message came while the page was in the background. */
+  private unread = false;
+  /** Opens the battle log, where the answer is typed. */
+  private reply() {
+    // It can't be typed into while a dialog is open.
+    this.begin();
+    for (const d of this.root.querySelectorAll('dialog')) d.close();
+    this.tab = 'log';
+    if (!this.open) { this.open = true; keep('panel', 'open'); this.fit(); }
+    this.draw();
+    (this.q('.say input') as HTMLElement).focus();
+  }
+
+  // ---- A nudge for whoever is to act ----
+
+  /** This player was already the one to act. */
+  private hadTurn = false;
+  private calling = 0;
+  /** Tells the player that it is their turn again, once what the other side did has been shown. */
+  private callTurn() {
+    if (this.ses.me === null || this.playing || this.intro) return;
+    const now = this.mine, el = this.q('.turn') as HTMLElement;
+    if (now && !this.hadTurn) {
+      speaker.play('turn');
+      el.textContent = this.s.pending.length ? 'Your decision' : 'Your turn';
+      el.hidden = false;
+      clearTimeout(this.calling);
+      this.calling = window.setTimeout(() => { el.hidden = true; }, CALL);
+    } else if (!now) el.hidden = true;
+    this.hadTurn = now;
+  }
+  /** While the page is in the background nothing is played out or heard, so the tab's name says whose turn it is. */
+  private nameTab() {
+    const s = this.ses.state, wait = document.hidden && this.ses.me !== null && !this.ses.notice && s.phase !== 'over' && actor(s) === this.ses.me;
+    if (!document.hidden) this.unread = false;
+    document.title = this.unread ? `New message! ${TITLE}` : wait ? `Your turn! ${TITLE}` : TITLE;
+  }
+
+  private watch = 0;
+  private stirred = performance.now();
+  private waitsFor = '';
+  /** The player does something, so they know. */
+  private stir() { this.stirred = performance.now(); (this.q('.nudge') as HTMLElement).hidden = true; }
+  /** Reminds a player who has done nothing for a while that the game waits for them. */
+  private nudge() {
+    const dice = !!this.tray?.waiting, turn = this.mine && !this.playing && !this.card;
+    const on = this.root.querySelector('dialog[open]') ? '' : dice ? 'dice' : turn ? `turn ${this.s.seq}` : '';
+    if (on !== this.waitsFor) { this.waitsFor = on; this.stir(); }
+    const el = this.q('.nudge') as HTMLElement;
+    if (!on || !el.hidden || performance.now() - this.stirred < IDLE) return;
+    el.textContent = dice ? 'Your dice are waiting' : this.ses.me === null ? `${this.s.names[actor(this.s)]}, it's your turn` : 'It\'s your turn';
+    el.hidden = false;
+  }
+
   /** Call after the session's state or notice changes. */
   update() {
+    this.nameTab();
+    if (this.tray) {
+      // Whoever has moved on has thrown all their dice.
+      this.tray.over = Math.max(this.tray.over, this.ses.state.seq - 1);
+      const back = this.tray.alone && !this.ses.notice;
+      this.tray.alone = !!this.ses.notice;
+      // What was said while the connection was down is lost.
+      if (back) { this.told = ''; this.ses.live?.({ k: 'done', seq: this.seen }); }
+    }
     if (!this.q('.ponder').classList.contains('cry')) this.ponder(null);
     if (this.ses.ended) this.begin();
     // The other player may have left, which takes away the rematch.
     if (this.finale) this.finale.querySelector('.acts')!.innerHTML = this.endActs(true);
     const next = this.ses.state, last = this.queue[this.queue.length - 1] ?? this.shown;
     // Arranging an army has nothing to play out, and the next unit may be picked up at once.
+    if (next.seq !== last.seq) crumb(`seq ${next.seq}`, next.phase, `round ${next.round}`, next.log.at(-1)?.text ?? '');
+    if (this.ses.notice) crumb('Notice', this.ses.notice);
     if (next.seq !== last.seq && !this.queue.length && arranging(this.shown) && arranging(next)) this.adopt(next);
     else if (next.seq !== last.seq) {
       this.queue.push(next);
@@ -265,12 +482,13 @@ export class GameView {
       const news = feats.filter(f => f.by.status === 'board' && (!f.chosen || theirs(f))), late = feats.filter(f => f.by.status !== 'board' && theirs(f));
       this.plead(next, show);
       if (show) await this.perform(next, gone, news, late);
-      const falls = fallen(this.shown, next), ends = falls.map(f => ({ ...f, how: fate(this.shown, next, f) })), plan = this.planned();
+      const falls = fallen(this.shown, next), ends = falls.map(f => ({ ...f, how: fate(this.shown, next, f) })), plan = this.planned() ?? this.foreseen(next);
       let quiet: Promise<void> | null = null;
       if (!show) {
         const banner = this.brief(next, gone, falls.length > 0, feats.filter(f => news.includes(f) || late.includes(f)));
         // Without dice, the player's own move is played out here, like everyone else's.
         if (plan) this.table?.putBack(plan.unit, this.unit(plan.unit)!.models);
+        this.rival = null;
         if (news.some(theirs)) {
           // Units move, but losses wait until it has been read why.
           this.rolling = 'walk';
@@ -283,10 +501,14 @@ export class GameView {
         } else if (news.length) quiet = banner ?? Promise.resolve();
       }
       if (gone.aborted) return;
+      this.seen = next.seq;
+      this.ses.live?.({ k: 'done', seq: next.seq });
       this.rolling = false;
       // The other side's losses first, so that a shared fate ends on your own.
       ends.sort((a, b) => +(a.owner === this.ses.me) - +(b.owner === this.ses.me));
+      this.fled = new Set(falls.flatMap(f => f.losses.filter(l => l.ran).map(l => l.unit.id)));
       this.adopt(next);
+      if (actor(next) !== this.ses.me) this.hadTurn = false;
       if (quiet) this.aside(news, was, gone, quiet);
       if (!show && falls.length) this.mourning = (this.telling ?? Promise.resolve()).then(() => this.mourn(ends, next, gone));
       else if (this.telling) this.mourning = this.telling;
@@ -296,6 +518,7 @@ export class GameView {
     this.playing = false;
     if (gone.aborted) return;
     this.rest();
+    this.callTurn();
     this.drawTools();
     if (this.shown.phase === 'over' && !this.finale) void this.mourning.then(() => { if (!gone.aborted) this.finish(); });
   }
@@ -431,13 +654,21 @@ export class GameView {
   /** The move that the player has just confirmed, if it is one along a path. */
   private planned() { const g = this.ghost; return g?.path && g.action.t === 'activate' ? { unit: g.action.unit, path: g.path } : null; }
 
+  /** The route that the other player was seen planning, if that is what they then did. */
+  private foreseen(next: GameState) {
+    const r = this.rival, u = this.unit(r?.unit ?? null), act = next.active?.unit === u?.id ? next.active?.action : null;
+    if (!r || !u || r.seq !== this.s.seq || !r.to || r.held || (act && act !== r.act)) return null;
+    const path = this.routeOf(r), end = next.units.find(k => k.id === u.id)?.models[0], fell = newLines(this.s, next).some(l => l.text === `${u.def.name} jumps and falls`);
+    return path && (r.act === 'charge' || fell || (end && dist(end, r.to) < 0.1)) ? { unit: u.id, path } : null;
+  }
+
   /**
    * Plays out one step: the unit walks, a banner opens the fight, and each roll is thrown. A unit that has to jump
    * stops at the edge until the dice say whether it makes it. Spells and special rules are called out as their dice land.
    */
   private async perform(next: GameState, gone: AbortSignal, feats: Feat[], late: Feat[]) {
     const was = this.shown, lines = newLines(was, next), table = this.table!, tray = this.tray!;
-    const plan = this.planned();
+    const plan = this.planned() ?? this.foreseen(next), posed = this.rival?.seq === was.seq && !!this.rival.to;
     // A new activation puts the last fight's dice away.
     if (!was.active && !was.pending.length) tray.clear();
     const trip = journey(was, next, plan), fight = clash(was, next), pts = trip?.path.pts ?? [], jumps = trip?.path.jumps ?? [];
@@ -469,9 +700,9 @@ export class GameView {
     };
     const war = duel(was, next);
     this.rolling = 'walk';
-    this.ghost = this.held = this.tape = null;
-    // The player has already put their own unit there by hand. It goes back, and then makes the move for real.
-    if (trip && plan) table.putBack(trip.unit.id, trip.unit.models);
+    this.ghost = this.held = this.tape = this.rival = null;
+    // Whoever moves it has already put the unit there by hand. It goes back, and then makes the move for real.
+    if (trip && (plan || posed)) table.putBack(trip.unit.id, trip.unit.models);
     const walk = async (to: Pt, route: Pt[] | null) => {
       this.staged = { state: now, pose: { unit: trip!.unit.id, to, route, bad: false, held: false, walk: true } };
       this.drawTable();
@@ -529,10 +760,11 @@ export class GameView {
         this.fight = { from: a.id, to: b.id, melee: war.kind === 'melee' };
         this.drawTable();
       }
+      const me = p !== undefined && (this.ses.me === null || this.ses.me === p), remote = !me && p !== undefined && !!this.ses.live && this.heard, name = p === undefined ? '' : next.names[p];
       this.rolling = 'dice';
+      this.thrower = me ? null : name;
       this.drawText();
-      const me = p !== undefined && (this.ses.me === null || this.ses.me === p), name = p === undefined ? '' : next.names[p];
-      await tray.roll({ dice: l.dice, need: l.need, p, why: why(l.text), text: l.text, melee: war?.kind === 'melee', attack, told: fought => reveal(l, fought), who: name === 'You' ? 'You roll' : name ? `${name} rolls` : 'Rolling' }, me && this.dice === 'throw');
+      await tray.roll({ key: [next.seq, lines.length - lines.indexOf(l)], remote, dice: l.dice, need: l.need, p, why: why(l.text), text: l.text, melee: war?.kind === 'melee', attack, told: fought => reveal(l, fought), who: name === 'You' ? 'You roll' : name ? `${name} rolls` : 'Rolling' }, me && this.dice === 'throw');
       if (gone.aborted) return;
       this.rolling = 'walk';
       // It leaps either way. Whether it makes it is another matter.
@@ -569,9 +801,9 @@ export class GameView {
       // Not while the real game has moved on.
       if (gone.aborted || this.queue.length > 1 || this.shown.seq < next.seq) return;
       speaker.play(f.owner === this.ses.me ? 'loss' : 'triumph', { whole: f.losses.some(l => !l.left), gain: 0.8, delay: 0.35 });
-      const n = f.losses.reduce((a, l) => a + l.models, 0), sad = f.owner === this.ses.me;
-      await this.slide(fallHtml(f, next.names, this.ses.me), Math.max(fallTime(f), f.how ? wreckTime(Math.min(MOST, n)) : 0), sad ? 'whoosh.lost' : 'whoosh.won', this.dice !== 'off', {
-        cast: f.losses.map(l => ({ def: l.unit.def, owner: f.owner, count: l.models, from: l.left, left: l.left })), mood: sad ? 'ghost' : 'proud', how: f.how,
+      const count = (ran: boolean) => Math.min(MOST, f.losses.reduce((a, l) => a + (l.ran === ran ? l.models : 0), 0)), ran = count(true), sad = f.owner === this.ses.me;
+      await this.slide(fallHtml(f, next.names, this.ses.me), Math.max(fallTime(f), f.how ? wreckTime(count(false)) : 0, ran ? fleeTime(ran) : 0), sad ? 'whoosh.lost' : 'whoosh.won', this.dice !== 'off', {
+        cast: f.losses.map(l => ({ def: l.unit.def, owner: f.owner, count: l.models, from: l.left, left: l.left, ran: l.ran })), mood: sad ? 'ghost' : 'proud', how: f.how,
       });
     }
   }
@@ -585,7 +817,7 @@ export class GameView {
     el.classList.toggle('holds', holds);
     el.style.setProperty('--time', `${time}ms`);
     el.hidden = false;
-    if (show) this.float(el, show.cast, show.mood, show.how);
+    if (show) this.float(el, show.cast, show.mood, { how: show.how });
     return new Promise(done => {
       const end = () => { clearTimeout(timer); el.removeEventListener('click', end); el.hidden = true; if (show && !this.finale) this.stage?.hide(); this.unveil = () => {}; done(); };
       const timer = window.setTimeout(end, time);
@@ -594,10 +826,10 @@ export class GameView {
     });
   }
   /** Lets miniatures float in the `.float` box of a slide. Without 3D the box is dropped, and the slide has only its words. */
-  private float(el: Element, cast: Cast[], mood: Mood, how: How | null = null) {
+  private float(el: Element, cast: Cast[], mood: Mood, end?: { how: How | null }) {
     const box = el.querySelector('.float');
     if (this.stage === undefined) try { this.stage = this.table ? new Stage() : null; } catch (e) { console.warn('No 3D for the slides', e); this.stage = null; }
-    if (box && !this.stage?.show(box, cast, mood, how ? { how, noise: h => speaker.play(`wreck.${h}`) } : undefined)) box.remove();
+    if (box && !this.stage?.show(box, cast, mood, end && { ...end, noise: n => (n === 'step' ? speaker.play('step.wood', { gain: 0.6 }) : speaker.play(`wreck.${n}`)) })) box.remove();
   }
   /** Ends the slide on show. */
   private unveil = () => {};
@@ -612,15 +844,16 @@ export class GameView {
     d.innerHTML = introHtml(this.ses.state);
     speaker.play('whoosh.start');
     this.q('.game').append(d);
-    d.addEventListener('close', () => this.begin());
-    d.showModal();
+    openDialog(d, () => this.begin());
   }
   private begin() {
     const d = this.intro;
     if (!d) return;
     this.intro = null;
+    settle(d);
     d.remove();
     this.rest();
+    this.callTurn();
   }
 
   /** The curtain call: who won, and by how much. */
@@ -635,8 +868,7 @@ export class GameView {
     d.setAttribute('aria-label', 'The match is over');
     d.innerHTML = finaleHtml(s, me, score(s), this.endActs(true));
     this.q('.game').append(d);
-    d.addEventListener('close', () => { this.finale = null; this.stage?.hide(); d.remove(); this.draw(); });
-    d.showModal();
+    openDialog(d, () => { this.finale = null; this.stage?.hide(); d.remove(); this.draw(); });
     // The winners take a bow, or your own team is remembered.
     const cast = (list: Unit[]) => list.map(u => ({ def: u.def, owner: u.owner, count: u.status === 'dead' ? u.def.models : u.models.length || u.def.models }));
     if (end === 'loss') this.float(d, cast(s.units.filter(u => u.owner === me && u.status === 'dead')), 'ghost');
@@ -658,8 +890,7 @@ export class GameView {
     d.innerHTML = `<h2 id="sure">Are you sure you want to leave?</h2><p>${local ? 'Your game is saved. You can pick it up again from the menu.' : 'The game will end for both players.'}</p>
       <div class="acts"><button class="main" data-act="stay-here" autofocus>Keep playing</button><button data-act="leave">Leave the match</button></div>`;
     this.q('.game').append(d);
-    d.addEventListener('close', () => d.remove());
-    d.showModal();
+    openDialog(d, () => d.remove());
   }
 
   private adopt(s: GameState) {
@@ -698,8 +929,12 @@ export class GameView {
     this.error = '';
     // Playing on means it has been read.
     this.hush();
+    // The other player sees the unit where it ended up before they see it go.
+    this.share(true);
+    crumb('Player', a);
     try { this.ses.send(a); } catch (e) {
       if (!(e instanceof RuleError)) throw e;
+      crumb('Refused', e.message);
       this.fail(e.message);
     }
   }
@@ -905,10 +1140,10 @@ export class GameView {
   private drawPeek() {
     const k = this.peek;
     if (!k) return;
-    const u = this.unit(k.id);
-    if (this.abort.signal.aborted || !u || this.held || (k.from ? !k.from.isConnected : u.status !== 'board')) return this.closePeek();
+    const u = this.unit(k.id), spell = k.id?.startsWith(SPELL) ? this.s.spells[this.unit(this.s.active?.unit ?? null)?.owner ?? 0][+k.id.slice(SPELL.length)] : null;
+    if (this.abort.signal.aborted || !(u || spell) || this.held || (k.from ? !k.from.isConnected : u?.status !== 'board')) return this.closePeek();
     const el = this.q('.peek') as HTMLElement;
-    const html = peekCard(u, this.s.spells[u.owner], this.farOf(u));
+    const html = spell ? spellCard(spell) : peekCard(u!, this.s.spells[u!.owner], this.farOf(u!));
     // Left alone if nothing changed, because the pointer may be on one of its words.
     if (html === this.peekHtml) return;
     this.peekHtml = html;
@@ -917,9 +1152,20 @@ export class GameView {
     // A unit with a lot to tell, such as a caster, gets two columns if the page isn't high enough for one.
     el.classList.remove('wide');
     el.classList.toggle('wide', el.scrollHeight > el.clientHeight);
+    const dock = k.from?.closest('.dock')?.getBoundingClientRect(), room = dock ? innerWidth - dock.right - 16 : 0, beside = room >= CARD;
+    el.style.maxHeight = dock && !beside ? `${dock.top - 16}px` : '';
+    el.style.width = beside ? `min(24rem, ${room}px)` : '';
+    if (beside) el.classList.remove('wide');
+    if (dock && !beside) {
+      // Above all the choices, so that the other buttons stay in view.
+      el.classList.toggle('wide', el.scrollHeight > el.clientHeight);
+      el.style.left = `${Math.max(8, Math.min(k.from!.getBoundingClientRect().left, innerWidth - el.offsetWidth - 8))}px`;
+      el.style.top = `${Math.max(8, dock.top - 8 - el.offsetHeight)}px`;
+      return;
+    }
     // Beside the whole panel, so that the other buttons in it stay in view.
-    const r = (k.from?.closest('.prompt, .panel') ?? k.from)?.getBoundingClientRect() ?? { left: k.x - 26, right: k.x + 26 }, top = k.from?.getBoundingClientRect().top ?? k.y - 40, w = el.offsetWidth, h = el.offsetHeight;
-    const x = r.right + 12 + w <= innerWidth ? r.right + 12 : r.left - 12 - w;
+    const r = (k.from?.closest('.dock, .panel') ?? k.from)?.getBoundingClientRect() ?? { left: k.x - 26, right: k.x + 26 }, top = k.from?.getBoundingClientRect().top ?? k.y - 40, w = el.offsetWidth, h = el.offsetHeight;
+    const x = r.right + 8 + w <= innerWidth ? r.right + 8 : r.left - 12 - w;
     el.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
     el.style.top = `${Math.max(8, Math.min(top, innerHeight - h - 8))}px`;
   }
@@ -1078,17 +1324,12 @@ export class GameView {
       case 'stay-here': return (b.closest('dialog') as HTMLDialogElement).close();
       case 'begin': return this.begin();
       case 'rematch': return this.ses.rematch?.();
+      case 'reply': this.unnote(b.closest('.note')); return this.reply();
+      case 'heard': return this.unnote(b.closest('.note'));
       case 'tab': this.tab = id as 'log' | 'units'; break;
       case 'measure': if (this.table) { this.table.measuring = !this.table.measuring; this.tape = null; } break;
       case 'above': return this.table?.home(true, true);
       case 'home': return this.table?.home();
-      case 'dice': {
-        const all = Object.keys(DICE) as DiceMode[];
-        this.dice = all[(all.indexOf(this.dice) + 1) % all.length];
-        keep('dice', this.dice);
-        if (this.dice !== 'throw') this.tray?.skip();
-        break;
-      }
       case 'practice': this.practice = !this.practice; keep('undo', this.practice ? 'on' : 'off'); break;
       case 'undo': if (this.canUndo) this.ses.undo!.go(); return;
       case 'sound': speaker.toggle(); if (!this.mixer.hidden) openMixer(this.mixer); break;
@@ -1146,7 +1387,9 @@ export class GameView {
     this.drawBar();
     this.drawTools();
     render(this.q('.prompt'), this.promptHtml());
-    // A slim bar while an army is arranged, because the usual box covers part of the deployment zone.
+    // The dice and the choices share one place. As soon as there is something to choose, the dice make room.
+    if (this.mine) this.tray?.rest();
+    // Slimmer while an army is arranged, because the usual box covers part of the deployment zone.
     const game = this.q('.game'), slim = arranging(this.s);
     if (game.classList.contains('arranging') !== slim) { game.classList.toggle('arranging', slim); this.fit(); }
     const u = this.unit(this.look ?? this.sel);
@@ -1156,6 +1399,12 @@ export class GameView {
     const feed = this.q('.feed');
     render(feed, this.tab === 'log' ? this.logHtml() : this.rosterHtml());
     if (this.tab === 'log') feed.scrollTop = 0;
+    // Drawn once, so that nothing that is being typed gets lost.
+    const say = this.q('.say') as HTMLFormElement, to = this.s.names[other(this.ses.me ?? 0)], off = !!this.ses.notice;
+    say.hidden = this.tab !== 'log' || !this.ses.live;
+    say.querySelector('input')!.placeholder = off ? 'Not connected' : `Message ${to}`;
+    say.querySelector('input')!.setAttribute('aria-label', `Message ${to}`);
+    say.querySelector('button')!.disabled = off;
     this.drawPeek();
   }
 
@@ -1175,7 +1424,6 @@ export class GameView {
       `<button data-act="${act}" title="${title}" ${on === undefined ? '' : `aria-pressed="${on}"`}>${text}</button>`;
     render(this.q('.tools'), b('measure', 'Measure', 'Drag between two points or units (M)', !!this.table?.measuring)
       + b('above', 'From above', 'Look straight down (T)') + b('home', 'Reset view', 'Back to your seat (R)')
-      + b('dice', `Dice: ${DICE[this.dice]}`, 'Throw your own dice, have them thrown for you, or only list the results')
       + (this.ses.undo ? `<span class="pair">${b('practice', `Undo: ${this.practice ? 'On' : 'Off'}`, 'For learning and testing: lets you take your moves back')}${this.practice ? `<button data-act="undo" title="Take back your last move, and what the computer did after it (Ctrl+Z)" ${this.canUndo ? '' : 'disabled'}>Take back</button>` : ''}</span>` : '')
       + `<span class="pair sound"><button data-act="sound" class="icon" title="${speaker.muted ? 'Turn the sound on' : 'Turn the sound off'}" aria-label="Mute sound" aria-pressed="${speaker.muted}">${speaker.muted ? HUSH : LOUD}</button><button data-act="mixer" class="icon" title="Sound levels" aria-label="Sound levels" aria-expanded="${!this.mixer.hidden}">${SLIDERS}</button></span>`
       + `<details class="keys"><summary>Controls</summary><dl><dt>Drag a unit</dt><dd>Move or deploy it</dd><dt>${MARK.ranged}</dt><dd>Could be shot from there</dd><dt>${MARK.melee}</dt><dd>Could be charged instead</dd><dt class="acted">${TICK}</dt><dd>Has acted this round</dd><dt>Drag the table</dt><dd>Turn</dd>
@@ -1186,7 +1434,7 @@ export class GameView {
   private fit() {
     this.root.querySelector('.game')!.classList.toggle('wide', !this.open);
     const p = this.q('.panel') as HTMLElement;
-    this.table?.cover(this.open && innerWidth > 960 ? p.offsetWidth : 0, arranging(this.s) ? (this.q('.prompt') as HTMLElement).offsetHeight + 12 : 0);
+    this.table?.cover(this.open && innerWidth > 960 ? p.offsetWidth : 0, arranging(this.s) ? (this.q('.prompt') as HTMLElement).offsetHeight + 12 : Math.min(DOCK, innerHeight * 0.22));
   }
 
   private reachOf(u: Unit, mode: 'advance' | 'rush'): Pt[] {
@@ -1198,6 +1446,7 @@ export class GameView {
   private drawTable() {
     const at = this.staged, s = at?.state ?? this.s;
     this.table?.sync(s, at ? { ...this.marks(s), pose: at.pose } : this.marks(s));
+    this.share();
   }
 
   /** The words above the units in a call-out, or above those in a spell that may still be resisted. */
@@ -1220,7 +1469,7 @@ export class GameView {
       else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
       else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && k.status === 'board' && !k.activated)) rings.set(k.id, 'can');
     }
-    const out: Marks = { rings, pose: null, reach: [], circles: [], tape: this.tape, objective: null, aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, signs: this.signs(s) };
+    const out: Marks = { rings, pose: null, reach: [], circles: [], tape: this.tape, objective: null, aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s) };
     if (s.phase === 'objectives') out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
     if (this.mine && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
       out.threats = this.threats(u, h, g);
@@ -1241,6 +1490,8 @@ export class GameView {
       out.circles.push({ at: out.objective, r: 9, color: '#efe6cd' });
       if (h?.bad) out.tape = { pts: [g.to, h.to], text: 'Not here', bad: true, taut: true };
     }
+    const r = this.watching();
+    if (r) this.showPlan(out, r);
     const id = h?.unit ?? (g && g.action.t !== 'objective' ? s.pending[0]?.unit ?? this.sel : null), mover = this.unit(id);
     if (mover) {
       const to = h?.to ?? g!.to, from = mover.models[0];
@@ -1294,6 +1545,7 @@ export class GameView {
     }
     if (this.ses.ended) return `<h2>Game ended</h2><p>${esc(this.ses.notice)}</p><div class="acts"><button class="main" data-act="quit">Back to menu</button></div>`;
     if (this.rolling === 'walk' || this.queue.length) return '<h2>Watch the table</h2>';
+    if (this.rolling && this.thrower) return `<h2>${esc(this.thrower)} ${this.thrower === 'You' ? 'roll' : 'rolls'}</h2><p>Watch their dice, or click Skip to see the result right away.</p>`;
     if (this.rolling) return `<h2>Rolling dice</h2><p>${this.dice === 'throw' ? 'Pick your dice up in the tray, swing them and let go. You can also carry them out and throw them across the battlefield. ' : ''}Click the tray to skip ahead.</p>`;
     if (this.ses.notice) return `<h2>Please wait</h2><p>${esc(this.ses.notice)}</p>`;
     const by = actor(s), name = esc(s.names[by]);
@@ -1372,7 +1624,7 @@ export class GameView {
     const s = this.s, u = this.unit(s.active!.unit)!, list = s.spells[u.owner], x = list[this.spell];
     const mend = mendable(s, u);
     const next = s.active!.foe ? 'Go on to melee' : s.active!.action === 'rush' && !unitHas(u, 'Quick Shot') ? 'End activation' : 'Go on to shooting';
-    const spells = list.map((k, i) => `<button data-act="spell" data-id="${i}" aria-pressed="${i === this.spell}" ${canCast(s, u, i) ? '' : 'disabled'}>${esc(k.name)}
+    const spells = list.map((k, i) => `<button data-act="spell" data-plain data-id="${i}" aria-pressed="${i === this.spell}" ${canCast(s, u, i) ? '' : 'disabled'}>${esc(k.name)}
       <small>${s.active!.cast.includes(i) ? 'already tried' : k.cost > u.tokens ? `needs ${num(k.cost)} tokens` : canCast(s, u, i) ? `${num(k.cost)} token${k.cost > 1 ? 's' : ''}` : 'no target'}</small></button>`).join('');
     let aim = '';
     if (x) {

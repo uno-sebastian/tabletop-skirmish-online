@@ -28,13 +28,13 @@ jobs:
       - run: npm test
 
   browser:
-    name: Browser tests (${{ matrix.part }} of 4)
+    name: Browser tests (${{ matrix.part }} of 8)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -43,7 +43,15 @@ jobs:
           cache: npm
       - run: npm ci
       # Uses the Chrome that comes with the machine.
-      - run: npm run test:e2e -- --shard=${{ matrix.part }}/4
+      # Parts take equally long, going by tests/e2e/times.json.
+      - run: npm run test:e2e:part -- ${{ matrix.part }}/8
+      # To update times.json, see scripts/e2e.ts.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-test-times-${{ matrix.part }}
+          path: e2e-times
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

@@ -118,7 +118,8 @@ function put(term: string, shown: string, at: { left: number; right: number; top
   // The last box explains nothing further, and no box leads back to one below it.
   if (stack.length < MOST) mark(p, new Set(stack.map(s => s.term))); else p.dataset.plain = '';
   home.append(el);
-  const w = el.offsetWidth, h = el.offsetHeight, edge = 8, below = at.bottom + 6;
+  // Below a word there is usually something to click, where a player makes their choices.
+  const w = el.offsetWidth, h = el.offsetHeight, edge = 8, below = from?.closest('.dock') && at.top - h - 6 >= edge ? Infinity : at.bottom + 6;
   el.style.left = `${Math.max(edge, Math.min(innerWidth - w - edge, at.left - 12))}px`;
   el.style.top = `${Math.max(edge, below + h <= innerHeight - edge ? below : at.top - h - 6)}px`;
 }
@@ -154,12 +155,16 @@ export function watchGlossary() {
   mark(document.body);
 
   const over = (e: Event) => (e.target instanceof Element ? e.target : null), wordOf = (t: Element | null) => t?.closest<HTMLElement>('.term') ?? null;
+  let clicked = { x: -99, y: -99 };
+  addEventListener('pointerdown', e => { clicked = { x: e.clientX, y: e.clientY }; }, true);
   addEventListener('pointerover', e => {
     if (e.pointerType !== 'mouse') return;
+    // A click can put a new word under a pointer that hasn't moved. Nobody asked about that one.
+    const still = Math.hypot(e.clientX - clicked.x, e.clientY - clicked.y) < 3;
     const t = over(e), w = wordOf(t);
     clearTimeout(timer);
     const keep = Math.max(boxOf(t), stack.findIndex(b => w && b.from === w)) + 1;
-    if (w && !stack.some(b => b.from === w)) timer = window.setTimeout(() => { if (w.isConnected) open(w, false); }, OPEN_AFTER);
+    if (w && !still && !stack.some(b => b.from === w)) timer = window.setTimeout(() => { if (w.isConnected) open(w, false); }, OPEN_AFTER);
     else if (stack.length > keep) timer = window.setTimeout(() => drop(keep), CLOSE_AFTER);
   });
 

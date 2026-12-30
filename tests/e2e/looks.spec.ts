@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { long, scene, spot, state, strict, tap } from './helpers';
+import { long, scene, spot, state, strict, sweep, tap } from './helpers';
 
 test('choose colours, which swap when they clash and stay for the next game', async ({ page }) => {
   const clean = strict(page);
@@ -63,7 +63,7 @@ test('the sound window: sliders for each kind of sound, which are kept', async (
   const open = page.locator('[data-act=mixer]').first(), box = page.getByRole('dialog', { name: 'Sound levels' });
   await expect(box).toBeHidden();
   await open.click();
-  await expect(box.getByRole('slider')).toHaveCount(23);
+  await expect(box.getByRole('slider')).toHaveCount(25);
   const heard = () => page.evaluate(() => (window as any).speaker.heard as string[]);
   await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
   await box.getByLabel('Dice throws').fill('50');
@@ -110,7 +110,7 @@ test('resting on a unit, or on a button for one, shows what it can do', async ({
   await expect(target).not.toContainText('wounds left');
   await expect(page.locator('.prompt')).not.toContainText('about');
   await target.hover();
-  // Beside the panel, not over its other buttons.
+  // Beside the choices, not over the other buttons or the table's near edge.
   await expect.poll(async () => {
     const [a, b] = [await card.boundingBox(), await page.locator('.prompt').boundingBox()];
     return !!a && !!b && a.x >= b.x + b.width && a.x < b.x + b.width + 40;
@@ -118,8 +118,8 @@ test('resting on a unit, or on a button for one, shows what it can do', async ({
   await expect(card).toContainText('Brood Matriarch');
   // The way there leads over other things, but the card waits, and its words can be looked up.
   const word = card.locator('.stats .term').first(), box = page.locator('.gloss');
-  const to = (await word.boundingBox())!;
-  await page.mouse.move(to.x + 5, to.y + 5, { steps: 25 });
+  const from = (await target.boundingBox())!, to = (await word.boundingBox())!;
+  await sweep(page, { x: from.x + from.width / 2, y: from.y + from.height / 2 }, { x: to.x + 5, y: to.y + 5 });
   await expect(box).toHaveCount(1);
   await page.waitForTimeout(900);
   await expect(card).toContainText('Brood Matriarch');

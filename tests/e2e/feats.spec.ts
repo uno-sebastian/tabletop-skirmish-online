@@ -4,7 +4,8 @@ import { long, meet, state, strict, tap } from './helpers';
 /** What the page showed and played at each change, noted by the page itself so that nothing is missed. */
 interface Note { t: number; card: string; tray: string; heard: string[]; seq: number; hp: number }
 
-const notes = (page: Page): Promise<Note[]> => page.evaluate(() => (window as any).notes);
+/** Notes are taken once a frame, so what is on the page now is only in them after the next one. A slow device takes a while to get there. */
+const notes = (page: Page): Promise<Note[]> => page.evaluate(() => new Promise(ok => requestAnimationFrame(() => ok((window as any).notes))));
 const card = (page: Page) => page.locator('.feat');
 
 for (const dice of ['off', 'auto'] as const) for (const works of [true, false]) test(`the computer casts a spell that ${works ? 'works' : 'fizzles'}, with dice ${dice}`, async ({ page }) => {

@@ -130,16 +130,18 @@ test('the computer is seen to think: words, then a doodle, then its hum, then it
       note('words', !el.hasAttribute('hidden')); note('face', el.classList.contains('face')); note('arm', el.classList.contains('hum'));
       note('sound', w.speaker.heard.includes('hum')); note('act', w.game.state.seq > seq + 1); note('gone', !!t.words && el.hasAttribute('hidden'));
       note('cry', el.classList.contains('cry')); note('voice', w.speaker.heard.some((s: string) => s.startsWith('cry.')));
-      requestAnimationFrame(look);
     };
-    look();
+    // At once when the bubble changes, as a slow machine may not draw for a while. The rest is only seen from frame to frame.
+    new MutationObserver(look).observe(el, { attributes: true });
+    const frame = () => { look(); requestAnimationFrame(frame); };
+    frame();
   });
   await expect(page.locator('.ponder')).toBeHidden();
   await rush(page, [10, 40], [10, 32]);
   await expect(page.locator('.ponder')).toContainText('Computer is thinking');
   await expect.poll(() => page.evaluate(() => Object.keys((window as any).times).length), { timeout: long(10_000) }).toBe(8);
   const t = await page.evaluate(() => (window as any).times);
-  // Frames may come late, so only the order and rough gaps are certain.
+  // Timers may be late, so only the order and rough gaps are certain.
   expect(t.face - t.words).toBeGreaterThan(350);
   expect(t.arm - t.face).toBeGreaterThan(350);
   expect(Math.abs(t.sound - t.arm)).toBeLessThan(200);

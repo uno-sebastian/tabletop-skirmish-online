@@ -1,4 +1,5 @@
 import { Peer, type DataConnection } from 'peerjs';
+import { cleanLive, type Live } from './live';
 import { STATE_VERSION, type Action, type GameState, type Team } from '../engine/types';
 
 /**
@@ -14,6 +15,7 @@ export type Msg =
   | { t: 'reject'; why: string }
   | { t: 'refuse'; why: string }
   | { t: 'ping' }
+  | { t: 'live'; m: Live }
   | { t: 'leave' }
   | { t: 'part'; d: string; end: boolean };
 
@@ -86,6 +88,8 @@ export interface HostEvents {
   joined(name: unknown, team: unknown): void;
   rejoined(): void;
   action(a: Action, seq: number): void;
+  /** What the other player is doing right now. Only for show. */
+  live(m: Live): void;
   lost(): void;
   left(): void;
   error(why: string): void;
@@ -134,6 +138,7 @@ export class Host {
         }
       } else if (c === this.conn) {
         if (m.t === 'action') this.ev.action(m.a, m.seq);
+        else if (m.t === 'live') { const x = cleanLive(m.m); if (x) this.ev.live(x); }
         else if (m.t === 'leave') { this.conn = null; stop(); this.ev.left(); }
       }
     }, () => {
@@ -155,6 +160,7 @@ export class Host {
 export interface GuestEvents {
   state(s: GameState): void;
   reject(why: string): void;
+  live(m: Live): void;
   lost(): void;
   ended(why: string): void;
 }
@@ -199,6 +205,7 @@ export class Guest {
     this.drop = wire(c, m => {
       if (this.conn !== c) return;
       if (m.t === 'state') { this.playing = true; this.retryUntil = 0; this.ev.state(m.state); }
+      else if (m.t === 'live') { const x = cleanLive(m.m); if (x) this.ev.live(x); }
       else if (m.t === 'reject') this.ev.reject(String(m.why));
       else if (m.t === 'refuse') this.end(String(m.why));
       else if (m.t === 'leave') this.end('The host left the game.');
@@ -228,6 +235,7 @@ export class Guest {
   }
 
   send(a: Action, seq: number) { if (this.conn?.open) this.conn.send({ t: 'action', a, seq }); }
+  live(m: Live) { if (this.conn?.open) post(this.conn, { t: 'live', m }); }
   close() {
     if (this.closed) return;
     this.closed = true;

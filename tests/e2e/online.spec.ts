@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { autoplay, begin, long, state, strict } from './helpers';
+import { autoplay, begin, fling, long, spot, state, strict } from './helpers';
 
 /** Two separate browsers' worth of storage, over real WebRTC, with a local matchmaking server. */
-async function table(browser: Browser) {
+async function table(browser: Browser, dice: 'off' | 'throw' = 'off') {
   const host = await (await browser.newContext()).newPage(), guest = await (await browser.newContext()).newPage();
-  const checks = [strict(host), strict(guest)];
+  const checks = [strict(host, dice), strict(guest, dice)];
   await host.goto('/');
   await host.getByRole('button', { name: 'Host a game' }).click();
   await host.getByLabel('Your name').fill('Hal');
@@ -18,7 +18,8 @@ async function join(guest: Page, code: string) {
   await expect(guest.getByLabel('Game code')).toHaveValue(code);
   await guest.getByLabel('Your name').fill('Gia');
   await guest.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(guest.locator('.bar')).toContainText('Hal');
+  // Both players' tables start up at once here, which takes a slow machine a while.
+  await expect(guest.locator('.bar')).toContainText('Hal', { timeout: long(20_000) });
 }
 
 test('host and guest play a whole game and then a rematch', async ({ browser }) => {
@@ -68,4 +69,134 @@ test('wrong and incomplete codes are explained', async ({ page }) => {
   await page.getByRole('button', { name: 'Join', exact: true }).click();
   // The matchmaking server waits about 5 seconds before giving up on a code.
   await expect(page.locator('.error')).toContainText('No game found', { timeout: long(15_000) });
+});
+
+/** Puts these units on an empty table, in round 1, for both players. It is the host's turn. */
+async function clash(host: Page, guest: Page, units: Record<string, [number, number]>) {
+  await begin(host);
+  await begin(guest);
+  await host.evaluate(units => {
+    const g = (window as any).game, s = g.state;
+    Object.assign(s, { terrain: [], phase: 'play', round: 1, turn: 0, first: 0, objectivesTotal: 1, objectives: [{ x: 40, y: 40, owner: null }] });
+    for (const u of s.units) {
+      const at = units[u.id];
+      u.status = at ? 'board' : 'dead';
+      u.models = at ? Array.from({ length: u.def.models }, (_, i) => ({ x: at[0] + i * 1.1, y: at[1], w: 0 })) : [];
+    }
+    // Any step sends the state on to the guest.
+    g.send({ t: 'activate', unit: Object.keys(units).find(id => id[0] === '0' && id !== '0-0'), action: 'hold' });
+    if (g.state.active) g.send({ t: 'end' });
+  }, units);
+  await expect.poll(async () => (await state(guest)).round).toBe(1);
+}
+const lead = (page: Page, id: string) => page.evaluate(id => { const m = (window as any).table.minis.get(`${id}/0`); return { x: m.group.position.x, y: m.group.position.z }; }, id);
+
+test('each player sees what the other picks up, moves and thinks better of', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  await join(guest, code);
+  await clash(host, guest, { '0-0': [24, 34], '0-1': [40, 44], '1-0': [24, 8], '1-1': [6, 4] });
+  // The host has acted, so it is the guest's turn.
+  await expect.poll(() => guest.evaluate(() => (window as any).game.state.turn)).toBe(1);
+  await expect(guest.locator('.prompt')).toContainText('hoose a unit');
+  // Called to the table, by eye and by ear.
+  await expect(guest.locator('.turn')).toHaveText('Your turn');
+  expect(await guest.evaluate(() => (window as any).speaker.heard.includes('turn'))).toBe(true);
+  await expect(guest.locator('.turn')).toBeHidden();
+  await expect(host.locator('.turn')).toBeHidden();
+  const was = await lead(host, '1-0'), before = (await state(host)).seq;
+  // The units are still on their way to where they were put, which takes a while on a slow device.
+  await guest.evaluate(() => (window as any).table.settled());
+  const a = await spot(guest, 24, 8), b = await spot(guest, 26, 11);
+  await guest.mouse.move(a.x, a.y);
+  await guest.mouse.down();
+  await guest.mouse.move(b.x, b.y, { steps: 6 });
+  await expect.poll(async () => (await lead(host, '1-0')).y).toBeGreaterThan(was.y + 1.5);
+  await expect(host.locator('.tape-tag')).toContainText('Advance');
+  // Back on its place.
+  await guest.mouse.down({ button: 'right' });
+  await guest.mouse.up({ button: 'right' });
+  await guest.mouse.up();
+  await expect.poll(async () => Math.abs((await lead(host, '1-0')).y - was.y)).toBeLessThan(0.1);
+  expect((await state(host)).seq).toBe(before);
+  clean();
+});
+
+test('dice thrown over the battlefield are seen and heard by the other player', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser, 'throw');
+  await join(guest, code);
+  await clash(host, guest, { '0-0': [24, 30], '0-1': [40, 44], '1-0': [24, 20], '1-1': [6, 4] });
+  await expect.poll(() => guest.evaluate(() => (window as any).game.state.turn)).toBe(1);
+  await guest.evaluate(() => { const g = (window as any).game; g.send({ t: 'activate', unit: '1-1', action: 'hold' }); });
+  await expect.poll(() => host.evaluate(() => { const s = (window as any).game.state; return s.active ? 'active' : s.turn; })).not.toBe(1);
+  if ((await state(host)).active) await guest.evaluate(() => (window as any).game.send({ t: 'end' }));
+  await expect.poll(async () => (await state(host)).turn).toBe(0);
+  await host.evaluate(() => { const g = (window as any).game; g.send({ t: 'activate', unit: '0-0', action: 'hold' }); const w = g.state.units.find((u: any) => u.id === '0-0').def.weapons.findIndex((x: any) => x.range >= 18); g.send({ t: 'shoot', weapon: w, target: '1-0' }); });
+  const tray = host.locator('.tray'), theirs = guest.locator('.tray');
+  await expect(tray).toHaveClass(/hand/, { timeout: long(15_000) });
+  await expect(theirs).toBeVisible({ timeout: long(15_000) });
+  // The guest can't throw them, and nothing is given away until the host does.
+  await expect(theirs.getByRole('button', { name: 'Throw for me' })).toBeHidden();
+  await expect(guest.locator('.prompt')).toContainText('Hal rolls');
+  const stage = (p: Page) => p.evaluate(() => (window as any).tray.now?.stage), busy = (p: Page) => p.evaluate(() => (window as any).table.dice.busy);
+  await guest.waitForTimeout(1000);
+  expect(await stage(guest)).toBe('hand');
+  const die = await host.evaluate(() => (window as any).tray.where()), over = await spot(host, 24, 25);
+  await host.mouse.move(die.x, die.y);
+  await host.mouse.down();
+  await host.mouse.move(over.x, over.y, { steps: 8 });
+  await expect.poll(() => busy(guest)).toBe(true);
+  expect(await stage(guest)).toBe('hand');
+  await guest.evaluate(() => { (window as any).speaker.heard.length = 0; });
+  await host.mouse.move(over.x - 60, over.y, { steps: 4 });
+  await fling(host, over.x + 60, over.y + 10);
+  await expect.poll(() => stage(guest), { intervals: [30] }).toBe('away');
+  await expect.poll(() => guest.evaluate(() => (window as any).speaker.heard.some((x: any) => /die\./.test(JSON.stringify(x))))).toBe(true);
+  await expect(theirs).toContainText(/\d hits?|again/, { timeout: long(15_000) });
+  clean();
+});
+
+test('players send each other messages, which are read, answered and put away', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  await join(guest, code);
+  // The host's welcome is still open, and must not hide what the guest says.
+  await begin(guest);
+  await guest.getByLabel('Message Hal').fill('  Good luck! <b>You will need it</b> ');
+  await guest.getByRole('button', { name: 'Send' }).click();
+  await expect(guest.locator('.say small')).toHaveText('Sent');
+  await expect(guest.getByLabel('Message Hal')).toHaveValue('');
+  // Only the other player gets it.
+  await expect(guest.locator('.note[class*=" p"]')).toHaveCount(0);
+  const note = host.locator('.notes .note');
+  await expect(note.locator('p')).toHaveText('Good luck! <b>You will need it</b>');
+  await expect(note.locator('> b')).toHaveText('Gia');
+  expect(await note.evaluate(el => getComputedStyle(el).borderLeftWidth)).toBe('6px');
+  expect(await host.evaluate(() => (window as any).speaker.heard.includes('note'))).toBe(true);
+  // It lies on top of the welcome.
+  expect(await note.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+  await begin(host);
+  await host.locator('.panel').getByRole('button', { name: /hide|close/i }).first().click();
+  await expect(host.getByLabel('Message Gia')).toBeHidden();
+  // Reply opens the battle log and is ready to type.
+  await note.getByRole('button', { name: 'Reply' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(host.getByLabel('Message Gia')).toBeFocused();
+  await host.keyboard.type('And you');
+  await host.keyboard.press('Enter');
+  const answer = guest.locator('.notes .note');
+  await expect(answer).toContainText('And you');
+  await answer.getByRole('button', { name: 'Close' }).click();
+  await expect(guest.locator('.notes')).toBeHidden();
+  // Answering while a dialog is open closes it, as nothing can be typed behind it.
+  await guest.getByLabel('Message Hal').fill('Ready?');
+  await guest.keyboard.press('Enter');
+  await expect(note).toContainText('Ready?');
+  await host.getByRole('button', { name: 'Leave' }).click();
+  await note.getByRole('button', { name: 'Reply' }).click();
+  await expect(host.locator('.sure')).toHaveCount(0);
+  await expect(host.getByLabel('Message Gia')).toBeFocused();
+  // Nobody is there to read it any more.
+  await host.getByRole('button', { name: 'Leave' }).click();
+  await host.getByRole('button', { name: 'Leave the match' }).click();
+  await expect(guest.locator('.say button')).toBeDisabled();
+  clean();
 });

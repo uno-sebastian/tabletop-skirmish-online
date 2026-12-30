@@ -41,6 +41,8 @@ test('hear a unit picked up, set down and shooting, then mute it all', async ({ 
   await drag(page, [24, 30], [24, 26]);
   await expect.poll(() => heard(page)).toEqual(expect.arrayContaining(['slup', 'thonk.ground']));
   await page.getByRole('button', { name: 'Confirm' }).click();
+  // Nothing hits. A unit that is hurt may be pushed, and the game would wait for that instead of the next drag.
+  await page.evaluate(async () => { const load = (p: string) => import(/* @vite-ignore */ p); (await load('/src/engine/rng.ts')).riggedDice.push(...Array(40).fill(1)); });
   await page.locator('[data-act=fire]').first().click();
   await expect.poll(() => heard(page)).toContain('gun.rifle');
   const mute = page.getByRole('button', { name: 'Mute sound' });
@@ -48,7 +50,6 @@ test('hear a unit picked up, set down and shooting, then mute it all', async ({ 
   await mute.click();
   await expect(mute).toHaveAttribute('aria-pressed', 'true');
   const before = (await heard(page)).length;
-  // Not the unit that was shot at, which may be Shaken.
   await drag(page, [34, 12], [34, 15]);
   await expect(page.locator('.note')).toContainText('Advance');
   expect((await heard(page)).length).toBe(before);
