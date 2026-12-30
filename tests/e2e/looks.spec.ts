@@ -1,0 +1,171 @@
+import { expect, test } from '@playwright/test';
+import { long, scene, spot, state, strict, tap } from './helpers';
+
+test('choose colours, which swap when they clash and stay for the next game', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play the AI' }).click();
+  const mine = page.locator('.p0 .colors'), theirs = page.locator('.p1 .colors');
+  await expect(mine.getByRole('radio')).toHaveCount(9);
+  await expect(mine.getByRole('radio', { name: 'Blue' })).toBeChecked();
+  await expect(theirs.getByRole('radio', { name: 'Red' })).toBeChecked();
+  await mine.getByTitle('Red').click();
+  await expect(theirs.getByRole('radio', { name: 'Blue' })).toBeChecked();
+  await mine.getByTitle('Green').click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.locator('.corner.p0')).toHaveCSS('background-color', 'rgb(47, 122, 58)');
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await expect(page.locator('.side.p0 b')).toHaveCSS('background-color', 'rgb(47, 122, 58)');
+  await expect(page.locator('.side.p1 b')).toHaveCSS('background-color', 'rgb(34, 102, 180)');
+  clean();
+});
+
+for (const dice of ['off', 'auto'] as const) test(`a confirmed move is walked from the start, and then the unit is marked as done, with dice ${dice}`, async ({ page }) => {
+  const clean = strict(page, dice);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [24, 40], '1-0': [6, 4] });
+  await expect(page.locator('.tag .tick')).toHaveCount(0);
+  await tap(page, 24, 40);
+  await expect.poll(() => page.evaluate(() => (window as any).speaker.heard)).toContain('select');
+  await page.getByRole('button', { name: /^Rush/ }).click();
+  await tap(page, 24, 30);
+  await page.evaluate(() => (window as any).table.settled());
+  // Watches where the unit is in each frame from here on.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.track = [];
+    const look = () => { w.track.push(w.table.minis.get('0-0/0').group.position.z); requestAnimationFrame(look); };
+    look();
+    w.speaker.heard.length = 0;
+  });
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('.tag .tick')).toHaveCount(1, { timeout: long(10_000) });
+  await page.evaluate(() => (window as any).table.settled());
+  const track: number[] = await page.evaluate(() => (window as any).track), end = (await state(page)).units[0].models[0].y;
+  expect(Math.max(...track)).toBeGreaterThan(38);
+  expect(track.at(-1)).toBeCloseTo(end, 1);
+  // It passes through the middle rather than jumping there.
+  expect(track.filter(z => z > end + 1 && z < 39).length).toBeGreaterThan(2);
+  expect(await page.evaluate(() => (window as any).speaker.heard)).toEqual(expect.arrayContaining(['step.ground', 'thonk.ground']));
+  expect((await spot(page, 24, end)).y).toBeGreaterThan(0);
+  clean();
+});
+
+test('the sound window: sliders for each kind of sound, which are kept', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 12] });
+  const open = page.locator('[data-act=mixer]').first(), box = page.getByRole('dialog', { name: 'Sound levels' });
+  await expect(box).toBeHidden();
+  await open.click();
+  await expect(box.getByRole('slider')).toHaveCount(22);
+  const heard = () => page.evaluate(() => (window as any).speaker.heard as string[]);
+  await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
+  await box.getByLabel('Dice throws').fill('50');
+  await expect(box.locator('label', { hasText: 'Dice throws' }).locator('output')).toHaveText('50%');
+  await expect.poll(heard).toContain('die.felt');
+  await box.getByLabel('Placement thud').fill('0');
+  expect(await heard()).not.toContain('thonk.ground');
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await open.click();
+  await expect(box.getByLabel('Dice throws')).toHaveValue('50');
+  await box.getByRole('button', { name: 'Reset all to 100%' }).click();
+  await expect(box.getByLabel('Placement thud')).toHaveValue('100');
+  await box.getByRole('slider').first().press('Escape');
+  await expect(box).toBeHidden();
+  clean();
+});
+
+test('resting on a unit, or on a button for one, shows what it can do', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 14] });
+  const card = page.locator('.peek'), over = async (x: number, y: number) => { const p = await spot(page, x, y); await page.mouse.move(p.x, p.y); };
+  // Any unit, with nothing selected.
+  await over(24, 30);
+  await expect(card).toContainText('Warden Captain');
+  await expect(card).toContainText('Master Carbine');
+  await over(24, 14);
+  await expect(card).toContainText('Brood Matriarch');
+  await expect(card.locator('.powers dt').first()).toBeVisible();
+  await expect(card).not.toContainText('from Warden Captain');
+  await over(10, 22); // The card is on the other side.
+  await expect(card).toBeHidden();
+  // An enemy to shoot at: on the table, and on its button.
+  await tap(page, 24, 30);
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await over(24, 14);
+  await expect(card).toContainText('from Warden Captain, in sight');
+  const target = page.locator('[data-act=fire]').first();
+  // Its wounds are the number in its label, and are not spelled out again.
+  await expect(target.locator('.unit i')).toHaveText(/^\d+$/);
+  await expect(target).not.toContainText('wounds left');
+  await expect(page.locator('.prompt')).not.toContainText('about');
+  await target.hover();
+  // Beside the panel, not over its other buttons.
+  await expect.poll(async () => {
+    const [a, b] = [await card.boundingBox(), await page.locator('.prompt').boundingBox()];
+    return !!a && !!b && a.x >= b.x + b.width && a.x < b.x + b.width + 40;
+  }).toBe(true);
+  await expect(card).toContainText('Brood Matriarch');
+  // The way there leads over other things, but the card waits, and its words can be looked up.
+  const word = card.locator('.stats .term').first(), box = page.locator('.gloss');
+  const to = (await word.boundingBox())!;
+  await page.mouse.move(to.x + 5, to.y + 5, { steps: 25 });
+  await expect(box).toHaveCount(1);
+  await page.waitForTimeout(900);
+  await expect(card).toContainText('Brood Matriarch');
+  // The same on the way into the box, and in it.
+  await box.hover();
+  await page.waitForTimeout(900);
+  await expect(box).toHaveCount(1);
+  await expect(card).toBeVisible();
+  await page.mouse.move(640, 5);
+  await expect(card).toBeHidden();
+  await expect(box).toHaveCount(0);
+  // Also from a unit on the table.
+  await over(24, 14);
+  await expect(card).toContainText('Brood Matriarch');
+  await card.locator('.stats .term').last().hover();
+  await expect(box).toHaveCount(1);
+  await page.waitForTimeout(900);
+  await expect(card).toBeVisible();
+  await target.hover();
+  await target.click();
+  await expect(card).toBeHidden();
+  clean();
+});
+
+test('a unit looks the same everywhere: health on its colour, its name, and a letter for twins', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [24, 30], '1-0': [24, 14], '1-1': [18, 18], '1-2': [30, 18] });
+  const twins = (await state(page)).units.filter((u: any) => u.def.name.startsWith('Skitterlings'));
+  expect(twins.map((u: any) => u.def.name)).toEqual(['Skitterlings α', 'Skitterlings β']);
+  for (const u of twins) await expect(page.locator('.tag.p1', { hasText: u.def.name })).toHaveText(/^1Skitterlings/);
+  await tap(page, 24, 30);
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  const fire = page.locator('[data-act=fire]'), label = (n: string) => fire.locator('.unit.p1', { hasText: n });
+  await expect(label('Skitterlings α').locator('i')).toHaveText('1');
+  await expect(label('Skitterlings β')).toHaveCount(1);
+  await expect(label('Skitterlings β').locator('i')).toHaveCSS('background-color', 'rgb(184, 58, 38)');
+  await expect(label('Brood Matriarch').locator('b')).toHaveText('Brood Matriarch');
+  await label('Skitterlings β').hover();
+  await expect(page.locator('.peek h3 .unit')).toHaveText('1Skitterlings β');
+  // The log says which one too.
+  await label('Skitterlings β').click();
+  await expect(page.locator('.log')).toContainText('at Skitterlings β,');
+  await page.locator('[data-act=tab][data-id=units]').click();
+  await expect(page.locator('.roster .unit', { hasText: 'Skitterlings α' })).toHaveCount(1);
+  clean();
+});

@@ -5,16 +5,22 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BOARD, ZONE, type GameState, type Player, type Pt, type Terrain, type Unit } from '../../engine/types';
-import { baseRadius } from '../../engine/rules';
+import { baseRadius, unitHas } from '../../engine/rules';
 import { dist, formation } from '../../engine/geometry';
 import { isContainer } from '../../engine/terrain';
 import { num } from '../dom';
-import { PAINTED, loadModels } from './assets';
-import { OWNER, look } from './figure';
+import { PAINTED, SPENT, loadModels } from './assets';
+import { SIDES } from '../colors';
+import { look } from './figure';
 import { STEP, calm, weak } from './device';
 import { BoardDice } from './boarddice';
 import { Outlines } from './outline';
 import { ROOM, type Solid } from './throw';
+import { clatter } from './dice';
+import { speaker } from '../sound';
+import { labelParts } from '../label';
+import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
+import { surfaceAt } from '../sound/cues';
 import { Scenery } from './terrain';
 
 /** What `drag` and `canDrag` call the objective that is about to be placed. */
@@ -61,7 +67,7 @@ export interface TableEvents {
 interface Mini {
   group: Group; unit: string; index: number; r: number; tall: number;
   goal: Vector3; turn: number;
-  move: { path: Vector3[]; len: number; t: number; dur: number; lift: number } | null;
+  move: { path: Vector3[]; legs: Leg[]; t: number; /** In seconds, all legs together. */ dur: number; lift: number; /** Goes on foot instead of being lifted. */ foot: boolean; /** When its next step sounds, and the time between two. */ next: number; stride: number } | null;
   dying: number;
 }
 
@@ -70,8 +76,11 @@ export const MARK = {
   melee: '<span class="mark melee"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l11 12M20 3L9 15M12 18l6-6M12 18l-6-6M17 16l4 4M7 16l-4 4"/></svg></span>',
   ranged: '<span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v7M12 16v7M1 12h7M16 12h7"/></svg></span>',
 };
+export const TICK = '<svg class="tick" viewBox="0 0 24 24" role="img" aria-label="Has acted this round"><path d="M4 13l5 5L20 6"/></svg>';
 const RING: Record<Ring, string> = { sel: '#ffcf5c', can: '#fff4cf', hit: '#ff5a3c', look: '#9fd8ee' };
 const FRAME = 1.6, SIDE = 4.4;
+/** Inches between two footsteps. */
+const STRIDE = 1.2;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Colours of the ground on each map: the base, light and dark patches, and the 6" grid. */
@@ -198,6 +207,8 @@ export class Table {
   private waiting: (() => void)[] = [];
   private view: { state: GameState; marks: Marks } | null = null;
   private objKey = '';
+  /** The unit in the player's hand. */
+  private lifted: string | null = null;
   private keys = new Set<string>();
   /** `auto` flights follow the fighting, and can't be interrupted. */
   private fly: { from: Spherical; to: Spherical; a: Vector3; b: Vector3; t: number; dur: number; auto?: () => void } | null = null;
@@ -205,7 +216,7 @@ export class Table {
   private back: { at: Vector3; to: Spherical } | null = null;
   /** How far past its usual limits the camera may look, in inches. */
   private slack = 0;
-  private outlines = new Outlines([new Color('#ff4a2e'), new Color('#4cc4f2')]);
+  private outlines = new Outlines(SIDES.map(c => new Color(c.glow)));
   /** Arrowheads that run from a shooter to its target. */
   private stream: { heads: Mesh[]; a: Vector3; b: Vector3; lift: number } | null = null;
   private streamKey = '';
@@ -225,7 +236,7 @@ export class Table {
     pole: new CylinderGeometry(0.045, 0.045, 2.6, 8).translate(0, 1.3, 0), flag: new PlaneGeometry(1.1, 0.7, 6, 1),
     puck: new CylinderGeometry(0.8, 0.85, 0.14, 32).translate(0, 0.07, 0), disc: new CircleGeometry(0.72, 32).rotateX(-Math.PI / 2).translate(0, 0.145, 0),
   };
-  private rim = OWNER.map(c => new MeshStandardMaterial({ color: c, roughness: 0.5 }));
+  private rim = SIDES.map(c => new MeshStandardMaterial({ color: c.rim, roughness: 0.5 }));
   private earth = new MeshStandardMaterial({ color: '#3d362c', roughness: 1 });
   private tired = new MeshStandardMaterial({ color: '#75705f', roughness: 1 });
 
@@ -287,6 +298,7 @@ export class Table {
     scene.add(this.scenery.group, this.tokens, this.marks);
     this.dice = new BoardDice({
       scene, solids: () => this.solids(), touch: () => this.touch(),
+      knock: list => clatter(list, 30, k => ({ sound: `die.${this.surface({ x: k.x, y: k.z })}`, pan: this.pan({ x: k.x, y: k.z }) })),
       over: (x, z) => Math.max(1, ...[[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].map(([a, b]) => this.scenery.clearance({ x: x + a, y: z + b }))),
     });
 
@@ -638,6 +650,14 @@ export class Table {
     return { x: b.left + ((v.x + 1) / 2) * b.width, y: b.top + ((1 - v.y) / 2) * b.height };
   }
 
+  // ---- Sound ----
+
+  private surface(p: Pt) { const s = this.view?.state; return surfaceAt(s?.terrain ?? [], s?.map ?? '', p, BOARD); }
+  /** How far to the left or right of the picture this is, so that it is heard from there. */
+  private pan(p: Pt) { return Math.max(-0.7, Math.min(0.7, new Vector3(p.x, 0, p.y).project(this.camera).x * 0.6)); }
+  /** The sound of a miniature or an objective being set down here. */
+  setDown(p: Pt, gain = 0.8, delay = 0) { speaker.play(`thonk.${this.surface(p)}`, { gain, delay, pan: this.pan(p) }); }
+
   // ---- Drawing ----
 
   private touch() { this.dirty = true; this.renderer.shadowMap.needsUpdate = true; }
@@ -727,7 +747,8 @@ export class Table {
       if (m.dying) {
         // Tips over, lies there for a moment, then sinks away.
         m.dying += dt / (calm() ? 0.01 : 1);
-        const a = Math.min(1, m.dying / 0.35);
+        const a = Math.min(1, m.dying / 0.35), at = { x: m.goal.x, y: m.goal.z };
+        if (a === 1 && g.rotation.z < 1.5) speaker.play(`topple.${this.surface(at)}`, { gain: 0.7, pan: this.pan(at) });
         g.rotation.z = a * a * 1.5;
         g.position.y = m.goal.y + 0.25 * a - Math.max(0, m.dying - 0.7) * 6;
         moving = true;
@@ -738,12 +759,19 @@ export class Table {
         const v = m.move;
         v.t = Math.min(1, v.t + dt / v.dur);
         const e = v.t * v.t * (3 - 2 * v.t);
-        let left = e * v.len, i = 1;
-        for (; i < v.path.length - 1 && left > v.path[i].distanceTo(v.path[i - 1]); i++) left -= v.path[i].distanceTo(v.path[i - 1]);
-        const a = v.path[i - 1], b = v.path[i];
-        g.position.lerpVectors(a, b, Math.min(1, left / (a.distanceTo(b) || 1)));
+        let left = e * v.dur, i = 1;
+        for (; i < v.path.length - 1 && left > v.legs[i - 1].time; i++) left -= v.legs[i - 1].time;
+        const leg = v.legs[i - 1];
+        g.position.lerpVectors(v.path[i - 1], v.path[i], Math.min(1, left / (leg.time || 1)));
         g.position.y += v.lift * Math.sin(Math.PI * Math.min(1, e));
-        if (v.t === 1) { m.move = null; g.position.copy(m.goal); }
+        // The first two make enough noise for a whole squad.
+        if (v.foot && m.index < 2 && v.t < 1 && e * v.dur > v.next) {
+          const top = leg.climb, at = top ? { x: top.x, y: top.z } : { x: g.position.x, y: g.position.z }, on = this.surface(at);
+          v.next = e * v.dur + (top ? RUNG_TIME : v.stride);
+          // Containers have steel rungs, everything else wooden ones.
+          speaker.play(top ? `climb.${on === 'metal' ? 'metal' : 'wood'}` : `step.${on}`, { gain: m.index ? 0.45 : 0.8, pan: this.pan(at) });
+        }
+        if (v.t === 1) { m.move = null; g.position.copy(m.goal); this.setDown({ x: m.goal.x, y: m.goal.z }, m.index ? 0.3 : 0.8, m.index * 0.035); }
         moving = true;
       }
       const d = wrap(m.turn - g.rotation.y);
@@ -781,7 +809,7 @@ export class Table {
     hit.visible = false;
     rim.castShadow = body.castShadow = rim.receiveShadow = top.receiveShadow = body.receiveShadow = true;
     group.add(rim, top, body, hit);
-    group.userData = { hit, top };
+    group.userData = { hit, top, body: geo ? body : null };
     group.rotation.y = u.owner ? 0 : Math.PI;
     this.scene.add(group);
     return { group, unit: u.id, index, r, tall, goal: new Vector3(), turn: group.rotation.y, move: null, dying: 0 };
@@ -810,7 +838,9 @@ export class Table {
   sync(state: GameState, marks: Marks) {
     const before = this.view?.state, first = !before || !this.minis.size;
     this.view = { state, marks };
-    const shelf = this.shelf(state), live = new Set<string>(), quick = calm();
+    const shelf = this.shelf(state), live = new Set<string>(), quick = calm(), holding = marks.pose?.held ? marks.pose.unit : null;
+    if (holding && holding !== this.lifted) speaker.play('slup', { pan: this.pan(marks.pose!.to) });
+    this.lifted = holding;
     this.trails.forEach(t => { if (before !== state) t.life = Math.min(t.life, 1); });
     for (const u of state.units) {
       const pose = marks.pose?.unit === u.id ? marks.pose : null;
@@ -820,7 +850,8 @@ export class Table {
       const face = marks.aim?.unit === u.id ? marks.aim.at : null;
       const lead = this.minis.get(`${u.id}/0`), was = lead && { x: lead.goal.x, y: lead.goal.z };
       const step = was && at[0] ? dist(was, at[0]) : 0;
-      if (lead && state.phase !== 'deploy' && u.status === 'board' && step > 1 && (pose ? pose.walk : before !== state && before?.units.find(k => k.id === u.id)?.status === 'board')) this.trail(pose?.route && pose.route.length > 1 ? pose.route : [was!, at[0]], u.owner);
+      const walks = !!lead && state.phase !== 'deploy' && u.status === 'board' && step > 1 && !!(pose ? pose.walk : before !== state && before?.units.find(k => k.id === u.id)?.status === 'board');
+      if (walks) this.trail(pose?.route && pose.route.length > 1 ? pose.route : [was!, at[0]], u.owner);
       at.forEach((p, i) => {
         const key = `${u.id}/${i}`;
         live.add(key);
@@ -829,6 +860,8 @@ export class Table {
         if (m?.dying) { this.scene.remove(m.group); m = undefined; }
         if (!m) this.minis.set(key, m = this.makeMini(u, i));
         m.group.userData.top.material = u.activated && u.status === 'board' ? this.tired : this.earth;
+        // Units that have had their turn go dull, so the ones left stand out.
+        if (m.group.userData.body) m.group.userData.body.material = u.activated && u.status === 'board' ? SPENT : PAINTED;
         const off = away && !pose, y = off ? -0.1 : this.scenery.stand(p, m.r) + (pose?.held ? 0.7 : 0);
         const goal = new Vector3(num(p.x), y, num(p.y));
         if (face && dist(face, p) > 0.3) m.turn = Math.atan2(face.x - p.x, face.y - p.y);
@@ -841,6 +874,7 @@ export class Table {
           m.move = null;
           m.group.position.copy(goal);
           if (first) m.group.rotation.y = m.turn;
+          else if (quick && !fresh && !pose?.held && !i) this.setDown(p);
           return;
         }
         // Follow the measured route when there is one. Otherwise lift the model over whatever is in the way.
@@ -852,8 +886,14 @@ export class Table {
           const q = now.clone().lerp(goal, k / 12);
           lift = Math.max(lift, this.scenery.clearance({ x: q.x, y: q.z }) + 0.4 - q.y);
         }
-        const len = path.slice(1).reduce((s, q, k) => s + q.distanceTo(path[k]), 0);
-        m.move = { path, len, t: 0, dur: len < 1 ? 0.25 : Math.min(1.7, 0.35 + len * 0.085), lift: len < 1 ? 0.1 : lift };
+        // On foot along a known route, it climbs what is in the way. Without a route it leaps a gap.
+        const leap = !!pose?.walk && !route, len = path.slice(1).reduce((s, q, k) => s + q.distanceTo(path[k]), 0), pace = (len < 1 ? 0.25 : Math.min(1.7, 0.35 + len * 0.085)) / (len || 1);
+        if (pose?.walk && route && !unitHas(u, 'Flying')) { path = steps(path, (x, z) => this.scenery.stand({ x, y: z }, m!.r)); lift = 0.2; }
+        if (leap) lift = Math.max(lift, 1);
+        const parts = legs(path, pace), stride = STRIDE * pace;
+        m.move = { path, legs: parts, t: 0, dur: parts.reduce((s, l) => s + l.time, 0) || 0.01, lift: len < 1 ? 0.1 : lift, foot: walks && !leap, next: stride * (0.3 + 0.35 * i), stride };
+        // Moved without its route being shown, it still has to get up there.
+        if (walks && !pose && i < 2 && goal.y - now.y > STEEP) for (let k = 0; k < 4; k++) speaker.play(`climb.${this.surface(p) === 'metal' ? 'metal' : 'wood'}`, { gain: i ? 0.45 : 0.8, pan: this.pan(p), delay: 0.15 + k * RUNG_TIME + i * 0.07 });
       });
     }
     for (const [k, m] of this.minis) if (!live.has(k) && !m.dying) { m.dying = 0.001; m.move = null; }
@@ -865,10 +905,25 @@ export class Table {
     this.touch();
   }
 
+  /** The next state is an earlier one, so everything goes to its place at once instead of walking there. */
+  rewind() { this.view = null; }
+
+  /** Puts a unit back where it started, at once, so that its move can be played out from there. */
+  putBack(id: string, at: Pt[]) {
+    at.forEach((p, i) => {
+      const m = this.minis.get(`${id}/${i}`);
+      if (!m) return;
+      m.move = null;
+      m.goal.set(num(p.x), this.scenery.stand(p, m.r), num(p.y));
+      m.group.position.copy(m.goal);
+    });
+    this.touch();
+  }
+
   /** Shows where a unit came from after someone else moved it. */
   private trail(line: Pt[], owner: Player) {
     if (calm()) return;
-    const mesh = this.ribbon(line, 0.16, OWNER[owner ? 1 : 0], { dash: 0.5, opacity: 0.75, xray: true });
+    const mesh = this.ribbon(line, 0.16, SIDES[owner ? 1 : 0].rim, { dash: 0.5, opacity: 0.75, xray: true });
     this.scene.add(mesh);
     this.trails.push({ mesh, life: 3.5 });
   }
@@ -881,7 +936,7 @@ export class Table {
     s.objectives.forEach((o, i) => this.tokens.add(this.objective(o, i + 1, o.owner)));
   }
   private objective(at: Pt, n: number, owner: Player | null): Group {
-    const s = this.shared, g = new Group(), y = this.scenery.surface(at), color = owner === null ? '#efe6cd' : OWNER[owner ? 1 : 0];
+    const s = this.shared, g = new Group(), y = this.scenery.surface(at), color = owner === null ? '#efe6cd' : SIDES[owner ? 1 : 0].rim;
     const metal = new MeshStandardMaterial({ color: '#c9b27a', roughness: 0.45, metalness: 0.4 });
     const pole = new Mesh(s.pole, metal), puck = new Mesh(s.puck, metal);
     const cloth = new Mesh(s.flag, new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45, side: DoubleSide, roughness: 0.9 }));
@@ -957,16 +1012,16 @@ export class Table {
     const add = (...m: Mesh[]) => this.marks.add(...m);
     if (k.zones) for (const p of [0, 1]) {
       const y = p ? 0 : BOARD - ZONE;
-      add(this.flat([0, 0.03, y, BOARD, 0.03, y, 0, 0.03, y + ZONE, BOARD, 0.03, y + ZONE], [0, 2, 1, 1, 2, 3], OWNER[p], 0.2, false));
+      add(this.flat([0, 0.03, y, BOARD, 0.03, y, 0, 0.03, y + ZONE, BOARD, 0.03, y + ZONE], [0, 2, 1, 1, 2, 3], SIDES[p].rim, 0.2, false));
       const e = p ? ZONE : BOARD - ZONE;
-      add(this.ribbon([{ x: 0, y: e }, { x: BOARD, y: e }], 0.14, OWNER[p], { opacity: 0.8 }));
+      add(this.ribbon([{ x: 0, y: e }, { x: BOARD, y: e }], 0.14, SIDES[p].rim, { opacity: 0.8 }));
     }
     for (const r of k.reach) add(this.cells(r.at, r.color, 0.3));
     for (const c of k.circles) add(this.ribbon(this.circle(c.at, c.r), 0.14, c.color, { dash: 0.7, opacity: 0.9 }));
     for (const u of s.units) {
       const pose = k.pose?.unit === u.id ? k.pose : null, ring = k.rings.get(u.id), r = baseRadius(u.def);
       // The spot a unit is leaving stays marked while its models are somewhere else.
-      if (pose && u.status === 'board') for (const m of u.models) add(this.ribbon(this.circle(m, r), 0.1, OWNER[u.owner ? 1 : 0], { opacity: 0.9 }));
+      if (pose && u.status === 'board') for (const m of u.models) add(this.ribbon(this.circle(m, r), 0.1, SIDES[u.owner ? 1 : 0].rim, { opacity: 0.9 }));
       if (!ring && !pose?.bad) continue;
       for (const m of this.minis.values()) {
         if (m.unit !== u.id || m.dying) continue;
@@ -1028,11 +1083,7 @@ export class Table {
   // ---- Labels ----
 
   private drawTags(s: GameState, k: Marks) {
-    const seen = new Map<string, number>();
     for (const u of s.units) {
-      const twins = s.units.filter(x => x.owner === u.owner && x.def.name === u.def.name).length, id = `${u.owner}${u.def.name}`;
-      const n = (seen.get(id) ?? 0) + 1;
-      seen.set(id, n);
       let el = this.tags.get(u.id);
       if (u.status === 'dead') { el?.remove(); this.tags.delete(u.id); continue; }
       if (!el) {
@@ -1041,12 +1092,7 @@ export class Table {
         this.tags.set(u.id, el);
       }
       el.className = ['tag', `p${u.owner ? 1 : 0}`, u.activated ? 'done' : '', k.rings.get(u.id) ?? '', u.shaken ? 'shaken' : '', k.fight && (k.fight.from === u.id || k.fight.to === u.id) ? 'duel' : ''].join(' ');
-      const left = u.models.reduce((a, m) => a + num(u.def.tough) - num(m.w), 0), full = num(u.def.models) * num(u.def.tough);
-      const name = document.createElement('b'), hp = document.createElement('i');
-      name.textContent = `${u.def.name}${twins > 1 ? ` ${n}` : ''}${u.status === 'reserve' ? ' (reserve)' : ''}${u.shaken ? ' · Shaken' : ''}`;
-      hp.textContent = `${u.status === 'board' ? left : full}`;
-      hp.title = 'Wounds left';
-      el.replaceChildren(hp, name);
+      el.innerHTML = labelParts(u, `${u.status === 'reserve' ? ' (reserve)' : ''}${u.shaken ? ' · Shaken' : ''}`) + (u.activated && u.status === 'board' ? TICK : '');
     }
     const signs = new Map([...k.threats].map(([id, t]) => [id, { kind: `${t.melee ? 'melee ' : ''}${t.ranged ? 'ranged' : ''}`, html: (t.ranged ? MARK.ranged : '') + (t.melee ? MARK.melee : '') }]));
     if (k.fight) {

@@ -1,5 +1,6 @@
 import { STATE_VERSION, type Action, type GameState, type Player, type Team } from '../engine/types';
 import { actor, newGame, ready, reduce } from '../engine/game';
+import { nameTwins, plainName } from '../engine/twins';
 import { AIS, findAI } from '../ai';
 import { guestIdentity, judgeGuest } from '../net/protocol';
 import {
@@ -9,7 +10,7 @@ import {
 import { BUILTIN } from '../data/teams';
 import SOURCES from '../models/sources.json';
 import { Guest, Host, cleanCode } from '../net/online';
-import { esc, num } from './dom';
+import { esc, keep, num, recall } from './dom';
 import { spellList, unitCard } from './cards';
 import { COMMON_SPELLS } from '../engine/spells';
 import { RULES, ruleText, val, withArmyRule } from '../engine/rules';
@@ -17,10 +18,22 @@ import { mapPicker, pickedMap } from './maps';
 import { GameView, type Session } from './game';
 import { openEditor } from './editor';
 import { closeGlossary, watchGlossary } from './glossary';
+import { speaker } from './sound';
+import { cryFor, moodOf } from './ponder';
+import { colorPicker, wireColors } from './colors';
 
 const licence = (kind: string, version: string) => `<a href="https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/" target="_blank" rel="noopener">CC ${esc(kind)} ${version}</a>`;
 
 const AI_DELAY = 650;
+/**
+ * When the AI is seen to think, in milliseconds: the time before the words appear, from the words to the doodle, from the doodle
+ * to its hum, and for the hum before it acts. While its turn goes on by itself, it only does so again after QUIET.
+ */
+const PAUSE = 250, FACE = 500, VOICE = 500, HUM = 1050, QUIET = 7000;
+/** The time between the AI calling out and doing it, in milliseconds. */
+const CRY = 450;
+/** How many of your decisions can be taken back against the AI. */
+const BACK = 300;
 let root: HTMLElement;
 /** Tears down whatever screen is showing (listeners, timers, connections). */
 let leave: () => void = () => {};
@@ -47,6 +60,7 @@ const page = (title: string, body: string) => `<main class="page"><header class=
 export function startApp(el: HTMLElement) {
   root = el;
   watchGlossary();
+  speaker.watch();
   const fromLink = () => cleanCode(new URLSearchParams(location.hash.slice(1)).get('join') ?? '');
   addEventListener('hashchange', () => { if (fromLink()) join(fromLink()); });
   if (fromLink()) join(fromLink()); else menu();
@@ -110,10 +124,10 @@ const nameField = (id: string, label: string, v: string) =>
 function setupLocal(mode: LocalMode) {
   const ai = mode === 'ai';
   const signal = screen(page(ai ? 'Play the AI' : 'Single device', `<div class="cols">
-      <section class="p0"><h2>${ai ? 'You' : 'Player 1'}</h2>${nameField('n0', 'Name', playerName() || (ai ? 'You' : 'Player 1'))}${teamSelect('t0', 'Team', 'meridian')}</section>
-      <section class="p1"><h2>${ai ? 'Computer' : 'Player 2'}</h2>${ai ? '' : nameField('n1', 'Name', 'Player 2')}${teamSelect('t1', 'Team', 'mire')}
+      <section class="p0"><h2>${ai ? 'You' : 'Player 1'}</h2>${nameField('n0', 'Name', playerName() || (ai ? 'You' : 'Player 1'))}${teamSelect('t0', 'Team', 'meridian')}${colorPicker(0, 'Colour')}</section>
+      <section class="p1"><h2>${ai ? 'Computer' : 'Player 2'}</h2>${ai ? '' : nameField('n1', 'Name', 'Player 2')}${teamSelect('t1', 'Team', 'mire')}${colorPicker(1, 'Colour')}
         ${ai ? `<label>Opponent<select id="foe">${AIS.map(a => `<option value="${a.id}">${a.name}</option>`).join('')}</select></label><p class="foe-blurb"></p>` : ''}</section>
-    </div>${mapPicker()}<p class="balance"></p><div class="acts"><button class="main" data-act="start">Start game</button></div>`),
+    </div>${mapPicker()}${ai ? `<label class="check"><input type="checkbox" id="undo" ${recall('undo') === 'on' ? 'checked' : ''}><span><b>Let me undo my moves</b><br>For learning and testing. You can also change this during the game.</span></label>` : ''}<p class="balance"></p><div class="acts"><button class="main" data-act="start">Start game</button></div>`),
   act => {
     if (act === 'menu') return menu();
     if (act !== 'start') return;
@@ -122,10 +136,12 @@ function setupLocal(mode: LocalMode) {
     const name = field('n0').trim();
     if (name && name !== 'You' && name !== 'Player 1') setPlayerName(name);
     const foe = ai ? findAI(field('foe')) : null;
+    if (ai) keep('undo', root.querySelector<HTMLInputElement>('#undo')!.checked ? 'on' : 'off');
     const names: [string, string] = [name || 'Player 1', ai ? 'Computer' : field('n1').trim() || 'Player 2'];
     playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root)), [a, b], foe?.id);
   });
   wireBriefs(signal);
+  wireColors(root, signal, null);
   const balance = () => {
     const [a, b] = ['t0', 't1'].map(i => teamPoints(findTeam(field(i))!));
     root.querySelector('.balance')!.textContent = Math.abs(a - b) > 20 ? `These teams are ${Math.abs(a - b)} points apart, so expect a lopsided game.` : '';
@@ -139,37 +155,82 @@ function setupLocal(mode: LocalMode) {
 
 /** Rebuilds teams from a finished game so "Play again" works after a reload too. */
 const teamsOf = (s: GameState): [Team, Team] => ([0, 1] as Player[]).map(p => ({
-  id: `p${p}`, name: s.teams[p], blurb: '', spells: s.spells[p], units: s.units.filter(u => u.owner === p).map(u => u.def),
+  id: `p${p}`, name: s.teams[p], blurb: '', spells: s.spells[p], units: s.units.filter(u => u.owner === p).map(u => ({ ...u.def, name: plainName(u, s.units) })),
 })) as [Team, Team];
 
 function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), aiId = '') {
   leave();
   closeGlossary();
+  // Games saved before units had letters.
+  nameTwins(state.units);
   const foe = findAI(aiId);
-  let view: GameView, timer = 0;
+  // The computer's voice, high or low, is another one every match.
+  const pitch = 105 * 2 ** (Math.random() * 1.1);
+  let view: GameView, timer = 0, hummed = -QUIET, asked = true, cried = '';
+  /** The game before each of the player's decisions. Steps never change a state, so keeping them is safe. */
+  const past: GameState[] = [];
   const think = () => {
     clearTimeout(timer);
     if (mode !== 'ai' || ses.state.phase === 'over' || actor(ses.state) !== 1) return;
+    const s = ses.state, between = !s.active && !s.pending.length;
     // Let the last move and its dice finish on the table first.
     timer = window.setTimeout(() => view.whenIdle(() => {
-      let next: GameState;
-      try { next = reduce(ses.state, foe.choose(ses.state), 1); } catch (e) {
-        console.error('AI chose an illegal action, using a safe one instead', e);
-        const s = ses.state, u = ready(s, 1)[0];
-        next = reduce(s, s.active ? { t: 'end' } : s.phase === 'play' ? { t: 'activate', unit: u.id, action: 'hold' } : { t: 'pass' }, 1);
-      }
-      commit(next);
-    }), AI_DELAY);
+      // It thinks out loud before it turns to another unit: whenever the player has just acted, and now and then.
+      if (!between || !(asked || performance.now() - hummed > QUIET)) return play();
+      asked = false;
+      hummed = performance.now();
+      view.ponder('words');
+      timer = window.setTimeout(() => {
+        view.ponder('face');
+        timer = window.setTimeout(() => {
+          view.ponder('hum');
+          speaker.play('hum', { pitch, gain: 0.7 });
+          timer = window.setTimeout(play, HUM);
+        }, VOICE);
+      }, FACE);
+    }), between && asked ? PAUSE : AI_DELAY);
   };
+  const play = () => {
+    const was = ses.state;
+    let next: GameState, mood: ReturnType<typeof moodOf> = null;
+    try { const a = foe.choose(was); next = reduce(was, a, 1); mood = moodOf(a, was); } catch (e) {
+      console.error('AI chose an illegal action, using a safe one instead', e);
+      const s = ses.state, u = ready(s, 1)[0];
+      next = reduce(s, s.active ? { t: 'end' } : s.phase === 'play' ? { t: 'activate', unit: u.id, action: 'hold' } : { t: 'pass' }, 1);
+    }
+    // Once for each attack, however many weapons and spells go into it.
+    const once = `${was.round} ${(was.active ?? next.active)?.unit ?? was.seq} ${mood}`;
+    if (!mood || once === cried) return commit(next);
+    cried = once;
+    const c = cryFor(mood);
+    view.cry(c);
+    speaker.play(c.sound, { pitch, gain: 0.7 });
+    timer = window.setTimeout(() => commit(next), CRY);
+  };
+  const store = (s: GameState) => { ses.state = s; saveGame(s.phase === 'over' ? null : { mode, state: s, ai: foe.id }); };
   const commit = (s: GameState) => {
-    ses.state = s;
-    saveGame(s.phase === 'over' ? null : { mode, state: s, ai: foe.id });
+    store(s);
     view.update();
     think();
   };
   const ses: Session = {
     mode, me: mode === 'ai' ? 0 : null, state, notice: '',
-    send: a => commit(reduce(ses.state, a, actor(ses.state))),
+    send: a => {
+      const was = ses.state, next = reduce(was, a, actor(was));
+      if (mode === 'ai') { past.push(was); if (past.length > BACK) past.shift(); asked = true; }
+      commit(next);
+    },
+    undo: mode !== 'ai' ? undefined : {
+      left: () => past.length,
+      go: () => {
+        const s = past.pop();
+        if (!s) return;
+        clearTimeout(timer);
+        store(s);
+        view.rewind();
+        think();
+      },
+    },
     quit: menu,
     rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), mode === 'ai' ? 1 : null, ses.state.map), teams, foe.id),
   };
@@ -182,7 +243,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
 const warnUnload = (e: BeforeUnloadEvent) => e.preventDefault();
 
 function host() {
-  const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}</section></div>${mapPicker()}
+  const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}${colorPicker(0, 'Your colour')}</section></div>${mapPicker()}
     <div class="acts"><button class="main" data-act="open">Get a code</button></div>`),
   act => {
     if (act === 'menu') return menu();
@@ -193,6 +254,7 @@ function host() {
     openHost(name, team, pickedMap(root));
   });
   wireBriefs(signal);
+  wireColors(root, signal, 0);
 }
 
 function openHost(name: string, team: Team, map: string) {
@@ -246,7 +308,7 @@ function openHost(name: string, team: Team, map: string) {
 function join(code: string) {
   const signal = screen(page('Join a game', `<div class="cols"><section class="p1">
       <label>Game code<input id="code" class="code-in" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}"></label>
-      ${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'mire')}</section></div>
+      ${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'mire')}${colorPicker(0, 'Your colour')}</section></div>
     <p class="error" role="alert"></p><div class="acts"><button class="main" data-act="go">Join</button></div>`),
   act => {
     if (act === 'menu') return menu();
@@ -258,6 +320,7 @@ function join(code: string) {
     connect(c, name, team);
   });
   wireBriefs(signal);
+  wireColors(root, signal, 1);
 }
 
 function connect(code: string, name: string, team: Team) {

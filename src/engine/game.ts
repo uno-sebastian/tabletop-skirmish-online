@@ -1,3 +1,4 @@
+import { nameTwins } from './twins';
 import {
   ROUNDS, STATE_VERSION, other,
   type Action, type GameState, type Player, type Pt, type Team, type Unit,
@@ -31,6 +32,7 @@ export function newGame(teams: [Team, Team], names: [string, string], seed: numb
     activated: false, shaken: false, fatigued: false, ambushRound: 0, spent: [], hurt: 0,
     moved: false, ran: false, tokens: 0, boons: [],
   })));
+  nameTwins(s.units);
   s.objectivesTotal = Math.ceil(d6(s) / 2) + 2;
   s.turn = rand(s) < 0.5 ? 0 : 1;
   s.log.push({ k: 'head', text: `${s.objectivesTotal} objectives` });

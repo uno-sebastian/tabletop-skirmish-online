@@ -24,7 +24,7 @@ action, and returns the copy, or throws `RuleError` with a message fit to show t
 | --- | --- |
 | `engine/movement.ts` | Routes (`pathTo`, `chargePath`, `reach`), climbing, jumping, placement, falling back |
 | `engine/spells.ts` | Spell targets, tokens, casting and resisting, Mend |
-| `engine/combat.ts` | Hits, blocks, wounds, and `expected()` for previews and AI |
+| `engine/combat.ts` | Hits, blocks, wounds, and `expected()` for the AI |
 | `engine/geometry.ts` | Distances, line of sight, formations |
 | `engine/rules.ts` | Special rule list with tooltips, move distances |
 
@@ -39,6 +39,9 @@ and redraws on `view.update()`. It never knows which mode it is in beyond `sessi
 | AI | 0 | reduce, then the AI answers after a short pause |
 | Host | 0 | reduce, then send the full state to the guest |
 | Guest | 1 | check locally, then send the action to the host |
+
+Only the AI mode has `session.undo`. `playLocal` keeps the state before each of the player's decisions, in memory only. `GameView.rewind` shows an
+earlier state at once, without playing anything out. The toggle is `wargame.undo`. `seq` goes back too, which is safe because nobody else is connected.
 
 ## Online play
 
@@ -68,6 +71,10 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `table/boarddice.ts` | The same dice thrown over the battlefield. `Table.solids()` gives them boxes to bounce off |
 | `rolls.ts` | Reads a step from the log: which lines have dice, what they are for without giving away the result, which rolls answer which (`part`), who attacks whom (`duel`), when a fight starts (`clash`), which units were lost (`fallen`) and the route a unit walked (`journey`) |
 | `pomp.ts` | The welcome before a match, the banner when a fight starts, the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
+| `colors.ts` | The colours players pick. Only for looks and only on this device (`wargame.colors`), so never in the state or sent. `wear(me)` fills `SIDES` for the 3D table and the CSS variables `--p0-*`, `--p1-*`; `.p0`/`.p1` turn those into `--c`, `--lit`, `--on` |
+| `table/march.ts` | Splits a walk into stretches, so that units go straight up and down walls, with a time for each |
+| `ponder.ts` | The doodle that shows the AI thinking. It is our own drawing. `think` in `app.ts` times the words, the doodle and its hum, and `GameView.ponder` shows each step. `moodOf` decides whether an action is called out ("Ah-ha!", "Grrr!"), and `GameView.cry` shows it just before the action |
+| `table/wreck.ts` | A miniature being cut in two (melee) or broken to pieces (anything else) on a loss slide, after a pause to look at it. `fate` in `rolls.ts` says which |
 | `table/stage.ts` | The turning miniatures on slides (`Stage`). `table/figure.ts` gives the miniature for a unit, for the table and the slides |
 | `glossary.ts` | Info boxes for game words. The words are in `src/data/glossary.json` |
 
@@ -75,7 +82,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
   Draw from `shown`, decide from `ses.state`. The AI waits with `view.whenIdle`.
 - `GameView.perform` plays out one step: walk, camera (`Table.lookAt`), banner, outlines and arrow (`Marks.fight`), then each roll.
   `aftermath` gives the player their view back (`Table.release`), unless they moved the camera themselves. With dice off the camera stays put.
-  A unit that must jump waits at the edge for its dice.
+  A unit that must jump waits at the edge for its dice. A move the player has confirmed is played out too: `Table.putBack` first returns the unit to its start.
   Meanwhile the table shows `staged`, not `shown`, so redraw with `drawTable()` rather than calling `table.sync` yourself.
 - Never write a tooltip for a game word. `glossary.ts` marks words in anything the page shows, special rules included. To explain a new
   word, add an entry to `src/data/glossary.json`. Put `data-plain` on text that should stay unmarked, such as names people chose.
@@ -83,6 +90,8 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Dice that end tilted or off the table (`Throw.bad`) show a random number and are thrown again; the engine's roll is what they
   show when they lie flat. After four tries tilted dice count.
 - `Marks.threats` marks enemies only where they stand, from the moment a unit is selected. Don't add lists or off-screen arrows: overlooking a target is part of the game.
+- Don't show players average damage. Working out who to attack is part of the game.
+- `GameView.peekAt` opens a unit's card (`peekCard` in `cards.ts`) for the unit under the pointer, and for buttons listed in `UNIT_BUTTONS`. The card stays open while the pointer is on its way to it, in it, or in an info box opened from it (`reading`, `approach`).
 - Dice setting: `localStorage` key `wargame.dice`, one of `throw`, `auto`, `off`.
 - Maps are in `engine/maps.ts`. `GameState.map` holds the id, and `newGame` falls back to `random` for one it doesn't know. To add one, list
   one half of the pieces and let `whole` mirror it. `tests/rules/maps.test.ts` checks spacing, routes and room for objectives, and plays whole games.
@@ -98,9 +107,29 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - `src/models/README.md` says where the models come from and how to add one. The credits on the main menu are made from `src/models/sources.json`.
 - On a slow device the table lowers its own quality, then drops shadows (`easeOff`).
 
+## Sound
+
+`src/ui/sound/`. Everything is synthesised with Web Audio: no files, so nothing to load or license.
+
+| File | Holds |
+| --- | --- |
+| `recipes.ts` | One recipe per `Sound`, plus `LEVEL` (evens out loudness) and `echo`. `kit.ts` has the building blocks |
+| `cues.ts` | Pure: which sounds belong to a log line (`cuesOf`), an attack (`attackOf`) or a spot on the board (`surfaceAt`). Weapons and spells are recognised by name, then by rules |
+| `music.ts` | The background music |
+| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v2`), and their window. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
+| `index.ts` | `speaker`: `play`, `cue`, `toggle`, `playMusic`. Silent until the first click, while muted (`wargame.sound`), and while the page is hidden |
+
+- `cues.ts` matches the wording of log lines, like `rolls.ts`. `tests/builder/sound.test.ts` plays whole games against it.
+- With dice on, a line is heard when its dice are told (`Roll.told`), never before: a sound must not give away a result. Duels make their own noise.
+- Dice knocks are real: `Throw.knocks` lists each contact in the physics.
+- After adding or changing a recipe, run `LEVELS=1 npx playwright test sound` to see how loud each one is.
+- In development, `window.speaker.heard` lists the latest sounds.
+
 ## UI conventions
 
 - Buttons use `data-act` and `data-id`, handled by one click listener per screen.
+- Show units with `unitLabel` (`src/ui/label.ts`), never with a bare name in a button or heading. `nameTwins` in `engine/twins.ts` adds the Greek letter to
+  `def.name` when a game starts, so the log has it too. Use `plainName` to get back to the team's own name.
 - Escape all text with `esc()` and coerce all numbers with `num()`. Names and even coordinates can come from another player.
 - First click previews, Confirm or a second click commits (except while arranging an army, where one Confirm ends it all). Keep this: it prevents misclicks on phones. Objectives need a real
   double click instead of a second click, because people click around a lot while choosing a spot.

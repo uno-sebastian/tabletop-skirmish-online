@@ -2,6 +2,7 @@ import { ROUNDS, type GameState, type Player } from '../engine/types';
 import { esc, num } from './dom';
 import { mapOf } from '../engine/maps';
 import type { Clash, Fall } from './rolls';
+import { unitLabel } from './label';
 
 /** The showy parts: the welcome before a match and the banner when a fight starts. */
 
@@ -31,7 +32,7 @@ export function introHtml(s: GameState): string {
 const CRY = { ranged: ['Open fire', 'Weapons free', 'Light them up'], melee: ['Into the fray', 'Steel on steel', 'No quarter'] };
 
 export function clashHtml(c: Clash): string {
-  const side = (u: Clash['a'], text: string) => `<div class="fighter p${u.owner ? 1 : 0}"><small>${text}</small><b>${esc(u.def.name)}</b></div>`;
+  const side = (u: Clash['a'], text: string) => `<div class="fighter p${u.owner ? 1 : 0}"><small>${text}</small>${unitLabel(u)}</div>`;
   return `<div class="bout ${c.kind}">${side(c.a, c.kind === 'melee' ? 'Charging' : 'Shooting')}<h2>${pick(CRY[c.kind])}</h2>${side(c.b, c.kind === 'melee' ? 'Standing ground' : 'Under fire')}</div>`;
 }
 

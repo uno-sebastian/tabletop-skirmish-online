@@ -2,6 +2,9 @@ import { BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMateria
 import { TRAY, UP, normalOf } from './throw';
 import { weak } from './device';
 
+/** What can be heard of a duel: a shot or a swing, and what comes of it. */
+export type Blow = 'strike' | 'broken' | 'blocked';
+
 /** One hit against one block die. `hit` is the attacker's face, or 0 for a hit that needed no roll. */
 export interface Strike { hit: number; block: number; through: boolean }
 
@@ -69,7 +72,7 @@ export class Duel {
   private halves: Record<0 | 2, [BufferGeometry, BufferGeometry]>;
 
   /** `dice` are the block dice, already in the tray. */
-  constructor(private scene: Scene, strikes: Strike[], private dice: Mesh[], geo: BufferGeometry, skins: { a: Material[]; b: Material[] }, colors: { a: string; b: string }, private melee: boolean, private jolt: () => void) {
+  constructor(private scene: Scene, strikes: Strike[], private dice: Mesh[], geo: BufferGeometry, skins: { a: Material[]; b: Material[] }, colors: { a: string; b: string }, private melee: boolean, private jolt: () => void, private noise: (what: Blow, side: number) => void) {
     const { size, at } = lines(strikes.length), blank = this.keep(new MeshStandardMaterial({ color: colors.a, roughness: 0.32 }));
     this.size = size;
     this.glow = this.keep(new MeshBasicMaterial({ color: new Color(colors.a).lerp(new Color('#ffd36a'), 0.7), toneMapped: false }));
@@ -128,6 +131,7 @@ export class Duel {
     p.a.quaternion.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.sin(kick * Math.PI) * 0.35));
     if (!p.stage) {
       p.stage = 1;
+      this.noise('strike', -1);
       const m = new Mesh(this.cube, this.glow);
       m.scale.set(this.size * 1.3, this.size * 0.16, this.size * 0.16);
       this.group.add(m);
@@ -153,6 +157,7 @@ export class Duel {
 
   /** Leaps across, swings, and goes back to its place. */
   private lunge(p: Pair, u: number, land: number) {
+    if (!p.stage) { p.stage = 1; this.noise('strike', -1); }
     const near = p.post.x - this.size * 1.05, k = u < land ? Math.pow(u / land, 1.6) : 1 - ease((u - land - 0.08) / 0.34);
     p.a.position.x = p.home.x + (near - p.home.x) * k - (u < land ? Math.sin(Math.min(1, u / 0.12) * Math.PI) * this.size * 0.3 : 0);
     p.a.position.y += Math.sin(Math.PI * k) * this.size * 1.1;
@@ -160,6 +165,7 @@ export class Duel {
   }
 
   private meet(p: Pair) {
+    this.noise(p.s.through ? 'broken' : 'blocked', 1);
     const at = p.post.clone().add(new Vector3(-this.size * 0.5, this.size * 0.3, 0)), few = weak() || this.pairs.length > 14;
     if (this.melee) {
       const m = new Mesh(this.blade, this.keep(new MeshBasicMaterial({ color: '#fff3d0', transparent: true, depthTest: false, side: 2, toneMapped: false })));

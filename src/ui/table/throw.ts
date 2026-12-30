@@ -1,4 +1,4 @@
-import { Body, Box, ContactMaterial, GSSolver, Material, NaiveBroadphase, Plane, Quaternion as Q, Vec3, World } from 'cannon-es';
+import { Body, Box, type ContactEquation, ContactMaterial, GSSolver, Material, NaiveBroadphase, Plane, Quaternion as Q, Vec3, World } from 'cannon-es';
 import { Quaternion, Vector3 } from 'three';
 import { BOARD } from '../../engine/types';
 
@@ -37,7 +37,11 @@ export interface Throw {
   /** x, y, z then a quaternion, for each die in each frame. */
   data: Float32Array;
   size: number;
+  /** Every time a die hits something, in order. */
+  knocks: Knock[];
 }
+/** `speed` is in die widths a second. `die` means that it hit another die, and x and z are where. */
+export interface Knock { frame: number; speed: number; die: boolean; x: number; z: number }
 
 /** Where each die waits before it is thrown: a loose pile at the left of the tray. */
 export function pile(n: number, size: number): Vector3[] {
@@ -66,6 +70,8 @@ export function earlier(trail: TrailPoint[], ms: number): TrailPoint {
 
 /** Slower than this, in die widths a second, letting go only puts the dice back down. */
 export const GENTLE = 6;
+/** Knocks slower than this can't be heard, in die widths a second. */
+export const SOFT = 1.6;
 const FASTEST = 40, GRAVITY = 48;
 /** Collision groups. Dice in the hand, or on their way into the tray, pass over its walls. */
 const DIE = 1, FLOOR = 2, WALL = 4;
@@ -87,6 +93,8 @@ export class Dice {
   private world = new World({ gravity: new Vec3(0, -GRAVITY, 0) });
   private spare = 0;
   private was: { p: Vec3; q: Q }[];
+  /** Called when a die that is waiting or held hits something. */
+  onKnock: ((k: Omit<Knock, 'frame'>) => void) | null = null;
 
   /** With `arena`, dice are thrown over the battlefield, in inches, and can fall off it. Otherwise they stay in the tray. */
   constructor(n: number, readonly size = n > 8 ? 0.78 : 1, private rnd: () => number = Math.random, private arena: Solid[] | null = null) {
@@ -121,6 +129,11 @@ export class Dice {
       b.position.set(p.x, p.y, p.z);
       b.quaternion.setFromEuler(rnd() * 6, rnd() * 6, rnd() * 6);
       world.addBody(b);
+      b.addEventListener('collide', (e: { body: Body; contact: ContactEquation }) => {
+        const die = e.body.type === Body.DYNAMIC;
+        // Both dice report the same knock.
+        if (this.onKnock && !(die && e.body.id < b.id)) this.onKnock({ speed: Math.abs(e.contact.getImpactVelocityAlongNormal()), die, x: b.position.x, z: b.position.z });
+      });
       this.inside.add(b);
       return b;
     });
@@ -233,12 +246,15 @@ export class Dice {
         && Math.abs(q.x * data[o + 3] + q.y * data[o + 4] + q.z * data[o + 5] + q.w * data[o + 6]) > 0.9995;
     });
     let f = 0;
+    const knocks: Knock[] = [];
+    this.onKnock = k => { if (k.speed > SOFT) knocks.push({ ...k, frame: f }); };
     for (let done = false; f < longest && !done; f++) {
       bodies.forEach((b, i) => data.set([b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w], (f * n + i) * 7));
       done = rest(f);
       if (f > tired) for (const b of bodies) b.linearDamping = b.angularDamping = Math.min(flat(b) ? 0.97 : 0.4, 0.12 + (f - tired) * 0.012);
       this.tick();
     }
+    this.onKnock = null;
     const q = new Quaternion(), none = new Quaternion(), fix = new Quaternion(), part = new Quaternion(), up = new Vector3(), bad = new Map<number, Mishap>();
     for (let i = 0; i < n; i++) {
       // The side that ended on top, as the die itself sees it.
@@ -251,7 +267,7 @@ export class Dice {
       // Turned over the first moments of the tumble, so no die visibly changes its face as it leaves the hand.
       for (let k = 0; k < f; k++) q.fromArray(data, (k * n + i) * 7 + 3).multiply(part.slerpQuaternions(none, fix, Math.min(1, k / TWIST))).toArray(data, (k * n + i) * 7 + 3);
     }
-    return { frames: f, data, size: this.size, bad };
+    return { frames: f, data, size: this.size, bad, knocks };
   }
 }
 

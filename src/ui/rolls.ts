@@ -100,6 +100,13 @@ export function broken(dice: number[], need: number | undefined, text: string): 
   return dice.map((_, i) => low.has(i));
 }
 
+/** How the losses of this step came about: in a melee or not, or null for a unit that ran away. */
+export function fate(prev: GameState, next: GameState, f: Fall): 'cut' | 'break' | null {
+  if (f.fled) return null;
+  const d = duel(prev, next);
+  return (d ? d.kind === 'melee' : newLines(prev, next).some(l => / ravages | retaliates with /.test(l.text))) ? 'cut' : 'break';
+}
+
 /** Miniatures taken off the table from one unit. */
 export interface Loss { unit: Unit; models: number; left: number }
 export interface Fall { owner: Player; losses: Loss[]; /** Whole units were lost, and they ran instead of being killed. */ fled: boolean }
