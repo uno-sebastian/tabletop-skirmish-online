@@ -1447,7 +1447,7 @@ export class GameView {
   private fit() {
     this.root.querySelector('.game')!.classList.toggle('wide', !this.open);
     const p = this.q('.panel') as HTMLElement;
-    this.table?.cover(this.open && innerWidth > 960 ? p.offsetWidth : 0, arranging(this.s) ? (this.q('.prompt') as HTMLElement).offsetHeight + 12 : Math.min(DOCK, innerHeight * 0.22));
+    this.table?.cover(this.open && innerWidth > 960 ? p.offsetWidth : 0, arranging(this.s) && this.q('.prompt').innerHTML ? (this.q('.prompt') as HTMLElement).offsetHeight + 12 : Math.min(DOCK, innerHeight * 0.22));
   }
 
   private reachOf(u: Unit, mode: 'advance' | 'rush'): Pt[] {
@@ -1557,7 +1557,7 @@ export class GameView {
         ${this.finale ? '' : `<div class="acts">${this.endActs(false)}</div>`}`;
     }
     if (this.ses.ended) return `<h2>Game ended</h2><p>${esc(this.ses.notice)}</p><div class="acts"><button class="main" data-act="quit">Back to menu</button></div>`;
-    if (this.rolling === 'walk' || this.queue.length) return '<h2>Watch the table</h2>';
+    if (this.rolling === 'walk' || this.queue.length) return ''; // What happens on the table speaks for itself.
     if (this.rolling && this.thrower) return `<h2>${esc(this.thrower)} ${this.thrower === 'You' ? 'roll' : 'rolls'}</h2><p>Watch their dice, or click Skip to see the result right away.</p>`;
     if (this.rolling) return `<h2>Rolling dice</h2><p>${this.dice === 'throw' ? 'Pick your dice up in the tray, swing them and let go. You can also carry them out and throw them across the battlefield. ' : ''}Click the tray to skip ahead.</p>`;
     if (this.ses.notice) return `<h2>Please wait</h2><p>${esc(this.ses.notice)}</p>`;

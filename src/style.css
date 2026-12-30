@@ -279,7 +279,7 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 .aside { color: var(--fog); font-size: .92rem; }
 .prompt { display: grid; gap: .6rem; align-content: start; text-align: center; } .prompt .acts { justify-content: center; } .prompt h2 { font-size: 1.6rem; } .prompt h2.p0, .prompt h2.p1 { color: var(--lit); }
 .note { font-weight: 600; } .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; } .pick { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; } .pick button { flex: 0 1 10.5rem; } .modes small, .pick small { display: block; }
-.pick:empty { display: none; }
+.pick:empty, .dock > .prompt:empty { display: none; }
 .arranging .prompt { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem 1rem; padding: .6rem .8rem; } .arranging .prompt > p:not(.note, .error) { flex: 1 0 100%; }
 .arranging .prompt h2 { font-size: 1.35rem; } .arranging .prompt .error { order: -1; flex: 1 0 100%; }
 .detail { flex: none; }

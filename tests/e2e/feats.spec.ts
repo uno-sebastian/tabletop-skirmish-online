@@ -18,6 +18,8 @@ for (const dice of ['off', 'auto'] as const) for (const works of [true, false]) 
   await expect(card(page).getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: long(20_000) });
   await expect(page.locator('.role.sign')).toHaveCount(2);
   await expect(page.locator('.role.sign').first()).toBeVisible();
+  // Nothing to choose, so there is no box for it.
+  await expect(page.locator('.prompt')).toBeHidden();
   const seq = (await state(page)).seq;
   // Nothing covers them. With dice off the camera is the player's own business.
   if (dice === 'auto') await expect.poll(async () => {
