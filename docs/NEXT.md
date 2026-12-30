@@ -20,7 +20,7 @@ for Actions runners") kept run 52830190034 in the queue for 2 hours with no job 
 
 ## Left
 
-1. Push (**ask first**), then three CI runs of this branch, which the user agreed to on 2026-12-30. All three must pass. They have to go one
+1. Three CI runs of this branch (pushed), which the user agreed to on 2026-12-30. All three must pass. They have to go one
    after another, as a new run cancels the last: `gh workflow run deploy.yml --ref fix-climb-test`.
 2. If one fails, find the cause. No retries, and no dropped or shortened tests. For the traces: `gh run download <run>`.
 3. Make `tests/e2e/times.json` from those runs. For each run:
