@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { official } from '../../src/ai/official';
+import { at } from '../../src/ai/shared';
 import { tactical } from '../../src/ai/tactical';
 import { BUILTIN } from '../../src/data/teams';
 import { gap } from '../../src/engine/geometry';
@@ -56,6 +57,13 @@ describe('the tactical AI uses special rules', () => {
     expect(go([weapon(24, 4)])).toBeGreaterThan(0);
     expect(go([weapon(0, 4)])).toBeLessThan(0);
   });
+});
+
+test('trying out other spots leaves a unit exactly where it was', () => {
+  // A rounding error of 2e-15" was once enough for an AI to find a charge that the engine then refused.
+  const s = scene({ p: 0, at: { x: 24, y: 13 }, n: 5 }), was = structuredClone(s.units[0].models);
+  for (let x = 12; x <= 36; x++) for (let y = 1; y <= 25; y++) at(s.units[0], { x, y }, () => 0);
+  expect(s.units[0].models).toEqual(was);
 });
 
 describe('every built-in team', () => {

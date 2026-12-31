@@ -26,11 +26,14 @@ export function noise(s: GameState, salt: string, perTurn = true): () => number 
   };
 }
 
-/** Runs `f` as if the unit's anchor stood at `p`. */
+/**
+ * Runs `f` as if the unit's anchor stood at `p`. Puts back the exact numbers: shifting back would leave
+ * rounding errors, and then the AI could find a route that the engine doesn't.
+ */
 export function at<T>(u: Unit, p: Pt, f: () => T): T {
-  const old = { x: u.models[0].x, y: u.models[0].y };
+  const old = u.models.map(m => ({ x: m.x, y: m.y }));
   shift(u, p);
-  try { return f(); } finally { shift(u, old); }
+  try { return f(); } finally { u.models.forEach((m, i) => { m.x = old[i].x; m.y = old[i].y; }); }
 }
 
 /** Average wounds `u` deals to `t` in melee. */
