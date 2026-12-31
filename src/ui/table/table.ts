@@ -15,7 +15,7 @@ import { SIDES } from '../colors';
 import { look } from './figure';
 import { STEP, calm, weak } from './device';
 import { BoardDice } from './boarddice';
-import { Peeps, type Box, type Thing } from './peep';
+import { Peeps, whole, type Box, type Thing } from './peep';
 import type { Movable } from './terrain';
 import { Outlines } from './outline';
 import { clatter, onPage } from './dice';
@@ -73,7 +73,7 @@ export interface TableEvents {
   /** Whose units get a window when they move out of sight, or null for nobody's. */
   foe: Player | null;
   /** What lies on top of the table, on the page: what hides it, and everything else that a window must not cover. */
-  covers(): { hide: Box[]; block: Box[] };
+  covers(): { hide: Box[]; /** The same, and the bar at the top, which only hides something as small as a die. */ over: Box[]; block: Box[] };
   tap(p: Pt, unit: string | null): void;
   hover(p: Pt | null, unit: string | null, x: number, y: number): void;
   canDrag(unit: string): boolean;
@@ -770,7 +770,7 @@ export class Table {
     const foes = [...units].filter(([id, l]) => (l.some(m => m.move || m.chase) || (pose?.unit === id && pose.held && pose.far)) && this.view?.state.units.find(u => u.id === id)?.owner === this.ev.foe);
     // Asking the page where everything is takes time, so not while nothing moves.
     if (!foes.length && !thrown.length && !this.peeps.busy) return;
-    const { hide, block } = this.ev.covers(), page = this.renderer.domElement.getBoundingClientRect(), v = new Vector3();
+    const { hide, over, block } = this.ev.covers(), page = this.renderer.domElement.getBoundingClientRect(), v = new Vector3();
     const inside = (b: Box, p: Pt, by = 0) => p.x > b.left + by && p.x < b.right - by && p.y > b.top + by && p.y < b.bottom - by;
     const where = (p: Vector3): Pt => {
       v.copy(p).applyMatrix4(this.camera.matrixWorldInverse);
@@ -782,8 +782,8 @@ export class Table {
     const seen = (p: Pt) => inside(page, p, 12) && !hide.some(b => inside(b, p));
     this.camera.updateMatrixWorld();
     const things: Thing[] = thrown.map((d, i) => {
-      const p = d.position, at = where(p), size = d.scale.x;
-      return { key: `die ${i}`, die: true, seen: seen(at), at, look: { x: p.x, z: p.z, top: p.y + size, r: size * (thrown.length > 1 ? 1.35 : 2.2) }, color: '#f0ede4' };
+      const p = d.position, at = where(p), size = d.scale.x, wide = size * this.seen(p).k;
+      return { key: `die ${i}`, die: true, wide, seen: whole(at, wide, page, over), at, look: { x: p.x, z: p.z, top: p.y + size, r: size * (thrown.length > 1 ? 1.35 : 2.2) }, color: '#f0ede4' };
     });
     for (const [id, list] of foes) {
       const mid = list.reduce((a, m) => a.add(m.group.position), new Vector3()).divideScalar(list.length), top = Math.max(...list.map(m => m.group.position.y + m.tall));
