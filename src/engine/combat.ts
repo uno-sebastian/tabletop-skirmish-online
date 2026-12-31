@@ -2,6 +2,7 @@ import type { GameState, Pt, Rule, Spell, Unit, Weapon, Wild } from './types';
 import { atHalf, baseRadius, has, isRanged, unitHas, useBoons, val } from './rules';
 import { baseInside, dist, gap, ptInside, visiblePoints } from './geometry';
 import { d6, roll } from './rng';
+import { edge } from './challenge';
 
 export interface AttackOpts { melee: boolean; charging: boolean; hold: boolean; wild?: Wild | null }
 
@@ -92,7 +93,7 @@ function profile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Prof
   return {
     need: has(w, 'Reliable') ? 2 : u.def.quality,
     mod: n(thrust) + n(unitHas(u, 'Precise')) + n(!o.melee && unitHas(u, 'Good Shot')) - n(!o.melee && unitHas(u, 'Bad Shot'))
-      - n(unitHas(u, 'Imprecise')) - (has(w, 'Unstoppable') ? 0 : penalty) + n(o.wild === 'hit'),
+      - n(unitHas(u, 'Imprecise')) - (has(w, 'Unstoppable') ? 0 : penalty) + n(o.wild === 'hit') + edge(s, u.owner).hit,
     fatigued: o.melee && (u.fatigued || u.shaken),
     extraOnSix: n(has(w, 'Surge')) + n(charge && unitHas(u, 'Furious')) + n(far && unitHas(u, 'Relentless')),
     sixAp: n(has(w, 'Rending'), 4) + n(has(w, 'Shatter'), 3) + n(has(w, 'Fracture'), 2),
@@ -100,7 +101,7 @@ function profile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Prof
       + n(big && charge && unitHas(u, 'Melee Slayer'), 2) + n(big && (charge || (!o.melee && o.hold)) && unitHas(u, 'Slayer'), 2)
       + n(has(w, 'Purge') && (t.shaken || t.fatigued), 2) + n(has(w, 'Destructive') && strong)
       + n(has(w, 'Disintegrate') && big, 2) + n(has(w, 'Puncture') && t.def.defense <= 3, 2) + n(o.wild === 'ap'),
-    def: n(cover) + n(unitHas(t, 'Shielded')) - n(unitHas(t, 'Exposed')),
+    def: n(cover) + n(unitHas(t, 'Shielded')) - n(unitHas(t, 'Exposed')) + edge(s, t.owner).def,
     cover,
     reroll: has(w, 'Bane') || has(w, 'Lacerate') || (has(w, 'Decimate') && strong) || (!o.melee && has(w, 'Smash') && g > w.range / 2),
   };
@@ -248,15 +249,15 @@ function land(s: GameState, w: Weapon, t: Unit, hits: number[], g: Guard): Unit[
   group.forEach((x, i) => {
     if (!share[i].length) return;
     useBoons(x, 'defend');
-    blockHits(s, x, w, share[i], { ...g, def: (unitHas(x, 'Shielded') && !g.spell ? 1 : 0) - (unitHas(x, 'Exposed') ? 1 : 0) });
+    blockHits(s, x, w, share[i], { ...g, def: (unitHas(x, 'Shielded') && !g.spell ? 1 : 0) - (unitHas(x, 'Exposed') ? 1 : 0) + edge(s, x.owner).def });
   });
   return struck.length ? struck : [t];
 }
 
 /** Hits from a spell: no roll to hit, no cover, no Shielded. */
 const asWeapon = (x: Spell): Weapon => ({ name: x.name, range: x.range, attacks: x.hits, rules: x.rules });
-const spellGuard = (w: Weapon, t: Unit): Guard => ({
-  def: unitHas(t, 'Exposed') ? -1 : 0, cover: false, spell: true, reroll: has(w, 'Bane') || has(w, 'Lacerate'),
+const spellGuard = (s: GameState, w: Weapon, t: Unit): Guard => ({
+  def: (unitHas(t, 'Exposed') ? -1 : 0) + edge(s, t.owner).def, cover: false, spell: true, reroll: has(w, 'Bane') || has(w, 'Lacerate'),
 });
 export function spellHits(s: GameState, x: Spell, t: Unit) {
   const w = asWeapon(x);
@@ -268,10 +269,10 @@ export function spellHits(s: GameState, x: Spell, t: Unit) {
     s.log.push({ k: 'dice', dice, need: 6, text: `${x.name} rolls for 6s` });
     list = dice.flatMap(d => (d < 6 ? [ap] : [ap + six, ...(has(w, 'Surge') ? [ap] : [])]));
   }
-  land(s, w, t, list, spellGuard(w, t));
+  land(s, w, t, list, spellGuard(s, w, t));
 }
-export function spellWounds(x: Spell, t: Unit): number {
-  const w = asWeapon(x), g = spellGuard(w, t);
+export function spellWounds(s: GameState, x: Spell, t: Unit): number {
+  const w = asWeapon(x), g = spellGuard(s, w, t);
   const miss = 1 - (7 - face(t.def.defense, g.def - apOn(t, val(w, 'AP')))) / 6;
   let n = x.hits * (has(w, 'Surge') ? 7 / 6 : 1) * Math.min(Math.max(1, val(w, 'Blast')), t.models.length) * (miss + (g.reroll ? miss / 6 : 0) + (has(w, 'Shred') ? 1 / 6 : 0));
   n *= Math.min(Math.max(1, val(w, 'Deadly')), t.def.tough);
@@ -281,7 +282,7 @@ export function spellWounds(x: Spell, t: Unit): number {
 
 /** Hits without a weapon: Impact and Retaliate. */
 function plainHits(s: GameState, t: Unit, n: number) {
-  blockHits(s, t, null, Array(n).fill(0), { def: +unitHas(t, 'Shielded') - +unitHas(t, 'Exposed'), cover: false, reroll: false });
+  blockHits(s, t, null, Array(n).fill(0), { def: +unitHas(t, 'Shielded') - +unitHas(t, 'Exposed') + edge(s, t.owner).def, cover: false, reroll: false });
 }
 export function retaliate(s: GameState, u: Unit, t: Unit, wounds: number) {
   const n = wounds * val(u.def, 'Retaliate');

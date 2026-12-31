@@ -17,7 +17,7 @@ export function newLines(prev: GameState, next: GameState): LogEntry[] {
 export const why = (text: string) => text
   .replace(/, \d+ hits?$/, '').replace(/: \d+ wounds? through$/, '').replace(/ (passes|fails) morale$/, ' tests morale')
   .replace(/ and (recovers|falls|holds firm)$/, '').replace(/ ignores \d+$/, ' tries to ignore wounds').replace(/ is unpredictable: .*$/, ' is unpredictable')
-  .replace(/, which fizzles$/, '');
+  .replace(/, which fizzles$/, '').replace(/ activates \d units?( in a row)?$/, ' rolls for how many units it activates');
 
 /**
  * How a line fits into a fight: `start` opens a new exchange, `answer` is rolled against the lines before it,

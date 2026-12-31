@@ -132,6 +132,11 @@ export interface LogEntry {
   on?: string[];
 }
 
+/** OPR's optional bonuses for a computer player, see `challenge.ts`. */
+export interface Bonuses { side: Player; activations: boolean; tied: boolean; losing: boolean }
+/** `left` is how many more units its side activates before the turn passes. */
+export interface Challenge extends Bonuses { left: number }
+
 export type Phase = 'objectives' | 'deploy' | 'scout' | 'ambush' | 'play' | 'over';
 
 export interface GameState {
@@ -159,6 +164,7 @@ export interface GameState {
   passed: [boolean, boolean];
   /** Solo rules: this side deploys only after the other has arranged its whole army and confirmed, see `arranging`. */
   deployLast: Player | null;
+  challenge: Challenge | null;
   winner: Player | 'draw' | null;
   log: LogEntry[];
 }
@@ -186,6 +192,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 10;
+export const STATE_VERSION = 11;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

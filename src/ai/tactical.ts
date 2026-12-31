@@ -219,7 +219,7 @@ function nextShot(s: GameState, u: Unit, slips: number): Action {
 
 /** What a spell is worth against or for one unit, if it works. */
 function spellValue(s: GameState, x: Spell, t: Unit): number {
-  if (x.kind === 'hits') return worth(t, spellWounds(x, t));
+  if (x.kind === 'hits') return worth(t, spellWounds(s, x, t));
   const near = Math.min(...foesOf(s, t).map(f => gap(f, t)));
   const share = woundsLeft(t) / totalWounds(t.def), pts = (t.def.points || 40) * share;
   switch (BOONS[x.gives]) {

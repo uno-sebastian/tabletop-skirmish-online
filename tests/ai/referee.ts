@@ -80,8 +80,9 @@ export function referee(before: GameState, a: Action, after: GameState) {
   for (const e of after.log) for (const d of e.dice ?? []) ok(Number.isInteger(d) && d >= 1 && d <= 6, `rolled a ${d}`);
   ok(after.round <= V('mission.end').rounds, 'too many rounds');
 
-  // Alternation: the same side only goes again if the other has nothing left this round.
-  if (before.phase === 'play' && after.phase === 'play' && before.round === after.round && before.active && !after.active && after.turn === before.turn)
+  // Alternation: the same side only goes again if the other has nothing left this round, or its D3 activations aren't used up.
+  if (before.phase === 'play' && after.phase === 'play' && before.round === after.round && before.active && !after.active && after.turn === before.turn
+    && !(before.challenge?.activations && before.challenge.side === before.turn && before.challenge.left > 0))
     ok(!after.units.some(u => u.owner !== before.turn && u.status === 'board' && !u.activated), 'the other side was skipped');
 
   // Objectives only change hands between rounds, and only as the rules say.

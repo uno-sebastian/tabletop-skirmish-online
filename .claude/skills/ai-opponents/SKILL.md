@@ -30,6 +30,9 @@ An `AI` (`src/ai/shared.ts`) has `choose(state): Action`. It must:
 It implements `rules/solo.json`. Don't make it smarter. If it plays badly but follows the rules, that is correct. Where the
 wording is open, the choice is recorded in the rule's `note`. Improvements belong in another AI.
 
+OPR's optional challenge bonuses (`solo.challenge.*`) are engine rules, not part of the AI: `GameState.challenge` says which side has which,
+and `src/engine/challenge.ts` applies them. The start screen offers them only with Official. Off by default, and then they roll no dice.
+
 ## Simulator
 
 ```
@@ -40,6 +43,7 @@ npm run sim -- --a official --b tactical --games 60 --seed 1 --teams meridian,mi
 - "slowest move" is 3 to 4 times what a player sees, because 8 games run at once. Time a single game to check the 300 ms aim.
 - The same options always give the same results.
 - "too close to call" means the difference is within the 95% margin. Use more games before claiming an improvement.
+- `--bonus tied,losing` (or `activations`, or `all`) gives A those challenge bonuses.
 - Compare a new version with the old one, not only with `official`. Beating a weak opponent proves little.
 
 ## Adding an opponent

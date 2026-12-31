@@ -30,6 +30,7 @@ describe('dice on the table', () => {
     for (const l of lines) expect(why(l.text)).not.toMatch(/\d+ (hit|wound)|passes|fails|ignores|recovers|and falls|holds firm|fizzles|AP\(|to hit/);
     expect(why('Bo casts Hex, which fizzles')).toBe('Bo casts Hex');
     expect(why('Bo jumps and falls')).toBe('Bo jumps');
+    for (const n of ['1 unit', '3 units in a row']) expect(why(`Computer activates ${n}`)).toBe('Computer rolls for how many units it activates');
   });
   test('every defence follows the attack it answers', () => {
     let answers = 0;

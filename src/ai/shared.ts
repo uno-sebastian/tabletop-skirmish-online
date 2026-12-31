@@ -4,6 +4,7 @@ import { gapTo } from '../engine/geometry';
 import { NUDGE, canNudge, unitOf } from '../engine/game';
 import { dropTo, shift } from '../engine/movement';
 import { carriers, expected } from '../engine/combat';
+import { edge } from '../engine/challenge';
 
 /** An opponent. `choose` must be pure: same state in, same action out, and never touch the game's dice. */
 export interface AI {
@@ -37,7 +38,7 @@ export function at<T>(u: Unit, p: Pt, f: () => T): T {
 export const meleeOut = (s: GameState, u: Unit, t: Unit, charging: boolean) => {
   let w = u.def.weapons.reduce((a, x) => a + (isMelee(x)
     ? expected(s, u, x, carriers(u, x), t, { melee: true, charging, hold: false }) : 0), 0);
-  if (charging && !u.fatigued) w += val(u.def, 'Impact') * u.models.length * (5 / 6) * ((t.def.defense - 1) / 6);
+  if (charging && !u.fatigued) w += val(u.def, 'Impact') * u.models.length * (5 / 6) * (Math.max(1, t.def.defense - 1 - edge(s, t.owner).def) / 6);
   return w;
 };
 
