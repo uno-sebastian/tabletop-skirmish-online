@@ -1,6 +1,6 @@
 ---
 name: army-builder
-description: How teams, units, weapons and points work in Tabletop Skirmish Online, including the team editor, saved and imported team files, and the six built-in teams. Use when changing or balancing teams, adding a unit, editing the team builder, or explaining army rules.
+description: How teams, units, weapons and points work in Tabletop Skirmish Online, including the team editor, saved and imported team files, and the nine built-in teams. Use when changing or balancing teams, adding a unit, editing the team builder, or explaining army rules.
 ---
 
 # Teams and the army builder
@@ -35,7 +35,8 @@ costs over it. Never present our numbers as official.
 
 ## Where teams live
 
-- Built-in: `src/data/teams.ts`. Original to this project. Do not add profiles or names from OPR's army books.
+- Built-in: `src/data/teams.ts`. Original to this project. Do not add profiles or names from OPR's army books,
+  and only use OPR's own special rules: the point of this project is to play Firefight, not a variant of it.
 - Player-made: `localStorage`, key `wargame.teams.v1`.
 - Every team from storage, a file or an opponent goes through `cleanTeam`, which rebuilds it from known fields. A new field
   must be added there too or it silently disappears. Miniatures from earlier versions are renamed there with `OLD_MINIS`.
@@ -44,7 +45,7 @@ costs over it. Never present our numbers as official.
 
 1. Edit `src/data/teams.ts`. Points are worked out for you. Give a new unit its own look in `LOOKS`: a test checks that no two
    kinds of unit in a team share both miniature and paint.
-2. `npm test` checks that the six teams stay within 10 points of each other and within the limits.
+2. `npm test` checks that the nine teams stay within 10 points of each other and within the limits.
 3. Check balance both ways, since the AIs play very differently:
    `npm run sim -- --a tactical --b tactical --games 120` and the same with `official`.
    Read "Team results". Even 100 games a team can be off by 20 wins, so confirm on another `--seed` before changing anything.

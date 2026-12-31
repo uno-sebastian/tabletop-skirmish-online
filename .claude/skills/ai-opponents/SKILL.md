@@ -22,7 +22,7 @@ An `AI` (`src/ai/shared.ts`) has `choose(state): Action`. It must:
 - decide in well under a second on a phone. Aim for under 300 ms on a desktop
 
 `tests/ai/match.test.ts` checks the first two for every registered AI, and `tests/ai/games*.test.ts` plays full games under
-`referee.ts`.
+`referee.ts`. There, each team hosts only the next one. `VITE_PAIRS=all npm test` plays every pairing. A new team needs its own `games<n>.test.ts`.
 
 ## The official AI must stay official
 
