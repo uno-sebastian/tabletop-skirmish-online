@@ -210,6 +210,7 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .bout { width: 100%; display: grid; justify-items: center; animation: fade var(--time, 3s) both; }
 .bout h2 { font-size: clamp(3rem, 10vw, 7.5rem); line-height: .95; color: var(--go); text-shadow: 0 .3rem 0 #0009, 0 0 3rem #000; rotate: -4deg; z-index: 1; animation: stamp .35s .22s both cubic-bezier(.2, 1.6, .4, 1); }
 .bout.melee h2 { color: #ff8a68; }
+.bout.round { gap: 1rem; text-align: center; } .bout.round p { font: 600 clamp(1.3rem, 3vw, 2rem)/1.1 var(--head); text-shadow: 0 0 1rem #000, 0 .1rem .2rem #000; z-index: 1; animation: stamp .35s .5s both; }
 .fighter { width: 120%; padding: .7rem 14%; rotate: -4deg; display: grid; text-align: left; animation: from-left .32s both cubic-bezier(.1, .8, .2, 1); } .fighter:last-child { text-align: right; animation-name: from-right; }
 .fighter b { font: 600 clamp(1.6rem, 4.5vw, 3rem)/1.05 var(--head); } .fighter small { color: inherit; opacity: .8; font-size: 1rem; }
 .fighter { color: var(--on); background: color-mix(in srgb, var(--c) 90%, #0000); }

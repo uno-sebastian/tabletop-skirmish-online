@@ -23,7 +23,7 @@ import { attackOf, castSound, cuesOf, type Attack } from './sound/cues';
 import { peekCard, spellCard, spellText, unitCard } from './cards';
 import { clash, duel, fallen, fate, journey, moved, newLines, part, why, type Clash, type Fall } from './rolls';
 import { ROWS, deal, featsOf, readingTime, viewOf, type Feat, type Sign, type View } from './feats';
-import { clashHtml, clashTime, ending, fallHtml, fallTime, featHtml, finaleHtml, introHtml } from './pomp';
+import { clashHtml, clashTime, ending, fallHtml, fallTime, featHtml, finaleHtml, introHtml, roundHtml, roundTime } from './pomp';
 import { explaining, openAt } from './glossary';
 import { MOST, Stage, type Cast, type Mood } from './table/stage';
 import { MARK, OBJECTIVE, TICK, Table, type Fight, type Marks, type Ring, type Tape } from './table/table';
@@ -541,6 +541,11 @@ export class GameView {
       else if (this.telling) this.mourning = this.telling;
       if (late.length) { if (show) await this.table!.settled(); await this.recount(late, was, gone); if (gone.aborted) return; }
       if (show) { await this.table!.settled(); await this.mourn(ends, next, gone); if (gone.aborted) return; await this.aftermath(next, gone); }
+      // Last of all, when everything that happened in the round has been seen. The end of the match has its own slide.
+      if (was.round && next.round > was.round && next.phase !== 'over') {
+        const over = () => (gone.aborted || this.shown.round !== next.round ? Promise.resolve() : this.slide(roundHtml(next.round - 1), roundTime, 'whoosh.start', show));
+        if (show) await over(); else this.mourning = this.mourning.then(over);
+      }
     }
     this.playing = false;
     if (gone.aborted) return;

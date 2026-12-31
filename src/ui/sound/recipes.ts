@@ -9,7 +9,7 @@ export type Sound =
   | 'ward' | 'surge' | 'wild' | 'resolve' | 'falter' | 'grim' | 'counter' | 'dash' | 'emerge'
   | `whoosh.${'melee' | 'ranged' | 'won' | 'lost' | 'start'}` | `wreck.${'cut' | 'break'}` | 'select'
   | 'jump' | `climb.${'wood' | 'metal'}`
-  | 'boom' | 'click' | 'crash' | 'hum' | `cry.${'move' | 'attack'}.${0 | 1}` | 'triumph' | 'loss' | 'turn' | 'note';
+  | 'boom' | 'click' | 'crash' | 'hum' | `cry.${'move' | 'attack'}.${0 | 1}` | 'triumph' | 'loss' | 'turn' | 'ready' | 'note';
 
 export interface Voice {
   /** For `hum` and `cry`: the pitch of the voice in hertz. */
@@ -231,6 +231,8 @@ export const RECIPES: Record<Sound, Recipe> = {
       k.hiss({ f: 900, q: 1.5, at, dur: 0.02, g: g * 0.4 });
     }
   },
+  // One soft, low note on the same bars: dice are waiting for you. It comes with every roll, so it is barely more than a hint.
+  ready: k => { k.tone({ f: 247, a: 0.008, dur: 0.32, g: 0.16 }); k.tone({ f: 247 * 3.93, dur: 0.05, g: 0.02 }); k.hiss({ f: 700, q: 1.5, dur: 0.015, g: 0.05 }); },
   // A message: two quick drops of water, the second one higher.
   note: k => {
     for (const [f, at] of [[620, 0], [930, 0.11]]) { k.tone({ f, to: f * 1.5, at, a: 0.006, dur: 0.13, g: 0.34 }); k.tone({ f: f * 2, to: f * 3, at, a: 0.004, dur: 0.06, g: 0.08 }); }

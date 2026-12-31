@@ -423,6 +423,8 @@ export class DiceTray {
     this.el.querySelectorAll('.wells li').forEach((li, i) => { li.className = roll.need && i + 1 >= roll.need ? 'good' : ''; li.querySelector('span')!.textContent = ''; });
     this.hint(roll.remote ? 'Waiting for them to throw' : HINT);
     this.open(0, roll);
+    // Not again for dice that ended tilted: they are still in the player's mind.
+    if (manual) speaker.play('ready');
     return new Promise(done => {
       this.now = { roll, values, stage: 'hand', t: 0, thrown: null, from: [], goal: [], done, pace: manual ? PACE : HURRY, manual, left: values.map((_, i) => i), tries: 0, told: false, fought: false, heard: 0, row: null, scored: false, answer: null };
       if (!manual && !roll.remote) this.toss();

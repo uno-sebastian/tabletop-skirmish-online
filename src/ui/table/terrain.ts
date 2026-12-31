@@ -1,12 +1,13 @@
 import {
   BoxGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DodecahedronGeometry, Group, InstancedMesh, LatheGeometry, Mesh,
-  Matrix4, MeshStandardMaterial, Object3D, Quaternion, Raycaster, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type BufferGeometry, type Material,
+  Matrix4, MeshStandardMaterial, Object3D, Quaternion, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import type { Pt, Terrain } from '../../engine/types';
 import { RUINS, TOWERS, isContainer } from '../../engine/terrain';
 import { levelAt, ptInside } from '../../engine/geometry';
 import { num } from '../dom';
 import type { Prop, Solid } from './throw';
+import { tops } from './tops';
 import { MINES, PAINTED, PLANTS, ROCKS, boxOf, containerOf, heightMap, sceneryGeometry } from './assets';
 
 /** Thickness of the clear plastic that mines stand on. */
@@ -413,18 +414,17 @@ export class Scenery {
   /** Feels out a ruin from above every half inch, and joins neighbours of the same height into longer boxes. */
   private walls(piece: Object3D | undefined, x: number, z: number, hx: number, hz: number, out: Solid[]) {
     if (!piece) return;
-    const CELL = 0.5, ray = new Raycaster(), down = new Vector3(0, -1, 0), from = new Vector3();
-    piece.updateWorldMatrix(true, true);
-    for (let a = -hz + CELL / 2; a < hz; a += CELL) {
+    const CELL = 0.5, count = (half: number) => Math.max(0, Math.ceil((half * 2 - CELL / 2) / CELL)), nx = count(hx), nz = count(hz);
+    const tall = tops(piece, x - hx + CELL / 2, z - hz + CELL / 2, nx, nz, CELL);
+    for (let r = 0; r < nz; r++) {
+      const a = -hz + (r + 0.5) * CELL;
       let run = { start: 0, h: 0 };
       const end = (at: number) => { if (run.h > 0.1) out.push({ x: x + (run.start + at) / 2, y: run.h / 2, z: z + a, hx: (at - run.start) / 2, hy: run.h / 2, hz: CELL / 2 }); };
-      let b = -hx + CELL / 2;
-      for (; b < hx; b += CELL) {
-        ray.set(from.set(x + b, 9, z + a), down);
-        const h = 9 - (ray.intersectObject(piece, true)[0]?.distance ?? 9);
-        if (Math.abs(h - run.h) > 0.08) { end(b - CELL / 2); run = { start: b - CELL / 2, h }; }
+      for (let c = 0; c < nx; c++) {
+        const h = tall[r * nx + c];
+        if (Math.abs(h - run.h) > 0.08) { end(-hx + c * CELL); run = { start: -hx + c * CELL, h }; }
       }
-      end(b - CELL / 2);
+      end(-hx + nx * CELL);
     }
   }
 

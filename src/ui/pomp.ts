@@ -37,6 +37,10 @@ export function clashHtml(c: Clash): string {
   return `<div class="bout ${c.kind}">${side(c.a, c.kind === 'melee' ? 'Charging' : 'Shooting')}<h2>${pick(CRY[c.kind])}</h2>${side(c.b, c.kind === 'melee' ? 'Standing ground' : 'Under fire')}</div>`;
 }
 
+/** Between two rounds. `n` is the round that has just ended. */
+export const roundHtml = (n: number) => `<div class="bout round"><h2>Round ${num(n)} is over</h2><p>${n + 1 === ROUNDS ? 'The last round begins' : `Round ${num(n + 1)} of ${ROUNDS} begins`}</p></div>`;
+export const roundTime = 2800;
+
 /** The call-out for a spell or for special rules, above the choices. `done` when all is told and it only waits to be read. */
 export function featHtml(views: View[], done: boolean): string {
   const [v] = views, more = done ? '<button class="quiet onward">Continue</button>' : '';

@@ -72,13 +72,14 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `maps.ts` | The map picker and its previews |
 | `table/terrain.ts` | A model for each piece of terrain, and how high a miniature stands on it |
 | `table/assets.ts` | Loads and paints the OBJ files. A missing file becomes a stand-in shape |
+| `table/tops.ts` | How high a ruin reaches at each point, so that dice can knock it over. Never use rays for this: the models are detailed, and play would halt |
 | `table/dice.ts`, `table/throw.ts` | The dice tray. `Dice` in `throw.ts` is live physics while the dice lie or are held. `fling` then works out the whole throw at once, and gives each die an extra turn as it leaves the hand so it lands on the engine's roll. Dice thrown for the player (`simulate`) whirl about three times as much as by hand; "Throw for me" shakes them first (`shaking`, `Dice.jolt`). Physics never sees the rolled values, which is why `Dice.toss` may pick the tidiest of three goes. `tests/rules/dice.test.ts` checks that the rolls themselves are fair |
 | `table/duel.ts` | Hits and block dice fighting it out in the tray after a block roll. Only for show: `broken` in `rolls.ts` says which dice fail |
 | `table/outline.ts` | Outlines around the two units in a fight, drawn with the stencil buffer |
 | `table/grip.ts` | The hand that holds the dice, in page pixels. Pure. In the tray it moves further than the pointer (`GAIN`), and the tray's edge holds it back unless it swings fast. Once the dice are out they only go back in when the hand rests over the tray (`DWELL`, `STILL`), so a swing may cross it. The throw is measured from its trail, not from the pointer |
 | `table/boarddice.ts` | The same dice thrown over the battlefield, with the same invisible walls as the tray. `Table.props()` gives them miniatures and scenery (`Scenery.props()`) to knock over. Each `Prop` sleeps until it is hit, its path is recorded in `Throw.props` with the dice, and it is put back before the throw resolves. While a miniature lies there (`Mini.stood`), `animate` leaves it alone |
 | `rolls.ts` | Reads a step from the log: which lines have dice, what they are for without giving away the result, which rolls answer which (`part`), who attacks whom (`duel`), when a fight starts (`clash`), which units were lost (`fallen`) and the route a unit walked (`journey`) |
-| `pomp.ts` | The welcome before a match, the banner when a fight starts, the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
+| `pomp.ts` | The welcome before a match, the banner when a fight starts, the one between rounds (`roundHtml`, shown last of all in `GameView.play`), the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
 | `feats.ts` | Spells, healing and special rules in plain words. Pure. `featsOf(prev, next)` finds them in the log, `viewOf(feat, n)` tells one from only its first `n` lines, `deal` groups them when all is told at once. `featHtml` in `pomp.ts` draws the call-out |
 | `colors.ts` | The colours players pick. Only for looks and only on this device (`wargame.colors`), so never in the state or sent. `wear(me)` fills `SIDES` for the 3D table and the CSS variables `--p0-*`, `--p1-*`; `.p0`/`.p1` turn those into `--c`, `--lit`, `--on` |
 | `table/march.ts` | Splits a walk into stretches, so that units go straight up and down walls, with a time for each |
@@ -167,6 +168,7 @@ the game state. There is no server to send them to. `problems.ts` shows the note
   With dice off, whatever has a call-out is heard along with it. Only the other lines are cut to the last few (`LINES`).
 - Dice knocks are real: `Throw.knocks` lists each contact in the physics.
 - After adding or changing a recipe, run `LEVELS=1 npx playwright test sound` to see how loud each one is.
+- `ready` calls for a player whose dice wait to be thrown. It is much softer than `turn`, because it comes with every roll.
 - In development, `window.speaker.heard` lists the latest sounds.
 
 ## UI conventions

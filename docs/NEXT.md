@@ -1,27 +1,19 @@
-# Next: smooth dice, a scream, whose roll it is, a banner after each round, saving online games, windows for what is out of view, then CI timings
+# Next: a scream, whose roll it is, saving online games, and windows for what is out of view
 
 Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
 
 ## Where things stand
 
-Requests 1, 2, 6, 7, 8 and 9 are done on the branch `next-requests`: flags start beside the board, glide, and stand only where a miniature could; misplaced
-units stay where they are dropped; a charge with a target only asks to confirm; messages are in the battle log. The branch is neither pushed nor merged.
-All 420 unit tests and all 67 browser tests passed. "Dice thrown over the battlefield are seen..." failed once while both suites ran at the same time, and passed 4 times alone.
+Requests 1, 2, 3, 6, 7, 8, 9, 10 and 14 are done on the branch `next-requests`, and so are the CI timings (`tests/e2e/times.json` is from three runs on
+`main`). The branch is neither pushed nor merged: **ask before pushing**, as a push to `main` publishes the site.
+
+- The dice lag is gone: working out what dice can knock over took 219 ms and now takes about 12 ms (`table/tops.ts`).
+- The banner after a round names the round that ended and the one that begins. It doesn't show the score, which the user hasn't asked for.
+- The sound for "your dice to roll" (`ready`) comes once for each roll, not again after tilted dice, and for both players on one device. It has its own slider.
 
 Flags may not stand in woods either: the user decided that on 2026-12-30 (`house.flag-woods`).
 
-## The user's requests (not started, except for measuring 3)
-
-### 3. A slight lag when dice are first dragged out of the tray
-
-**Measured on 2026-12-30, not fixed yet.** With a real graphics card, the first time dice leave the tray in a match one frame takes about 217 ms. Of that,
-219 ms is `Table.props()`, and later drags take 2 ms, since `Scenery.props()` keeps its answer (`things`). Drawing is not the cause: no frame took over
-3 ms to draw.
-
-- The slow part must be `Scenery.walls` in `table/terrain.ts`, going by the code: it feels out every ruin with a ray each half inch, against the whole model. That part
-  was not timed on its own.
-- Likely fixes: work it out ahead, in small pieces while nothing happens after the models have loaded, or keep the walls of each ruin model once, as
-  `engine/walls.ts` does for the rules. Check with the same measurement that no frame is long any more.
+## The user's requests (not started)
 
 ### 4. The Wilhelm scream, as a rare Easter egg
 
@@ -47,18 +39,13 @@ to roll in the dice box".
   `.tray` also gets `hand` while dice wait for the player, and `theirs` for the other player's dice. Check when each is set in `table/dice.ts`.
 - A suggestion: the enemy's roll tints the whole tray in their colour, a little dimmed, with their name in the header. The player's turn to roll is
   bright, with "Your roll" and a short highlight. Show the user a picture of two or three looks before building one.
+- **Next step:** picture three looks, each with the enemy rolling and with the player rolling, and let the user choose. A: the whole tray and its felt tinted in
+  the enemy's colour, against a gold frame and glow for the player. B: like a separate box, smaller with a dashed frame and a header band in the side's
+  colour, against full size. C: the enemy's tray grey and dimmed, the player's bright. All with a large "The enemy is rolling" or "Your roll" on top.
+  `window.tray.roll({ p, dice, need, who, why, text }, true)` puts a waiting tray on screen in development, and `tray.felt.color` is the felt.
 - Players choose their colours, so don't rely on colour alone. With two players on one device there is no enemy: say whose roll it is by name.
 - It stays at the bottom centre, like everything a player is told or asked. "Separate" is about its look, not its place.
 - A block roll follows a hit roll at once, so the change from one side to the other must be easy to see within a fight too.
-
-### 10. A banner when a round is over
-
-The user wants some sort of banner that tells the players when a round has ended. Noted on 2026-12-30, to be done later.
-
-- Banners exist already: `GameView.slide` with the `.banner` element, used for fights (`clashHtml` in `pomp.ts`) and losses.
-- The engine logs a `head` line for each new round (`passTurn` in `engine/game.ts` ends one), so the view can tell from the log or from `state.round`.
-- It should come after the round's last dice and losses have been shown, also with dice off, and not get in the way of the end of the match, which has
-  its own slide. Showing the score so far on it is a suggestion, not something the user asked for.
 
 ### 11. Save a game against a friend, and load it later
 
@@ -97,38 +84,6 @@ aren't out of the loop.
   The AI's moves probably count as well: ask.
 - Messages and choices belong at the bottom centre. This window is an exception, as it points at a place: add it to the list in the `app-architecture`
   skill, and mind the test in `play.spec.ts`.
-
-### 14. A subtle sound when it is your turn to roll
-
-Noted on 2026-12-30, to be done later. "Your turn" has a sound and a sign on screen. When the player has to roll, there should be a sound too: a different
-one, and subtle.
-
-- Goes well with request 5, which makes the same moment visible in the tray.
-- `callTurn` in `game.ts` plays `turn`. The dice wait for the player when `DiceTray.roll` is called with `manual`, and again after tilted dice (stage `redo`
-  back to `hand`): decide whether that second time needs the sound.
-- A new recipe in `sound/recipes.ts`, with its `LEVEL` and a group in `levels.ts`. A fight has several rolls, so it must not get tiresome. With two players
-  on one device every roll is thrown by hand: decide whether it should sound for each.
-
-## CI timings
-
-**Goal:** the GitHub Action passes reliably and takes about 3 to 4 minutes, with every test kept.
-
-### Done
-
-- GitHub is back, and three runs in a row on `main` passed and were published: 52859774775 (12 minutes, just after the outage), 52862984641 and
-  52865317098 (both a little over 4 minutes). The site is up to date with 286ee53.
-- Every message and choice is at the bottom centre, and nothing is shown there while moves play out ("Watch the table" is gone). The rule and its
-  exceptions are in the `app-architecture` skill; a test in `tests/e2e/play.spec.ts` fails if a message box is added elsewhere.
-
-### Left
-
-1. Make `tests/e2e/times.json` from those three runs. Their times are kept for 7 days, so until 2027-01-06. For each run:
-   `gh run download <run> --pattern 'browser-test-times-*' --dir reports/<run>`, then `npm run test:e2e:part -- times reports`, and delete `reports`.
-   The file has times from the home computer, and none yet for the four "every message and choice" tests. Expect a modest gain, and don't chase
-   perfectly equal parts.
-2. Run `npm test`, delete this part, commit. **Ask before pushing**: a push to `main` publishes the site.
-
-If a run fails, find the cause and fix it. No retries, and no dropped or shortened tests. For the traces: `gh run download <run>`.
 
 ## Asked, not decided
 

@@ -867,6 +867,28 @@ test('a player who does nothing is told that it is their turn', async ({ page })
   clean();
 });
 
+test('a banner tells when a round is over, once the last move has been seen', async ({ page }) => {
+  const clean = strict(page, 'auto');
+  await meet(page, { '0-0': [10, 40], '1-0': [38, 8] }, [], 0, 'hotseat');
+  const banner = page.locator('.banner');
+  for (const [from, to] of [[[10, 40], [10, 34]], [[38, 8], [38, 14]]] as const) {
+    await expect(banner).toBeHidden();
+    await tap(page, from[0], from[1]);
+    await page.getByRole('button', { name: /^Rush/ }).click();
+    await tap(page, to[0], to[1]);
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.locator('.tag .tick')).toHaveCount(from[0] === 10 ? 1 : 0, { timeout: long(10_000) });
+  }
+  await expect(banner).toContainText('Round 1 is over', { timeout: long(10_000) });
+  await expect(banner).toContainText('Round 2 of 4 begins');
+  expect(await page.evaluate(() => (window as any).table.minis.get('1-0/0').group.position.z)).toBeCloseTo(14, 0);
+  await banner.click();
+  await expect(banner).toBeHidden();
+  // Dice that throw themselves don't call for anyone.
+  expect(await page.evaluate(() => (window as any).speaker.heard)).not.toContain('ready');
+  clean();
+});
+
 test('choices and dice share one place, in the middle at the foot of the page', async ({ page }) => {
   const clean = strict(page, 'throw');
   await page.addInitScript(() => localStorage.setItem('wargame.panel', 'shut'));
@@ -883,6 +905,8 @@ test('choices and dice share one place, in the middle at the foot of the page', 
   await expect(page.locator('.tray')).toHaveClass(/hand/, { timeout: long(15_000) });
   await expect(page.locator('.prompt')).toBeHidden();
   expect(await middle('.tray')).toEqual(at);
+  // The dice call for their player, once.
+  expect(await page.evaluate(() => (window as any).speaker.heard.filter((s: string) => s === 'ready').length)).toBe(1);
   clean();
 });
 

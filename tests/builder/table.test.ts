@@ -6,7 +6,8 @@ import { MINIS, OLD_MINIS } from '../../src/data/minis';
 import { cleanTeam } from '../../src/data/storage';
 import { BUILTIN } from '../../src/data/teams';
 import { containerOf } from '../../src/ui/table/assets';
-import { Group, Object3D, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
+import { tops } from '../../src/ui/table/tops';
 import { RUINS, TOWERS, container, isContainer, makeTerrain, wallsOf } from '../../src/engine/terrain';
 import { WALLS } from '../../src/engine/walls';
 import { trace } from '../../scripts/trace';
@@ -130,6 +131,27 @@ describe('buildings', () => {
         expect([walls[i].hw, walls[i].hh]).toEqual(turn % 2 ? [h, w] : [w, h]);
       });
     }
+  });
+  test('the height of a ruin is felt out as rays from above would find it, however it is turned', () => {
+    Object.keys(RUINS).forEach((f, i) => {
+      const lines = readFileSync(file(f), 'utf8').split('\n'), geo = new BufferGeometry(), spin = new Group(), mirror = new Group();
+      geo.setAttribute('position', new Float32BufferAttribute(lines.filter(l => l.startsWith('v ')).flatMap(l => l.split(' ').slice(1, 4).map(v => Number(v) / 25.4)), 3));
+      geo.setIndex(lines.filter(l => l.startsWith('f ')).flatMap(l => l.trim().split(' ').slice(1, 4).map(v => parseInt(v) - 1)));
+      geo.computeBoundingBox();
+      const mesh = new Mesh(geo, new MeshBasicMaterial()), b = geo.boundingBox!, NX = 16, NZ = 16;
+      mesh.position.set(-(b.min.x + b.max.x) / 2, 0, -(b.min.z + b.max.z) / 2);
+      mirror.scale.x = i % 2 ? -1 : 1; mirror.add(mesh); spin.add(mirror);
+      spin.position.set(20, 0, 10); spin.rotation.y = i * Math.PI / 2;
+      const all = tops(spin, 16.27, 6.21, NX, NZ, 0.47), ray = new Raycaster(), down = new Vector3(0, -1, 0);
+      let hits = 0;
+      for (let r = 0; r < NZ; r++) for (let c = 0; c < NX; c++) {
+        ray.set(new Vector3(16.27 + c * 0.47, 9, 6.21 + r * 0.47), down);
+        const hit = ray.intersectObject(spin, true)[0];
+        if (hit) hits++;
+        expect(all[r * NX + c], `${f} ${r} ${c}`).toBeCloseTo(hit ? hit.point.y : 0, 3);
+      }
+      expect(hits, f).toBeGreaterThan(5);
+    });
   });
   test('every container has a container model of exactly its size', () => {
     const seen = new Set<string>();
