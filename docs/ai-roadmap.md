@@ -1,7 +1,8 @@
 # AI roadmap
 
-Two opponents exist: **Official** (OPR's solo rules, the default) and **Tactical** (scores each move one step ahead).
-Both plug into the same `AI` interface, and `npm run sim` measures any two against each other.
+Two engines exist: **Official** (OPR's solo rules, the default) and **Tactical** (scores each move one step ahead). **Easy**, **Cautious** and
+**Aggressive** are Tactical with other settings, in `src/ai/levels.ts`.
+All plug into the same `AI` interface, and `npm run sim` measures any two against each other.
 
 ## Baseline
 
@@ -18,10 +19,20 @@ strongest in the Official AI's hands.
 
 Results from before this date for an AI against itself counted every game twice, so ignore them.
 
+Difficulty levels, measured 2026-12-30 on seed 11 only, so these are rough:
+
+| Match | Score of the first |
+| --- | --- |
+| Easy v Official (60 games) | 41%, +/- 12 |
+| Cautious v Tactical (72 games) | 44%, +/- 11 |
+| Aggressive v Tactical (72 games) | 51%, +/- 12 |
+
+Tried for Easy and dropped: taking the second or third best move. Even when it always did, it scored 56% against Official.
+
 ## Next steps, in order
 
-1. **Difficulty levels from what we have.** Easy: Tactical that sometimes picks its second or third choice. Cautious and
-   Aggressive: Tactical with different weights. Cheap, and gives players variety.
+1. **Finish the difficulty levels.** They are in the game, but Easy is hardly weaker than Official. It moves at random and still deploys
+   and shoots as well as Tactical, so make it shoot worse too. Cautious and Aggressive are styles, about as strong as Tactical.
    *Done when:* each level beats the one below it at least 60% of the time over 200 games.
 2. **OPR's challenge bonuses** for the Official AI: D3 activations, and bonuses when tied or behind. These are listed as
    `solo.challenge.*` in `rules/solo.json`. They need engine support, because they change dice rolls and turn order. Tracked in `TODO.md`.

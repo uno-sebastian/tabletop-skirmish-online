@@ -1,7 +1,7 @@
 import { STATE_VERSION, type Action, type GameState, type Player, type Team } from '../engine/types';
 import { actor, newGame, ready, reduce } from '../engine/game';
 import { nameTwins, plainName } from '../engine/twins';
-import { AIS, findAI } from '../ai';
+import { AIS, MENU, findAI } from '../ai';
 import { guestIdentity, judgeGuest } from '../net/protocol';
 import {
   allTeams, cleanTeam, customTeams, deleteTeam, findTeam, loadGame, loadOnline, newId, playerName, saveGame, saveOnline, saveTeam,
@@ -140,7 +140,7 @@ function setupLocal(mode: LocalMode) {
   const signal = screen(page(ai ? 'Play the AI' : 'Single device', `<div class="cols">
       <section class="p0"><h2>${ai ? 'You' : 'Player 1'}</h2>${nameField('n0', 'Name', playerName() || (ai ? 'You' : 'Player 1'))}${teamSelect('t0', 'Team', 'meridian')}${colorPicker(0, 'Colour')}</section>
       <section class="p1"><h2>${ai ? 'Computer' : 'Player 2'}</h2>${ai ? '' : nameField('n1', 'Name', 'Player 2')}${teamSelect('t1', 'Team', 'mire')}${colorPicker(1, 'Colour')}
-        ${ai ? `<label>Opponent<select id="foe">${AIS.map(a => `<option value="${a.id}">${a.name}</option>`).join('')}</select></label><p class="foe-blurb"></p>` : ''}</section>
+        ${ai ? `<label>Opponent<select id="foe">${MENU.map(a => `<option value="${a.id}" ${a === AIS[0] ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label><p class="foe-blurb"></p>` : ''}</section>
     </div>${mapPicker()}${ai ? `<label class="check"><input type="checkbox" id="undo" ${recall('undo') === 'on' ? 'checked' : ''}><span><b>Let me undo my moves</b><br>For learning and testing. You can also change this during the game.</span></label>` : ''}<p class="balance"></p><div class="acts"><button class="main" data-act="start">Start game</button></div>`),
   act => {
     if (act === 'menu') return menu();

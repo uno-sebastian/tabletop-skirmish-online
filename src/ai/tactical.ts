@@ -5,11 +5,12 @@ import { canDeploy, canPlaceObjective, chargePath, depth, foesOf, inMines, reach
 import { canShoot, carriers, expected, shooters, spellWounds } from '../engine/combat';
 import { actor, placeable, ready, unitOf } from '../engine/game';
 import { canCast, mendable, spare, spellTargets } from '../engine/spells';
-import { at, meleeOut, nudge, type AI } from './shared';
+import { at, meleeOut, noise, nudge, type AI } from './shared';
 
 /**
  * Scores every sensible action for every ready unit on objective control, expected damage
  * and safety, and plays the best. It looks one action ahead and no further.
+ * The difficulty levels in `levels.ts` are this with other weights, or with mistakes.
  */
 
 /** Tuning knobs. `npm run sim` shows whether a change helps. */
@@ -87,14 +88,23 @@ function standValue(s: GameState, u: Unit, gun: boolean, k: Weights): number {
 
 interface Option { score: number; action: Action }
 
-/** `floor` is the best score found so far for other units. Charges that can't beat it aren't worth a route search. */
-function bestActivation(s: GameState, u: Unit, k: Weights, floor: number): Option {
-  if (u.shaken) return { score: 6, action: { t: 'activate', unit: u.id, action: 'hold' } };
+/**
+ * `floor` is the best score found so far for other units. Charges that can't beat it aren't worth a route search.
+ * `all` collects the best of each kind of action, the chosen one included.
+ */
+function bestActivation(s: GameState, u: Unit, k: Weights, floor: number, all: Option[] = []): Option {
+  if (u.shaken) { all.push({ score: 6, action: { t: 'activate', unit: u.id, action: 'hold' } }); return all[all.length - 1]; }
   const gun = shooty(s, u), hasGun = reachOf(u) > 0;
   const here = standValue(s, u, gun, k);
   let best: Option = { score: shotValue(s, u, true), action: { t: 'activate', unit: u.id, action: 'hold' } };
-  const consider = (score: number, action: Action) => { if (score > best.score) best = { score, action }; };
-  if (unitHas(u, 'Immobile')) return best;
+  const kinds = new Map<string, Option>([['hold', best]]);
+  const consider = (score: number, action: Action & { t: 'activate' }) => {
+    const o = { score, action }, was = kinds.get(action.action);
+    if (!was || score > was.score) kinds.set(action.action, o);
+    if (score > best.score) best = o;
+  };
+  const done = () => { all.push(...kinds.values()); return best; };
+  if (unitHas(u, 'Immobile')) return done();
 
   const mines = inMines(s, u) ? 8 : 0;
   const rank = (ns: Node[]) => ns
@@ -127,7 +137,7 @@ function bestActivation(s: GameState, u: Unit, k: Weights, floor: number): Optio
     consider(score, { t: 'activate', unit: u.id, action: 'charge', target: t.id });
     break;
   }
-  return best;
+  return done();
 }
 
 /** Cheap repeatable noise so the AI varies between games without using the game's dice. */
@@ -224,7 +234,14 @@ function dispel(s: GameState, p: { unit: string; spell: number; targets: string[
   return { t: 'dispel', n: v / 6 > TOKEN ? Math.min(2, spare(s, unitOf(s, p.unit), me)) : 0 };
 }
 
-function choose(state: GameState, k: Weights): Action {
+/** Any unit, with any kind of move it could make, however poor. Taking only the second or third best still beats Official. */
+function mistake(s: GameState, me: Player, k: Weights, roll: () => number): Action {
+  const all: Option[] = [];
+  for (const u of ready(s, me)) bestActivation(s, u, k, -Infinity, all);
+  return all[Math.floor(roll() * all.length)].action;
+}
+
+function choose(state: GameState, k: Weights, slips: number): Action {
   const s = structuredClone(state);
   const me = actor(s), p = s.pending[0];
   if (p?.t === 'strikeBack') return { t: 'strikeBack', yes: true };
@@ -234,6 +251,10 @@ function choose(state: GameState, k: Weights): Action {
   if (s.phase !== 'play') return place(s, me);
   if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit));
   if (s.active) return nextShot(s, unitOf(s, s.active.unit));
+  if (slips) {
+    const roll = noise(s, 'slip');
+    if (roll() < slips) return mistake(s, me, k, roll);
+  }
   let best: Option | null = null;
   for (const u of ready(s, me)) {
     const o = bestActivation(s, u, k, best?.score ?? -Infinity);
@@ -242,8 +263,11 @@ function choose(state: GameState, k: Weights): Action {
   return best!.action;
 }
 
-export const tactical = (weights: Partial<Weights> = {}, id = 'tactical'): AI => ({
-  id, name: 'Tactical',
+export interface Style { weights?: Partial<Weights>; /** How often it makes a mistake when it picks a unit and a move, from 0 to 1. */ slips?: number }
+
+export const tactical = ({ weights = {}, slips = 0 }: Style = {}, about: Partial<Omit<AI, 'choose'>> = {}): AI => ({
+  id: 'tactical', name: 'Tactical',
   blurb: 'Weighs up every move for objectives, damage and safety. A tougher fight.',
-  choose: s => choose(s, { ...WEIGHTS, ...weights }),
+  ...about,
+  choose: s => choose(s, { ...WEIGHTS, ...weights }, slips),
 });

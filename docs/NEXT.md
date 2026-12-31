@@ -36,3 +36,22 @@ The other six took about as long as planned.
    start again from a state close to the end. The two scream tests could share one match, or start closer to the loss.
 
 The user wants CI faster "without sacrificing good testing work", so no test is dropped and there are still no retries.
+
+# Also next: make Easy easier
+
+Written 2026-12-30, on the branch `ai-difficulty` (worktree `.claude/worktrees/ai-difficulty`), not pushed or merged. The CI work above is separate, on
+`faster-ci-tests`. Whoever finishes one of the two deletes only that section.
+
+**Done:** Easy, Cautious and Aggressive are in `src/ai/levels.ts`, on the start screen (`MENU`, easiest first, Official still the default), in the simulator and
+in the tests. Tactical plays exactly as before: 24 games on seed 5 were identical.
+
+**Not good enough yet:** Easy scores 41% +/- 12 against Official over 60 games, and the goal is 40% or less over 200. Its moves are already fully random
+(`slips: 1`), so what is left is its shooting, casting and deployment, which are Tactical's. Next: let `slips` also pick a random target in `nextShot`.
+
+**Then:**
+1. Run 200 games each on another seed than 11: `npm run sim -- --a easy --b official --games 200 --seed 12`, and `cautious` and `aggressive` against
+   `tactical` and `official`. Only small runs on seed 11 exist, and the two styles were never played against Official.
+2. Put the results in `docs/ai-roadmap.md` and check that Easy's blurb still fits.
+
+**Tests:** 447 unit tests and the build pass. In the full browser run 76 passed and one failed: `against the AI, deploy everything freely and then confirm`, where a
+drag landed 5" off. It passed twice alone, so it is probably timing on a busy machine, but that was not proven.

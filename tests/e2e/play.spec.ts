@@ -26,6 +26,25 @@ for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI,
   clean();
 });
 
+test('choose how hard the computer plays, which the saved game remembers', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play the AI' }).click();
+  const foe = page.getByLabel('Opponent');
+  // Easiest first, but the official rules are the default.
+  await expect(foe.locator('option').first()).toHaveText('Easy');
+  await expect(foe).toHaveValue('official');
+  const blurbs = new Set<string>();
+  for (const id of ['easy', 'cautious', 'aggressive', 'tactical', 'easy']) {
+    await foe.selectOption(id);
+    blurbs.add((await page.locator('.foe-blurb').textContent())!);
+  }
+  expect(blurbs.size).toBe(4);
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('wargame.save.v1')!).ai)).toBe('easy');
+  clean();
+});
+
 test('move and shoot with the mouse', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');

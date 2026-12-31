@@ -9,6 +9,7 @@ description: The computer opponents in Tabletop Skirmish Online - OPR's official
 | --- | --- | --- |
 | `official` | `src/ai/official.ts` | OPR's Solo & Co-Op Rules v3.6.0. The default |
 | `tactical` | `src/ai/tactical.ts` | Scores every move one step ahead. Stronger |
+| `easy`, `cautious`, `aggressive` | `src/ai/levels.ts` | Tactical with mistakes, or with other weights |
 
 ## Contract
 
@@ -43,9 +44,9 @@ npm run sim -- --a official --b tactical --games 60 --seed 1 --teams meridian,mi
 
 ## Adding an opponent
 
-1. Create `src/ai/<name>.ts` exporting an `AI`, and add it to `AIS` in `src/ai/index.ts`. The menu, tests and simulator pick
-   it up from there. Leave `official` first, because the first is the default.
-2. For a variation on tactical: `tactical({ fear: 0.5 }, 'cautious')`, then override `name` and `blurb`.
+1. Create `src/ai/<name>.ts` exporting an `AI`, and add it to `AIS` and `MENU` (easiest first) in `src/ai/index.ts`. The tests and simulator use
+   `AIS`, the start screen uses `MENU`. Leave `official` first, because the first is the default.
+2. For a variation on tactical: `tactical({ weights: { fear: 0.5 } }, { id, name, blurb })`, as in `src/ai/levels.ts`. `slips` makes it err.
 3. Run `npm test`, then the simulator against `tactical`.
 
 Planned work is in `docs/ai-roadmap.md`.
