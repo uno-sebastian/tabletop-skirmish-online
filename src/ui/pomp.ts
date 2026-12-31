@@ -1,4 +1,5 @@
-import { ROUNDS, type GameState, type Player } from '../engine/types';
+import { ROUNDS, other, type GameState, type Player } from '../engine/types';
+import { MARKERS, score } from '../engine/game';
 import { esc, num } from './dom';
 import { mapOf } from '../engine/maps';
 import type { Clash, Fall } from './rolls';
@@ -24,7 +25,7 @@ export function introHtml(s: GameState): string {
   const side = (p: Player) => `<div class="corner p${p}"><b>${esc(s.names[p])}</b><span>${esc(s.teams[p])}</span></div>`;
   return `<div class="faceoff">${side(0)}<i>v</i>${side(1)}</div>
     <div class="welcome">${HAT}<h2>Let the match begin</h2><p class="quip">${esc(pick(QUIPS))}</p>
-      <ol><li><b>Claim the ground</b> Map: ${esc(mapOf(s.map).name)}. Take turns placing ${num(s.objectivesTotal)} objectives. ${esc(s.names[s.turn])} goes first.</li>
+      <ol><li><b>Claim the ground</b> Map: ${esc(mapOf(s.map).name)}. ${s.objectivesTotal ? `Take turns placing ${num(s.objectivesTotal)} objectives. ${esc(s.names[s.turn])} goes first.` : `Roll for ${MARKERS.least} to ${MARKERS.most} objectives or pick a number, then take turns placing them.`}</li>
         <li><b>Deploy</b> Line your team up along your edge.</li>
         <li><b>Fight</b> ${ROUNDS} rounds. Whoever holds the most objectives at the end wins.</li></ol>
       <button class="main" data-act="begin" autofocus>Bring it on</button></div>`;
@@ -37,9 +38,28 @@ export function clashHtml(c: Clash): string {
   return `<div class="bout ${c.kind}">${side(c.a, c.kind === 'melee' ? 'Charging' : 'Shooting')}<h2>${pick(CRY[c.kind])}</h2>${side(c.b, c.kind === 'melee' ? 'Standing ground' : 'Under fire')}</div>`;
 }
 
-/** Between two rounds. `n` is the round that has just ended. */
-export const roundHtml = (n: number) => `<div class="bout round"><h2>Round ${num(n)} is over</h2><p>${n + 1 === ROUNDS ? 'The last round begins' : `Round ${num(n + 1)} of ${ROUNDS} begins`}</p></div>`;
-export const roundTime = 2800;
+const unitsLeft = (s: GameState, p: Player) => { const of = s.units.filter(u => u.owner === p); return `${of.filter(u => u.status !== 'dead').length} of ${of.length}`; };
+const HURRY = ['Get a move on!', 'Time to do something about it.', 'Are you going to stand for that?'];
+const AHEAD = ['Don\'t get comfortable.', 'Now keep it that way.', 'They will want those back.'];
+const LEVEL = ['Somebody make a move.', 'Too close to call. Fix that.'];
+/** Who is winning, and what they or the others should do about it. `me` is whose screen this is, or null if it is shared. */
+export function standing(s: GameState, me: Player | null): { fact: string; nag: string } {
+  const [a, b] = score(s), name = (p: Player) => s.names[p];
+  if (a === b) return { fact: a ? `All square at ${a} each.` : 'Nobody holds an objective yet.', nag: pick(a ? LEVEL : HURRY.slice(0, 1)) };
+  const lead: Player = a > b ? 0 : 1;
+  if (me === lead) return { fact: 'You are winning.', nag: pick(AHEAD) };
+  return { fact: `${name(lead)} is winning.`, nag: me === null ? `${name(other(lead))}, get a move on!` : pick(HURRY) };
+}
+/** Between two rounds, in the style of the welcome. `s` is the game as the new round begins. */
+export function roundHtml(s: GameState, me: Player | null): string {
+  const [a, b] = score(s), { fact, nag } = standing(s, me), n = num(s.round);
+  const side = (p: Player) => `<div class="corner p${p}"><b>${esc(s.names[p])}</b><span>${esc(s.teams[p])}</span><small>${unitsLeft(s, p)} units left</small></div>`;
+  return `<div class="recess"><div class="faceoff">${side(0)}<i>${num(a)} : ${num(b)}</i>${side(1)}</div>
+    <div class="welcome">${HAT}<h2>Round ${n - 1} is over</h2><p class="fact">${esc(fact)}</p><p class="quip">${esc(nag)}</p>
+      <p>${n === ROUNDS ? 'The last round begins. It decides the match.' : `Round ${n} of ${ROUNDS} begins.`}</p><small class="onward">Click to continue</small></div></div>`;
+}
+/** Long enough to read at leisure. Whoever is done sooner clicks. */
+export const roundTime = 7000;
 
 /** The call-out for a spell or for special rules, above the choices. `done` when all is told and it only waits to be read. */
 export function featHtml(views: View[], done: boolean): string {
@@ -100,13 +120,13 @@ export const ending = (s: GameState, me: Player | null): Ending => (s.winner ===
 /** The last slide of a match, for the winner, the loser, or both on a shared screen. */
 export function finaleHtml(s: GameState, me: Player | null, held: [number, number], acts: string): string {
   const end = ending(s, me), title = end !== 'draw' && me === null ? `${esc(s.names[s.winner as Player])} wins` : END[end].title;
-  const of = (p: Player) => s.units.filter(u => u.owner === p), left = (p: Player) => of(p).filter(u => u.status !== 'dead').length;
+  const left = (p: Player) => s.units.some(u => u.owner === p && u.status !== 'dead');
   const side = (p: Player) => `<div class="corner p${p} ${s.winner === p ? 'won-it' : ''}"><b>${esc(s.names[p])}</b><span>${esc(s.teams[p])}</span></div>`;
   const row = (what: string, a: string | number, b: string | number) => `<tr><td>${a}</td><th scope="row">${what}</th><td>${b}</td></tr>`;
   const wiped = ([0, 1] as Player[]).filter(p => !left(p));
   const why = wiped.length === 1 ? `${esc(s.names[wiped[0]])} has no units left.` : end === 'draw' ? 'Both sides hold the same number of objectives.' : `${esc(s.names[s.winner as Player])} holds the most objectives.`;
   return `<div class="faceoff">${side(0)}<i>${num(held[0])} : ${num(held[1])}</i>${side(1)}</div>
     <div class="welcome end-${end}">${HAT}<h2>${title}</h2><p>${why}</p><div class="float"></div>
-      <table class="tally"><tbody>${row('Objectives held', num(held[0]), num(held[1]))}${row('Units left', `${left(0)} of ${of(0).length}`, `${left(1)} of ${of(1).length}`)}</tbody></table>
+      <table class="tally"><tbody>${row('Objectives held', num(held[0]), num(held[1]))}${row('Units left', unitsLeft(s, 0), unitsLeft(s, 1))}</tbody></table>
       <p class="quip">${esc(pick(END[end].quips))}</p><div class="acts">${acts}</div></div>`;
 }

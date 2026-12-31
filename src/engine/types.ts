@@ -63,6 +63,8 @@ export interface Unit {
   def: UnitDef;
   models: Model[];
   status: 'waiting' | 'reserve' | 'board' | 'dead';
+  /** Which piece of terrain it is inside of, by its place in the list. Only buildings can be entered, see `buildings.ts`. */
+  inside?: number;
   activated: boolean;
   shaken: boolean;
   fatigued: boolean;
@@ -157,6 +159,7 @@ export interface GameState {
   salt: number;
   terrain: Terrain[];
   objectives: Objective[];
+  /** 0 until it has been rolled or chosen, see `counting`. */
   objectivesTotal: number;
   units: Unit[];
   active: Active | null;
@@ -170,6 +173,8 @@ export interface GameState {
 }
 
 export type Action =
+  /** How many objectives there will be: `n`, or null to roll for it. */
+  | { t: 'markers'; n: number | null }
   | { t: 'objective'; to: Pt }
   | { t: 'deploy'; unit: string; to: Pt }
   | { t: 'reserve'; unit: string }
@@ -178,7 +183,8 @@ export type Action =
   | { t: 'deployed' }
   | { t: 'pass' }
   | { t: 'activate'; unit: string; action: 'hold' }
-  | { t: 'activate'; unit: string; action: 'advance' | 'rush'; to: Pt }
+  /** With `into`, the unit goes into that building, and `to` doesn't matter. */
+  | { t: 'activate'; unit: string; action: 'advance' | 'rush'; to: Pt; into?: number }
   | { t: 'activate'; unit: string; action: 'charge'; target: string }
   | { t: 'shoot'; weapon: number; target: string }
   | { t: 'cast'; spell: number; targets: string[]; boost: number }
@@ -192,6 +198,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 12;
+export const STATE_VERSION = 13;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

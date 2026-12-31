@@ -21,7 +21,7 @@ export const spellList = (list: Spell[]) => `<ol class="spells">${list.map(x =>
 export function unitCard(d: UnitDef, u?: Unit, spells?: Spell[]): string {
   const state = u ? [
     u.status === 'dead' ? 'Destroyed' : u.status === 'reserve' ? 'In reserve' : '',
-    u.shaken ? 'Shaken' : '', u.fatigued ? 'Fatigued' : '', u.activated && u.status === 'board' ? 'Activated' : '',
+    u.inside !== undefined && u.status === 'board' ? 'Inside a building' : '', u.shaken ? 'Shaken' : '', u.fatigued ? 'Fatigued' : '', u.activated && u.status === 'board' ? 'Activated' : '',
     val(d, 'Caster') && u.status !== 'dead' ? `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'}` : '',
     ...u.boons.map(b => `${esc(b.n)} from a spell`),
   ].filter(Boolean) : [];

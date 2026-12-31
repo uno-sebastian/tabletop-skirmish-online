@@ -13,6 +13,7 @@ action, and returns the copy, or throws `RuleError` with a message fit to show t
 - `GameState` is plain JSON, including the dice seed, so it can be saved, sent and replayed.
 - `actor(state)` says whose decision it is. Don't use `state.turn` for this: strike-back, dispel, push and consolidate decisions
   sit in `state.pending` and may belong to the other player.
+- With `ask`, `newGame` leaves `objectivesTotal` at 0 until a `markers` action rolls for or sets the number of objectives (`counting`). Against the AI the player does it.
 - Phases: `objectives`, `deploy`, `scout`, then each round `ambush` and `play`, finally `over`.
 - Deployment alternates, unless `GameState.deployLast` names a side, as in every game against the AI. Then the other side is `arranging`: it can `deploy`
   units again and again, `reserve` or `recall` them, and ends with `deployed`. The state holds the unfinished layout, so it survives a reload.
@@ -86,7 +87,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `table/grip.ts` | The hand that holds the dice, in page pixels. Pure. In the tray it moves further than the pointer (`GAIN`), and the tray's edge holds it back unless it swings fast. Once the dice are out they only go back in when the hand rests over the tray (`DWELL`, `STILL`), so a swing may cross it. The throw is measured from its trail, not from the pointer |
 | `table/boarddice.ts` | The same dice thrown over the battlefield, with the same invisible walls as the tray. `Table.props()` gives them miniatures and scenery (`Scenery.props()`) to knock over. Each `Prop` sleeps until it is hit, its path is recorded in `Throw.props` with the dice, and it is put back before the throw resolves. While a miniature lies there (`Mini.stood`), `animate` leaves it alone |
 | `rolls.ts` | Reads a step from the log: which lines have dice, what they are for without giving away the result, which rolls answer which (`part`), who attacks whom (`duel`), when a fight starts (`clash`), which units were lost (`fallen`) and the route a unit walked (`journey`) |
-| `pomp.ts` | The welcome before a match, the banner when a fight starts, the one between rounds (`roundHtml`, shown last of all in `GameView.play`), the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
+| `pomp.ts` | The welcome before a match, the banner when a fight starts, the one between rounds (`roundHtml`: a veil with the score and who is ahead, shown last of all in `GameView.play`, for `roundTime` or until a click or key), the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
 | `feats.ts` | Spells, healing and special rules in plain words. Pure. `featsOf(prev, next)` finds them in the log, `viewOf(feat, n)` tells one from only its first `n` lines, `deal` groups them when all is told at once. `featHtml` in `pomp.ts` draws the call-out |
 | `colors.ts` | The colours players pick. Only for looks and only on this device (`wargame.colors`), so never in the state or sent. `wear(me)` fills `SIDES` for the 3D table and the CSS variables `--p0-*`, `--p1-*`; `.p0`/`.p1` turn those into `--c`, `--lit`, `--on` |
 | `table/march.ts` | Splits a walk into stretches, so that units go straight up and down walls, with a time for each |
@@ -114,13 +115,13 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Never write a tooltip for a game word. `glossary.ts` marks words in anything the page shows, special rules included. To explain a new
   word, add an entry to `src/data/glossary.json`. Put `data-plain` on text that should stay unmarked, such as names people chose.
 - `rolls.ts` matches the wording of log lines. If you reword one in the engine, run `tests/builder/table.test.ts`.
-- The enemy's tray (`.foe`) is grey but for the dice, and says so on top (`DiceTray.whose`). It is as large as the player's own, on purpose: rolling dice is what the game is about, so don't shrink it. While dice are rolled the dock is wider than for the prompt (`--most`). With two players on one device there is no enemy, so both do.
+- The enemy's tray (`.foe`) is grey but for the dice, and says so on top (`DiceTray.whose`). It is as large as the player's own, on purpose: rolling dice is what the game is about, so don't shrink it. The felt is 33% of the page wide and 40% high, on a phone 100% and 50% (`--felt-w`, `--felt-h`), and `mould` in `throw.ts` gives the physics the same shape. Throws sent to the other browser carry the shape of the sender's tray. With two players on one device there is no enemy, so both do.
 - Dice can't leave the table or the tray. Going from one to the other, each die keeps its place on the page, its size and its speed (`takeOut`, `bringBack`).
 - A roll is shown above the tray as it fell (`DiceTray.show`) before anything is done with it. `score` and `settle` then mark each die. In a duel they do so blow by blow.
 - Dice that end tilted (`Throw.bad`) show a random number and are thrown again; the engine's roll is what they
   show when they lie flat. After four tries tilted dice count.
 - `Marks.threats` marks enemies only where they stand, from the moment a unit is selected. Don't add lists or off-screen arrows: overlooking a target is part of the game.
-- Don't show players average damage. Working out who to attack is part of the game.
+- Don't show players percentages or average damage. Name the roll that is needed ("needs 4+") instead. Working out who to attack is part of the game.
 - `GameView.peekAt` opens a unit's card (`peekCard` in `cards.ts`) for the unit under the pointer, and for buttons listed in `UNIT_BUTTONS`. The card stays open while the pointer is on its way to it, in it, or in an info box opened from it (`reading`, `approach`).
 - Players always throw their own dice: there is no setting, on purpose. The browser tests set `wargame.test.dice` to `auto` or `off` to save time, which only works in development. The game also acts as with dice off when 3D can't start.
 - Maps are in `engine/maps.ts`. `GameState.map` holds the id, and `newGame` falls back to `random` for one it doesn't know. To add one, list
@@ -129,9 +130,12 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Containers are `high` pieces made by `container()`, 2" high. `block` pieces are landmarks (`LANDMARKS`, made by `landmark()`): solid, often round, and
   seen over from their height `h`. The walls that `wallsOf` works out are `block` too, but without `h`, so they always stop sight.
 - A unit can't end a move with its base in the side of a platform (`restOk`), but it can pass by (`segOk`).
-- `high` pieces that touch are storeys of one building: only the height difference costs movement. Each spot has one height, so there are no
-  rooms under a roof. Keep their edges off the half-inch grid that routes use.
+- `high` pieces that touch are storeys of one building: only the height difference costs movement. Each spot has one height to anyone outside.
+  Rooms are kept apart from that: a unit in a building has `Unit.inside`, the building's index in `terrain`, and stands on the floor (`FLOOR`), in nobody's way. Keep their edges off the half-inch grid that routes use.
 - Buildings in `engine/terrain.ts` (`RUINS`, `TOWERS`, `LANDMARKS`) use the real size of their models in `src/models/terrain`. `tests/builder/table.test.ts` checks this.
+- `engine/buildings.ts` says which pieces can be entered (`enterable`), where their doors are and where models stand inside (`berths`). `enterPath`, `leavePath` and
+  `leaveCharge` in `movement.ts` send each model through the door by itself, so such a `Path` has `lanes`. `standing` puts a unit somewhere else, inside or out: use it
+  instead of shifting models. Anything that asks for line of sight must pass `inside` on to `visiblePoints`. `Scenery.open` cuts the building open while somebody is in it.
 - The walls of ruins come from the models: `npm run walls` writes `engine/walls.ts`, and `wallsOf(piece)` places them. They are never stored in
   the state. Use `solids(terrain)` for everything that can't be walked through.
 - A miniature can have several poses (`files` in `data/minis.ts`). A model's place in its unit decides which one it gets. Losses come off the end, so nobody changes pose.

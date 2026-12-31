@@ -1,11 +1,11 @@
 import { BOARD, ROUNDS, ZONE, type Action, type GameState, type Player, type Pt, type Spell, type Unit } from '../engine/types';
 import { BOONS, ambusher, has, isRanged, moveOf, totalWounds, unitHas, woundsLeft } from '../engine/rules';
 import { dist, gap, gapTo, ptInside } from '../engine/geometry';
-import { canDeploy, canPlaceObjective, chargePath, depth, foesOf, inMines, reach, type Node } from '../engine/movement';
+import { canDeploy, canPlaceObjective, chargePath, depth, enterPath, foesOf, inMines, reach, type Node } from '../engine/movement';
 import { canShoot, carriers, expected, shooters, spellWounds } from '../engine/combat';
-import { actor, placeable, ready, unitOf } from '../engine/game';
+import { actor, counting, placeable, ready, unitOf } from '../engine/game';
 import { canCast, mendable, spare, spellTargets } from '../engine/spells';
-import { at, meleeOut, noise, nudge, type AI } from './shared';
+import { at, meleeOut, noise, nudge, within, type AI } from './shared';
 
 /**
  * Scores every sensible action for every ready unit on objective control, expected damage
@@ -76,7 +76,7 @@ function standValue(s: GameState, u: Unit, gun: boolean, k: Weights): number {
   });
   v += pull;
   const p = u.models[0];
-  if (s.terrain.some(t => (t.kind === 'ruin' || t.kind === 'woods') && ptInside(p, t))) v += k.cover;
+  if (u.inside !== undefined || s.terrain.some(t => (t.kind === 'ruin' || t.kind === 'woods') && ptInside(p, t))) v += k.cover;
   if (inMines(s, u)) v += k.mines;
   for (const f of foesOf(s, u)) {
     const g = gap(u, f);
@@ -119,6 +119,18 @@ function bestActivation(s: GameState, u: Unit, k: Weights, floor: number, all: O
   const far = rank(reach(s, u, moveOf(u, 'rush'), 'noMines', 1)), quick = hasGun && unitHas(u, 'Quick Shot');
   for (const rush of quick ? spread(far) : far.slice(0, 1))
     consider(rush.v + (quick ? at(u, rush.n, () => shotValue(s, u, false)) : 0), { t: 'activate', unit: u.id, action: 'rush', to: { x: rush.n.x, y: rush.n.y } });
+
+  // Into a building, at a walk if that is enough.
+  s.terrain.forEach((t, i) => {
+    if (t.kind !== 'high' || u.inside !== undefined || dist(t, u.models[0]) > moveOf(u, 'rush') + t.hw + t.hh) return;
+    for (const action of ['advance', 'rush'] as const) {
+      const path = enterPath(s, u, i, moveOf(u, action));
+      if (!path) continue;
+      if (path.dangerous) return;
+      const shoots = hasGun && (action === 'advance' || unitHas(u, 'Quick Shot')), last = path.pts[path.pts.length - 1];
+      return consider(within(s, u, i, () => standValue(s, u, gun, k) + (shoots ? shotValue(s, u, false) : 0)) - here + mines, { t: 'activate', unit: u.id, action, to: { x: last.x, y: last.y }, into: i });
+    }
+  });
 
   const max = moveOf(u, 'charge');
   const charges: { t: Unit; score: number }[] = [];
@@ -285,6 +297,7 @@ function choose(state: GameState, k: Weights, slips: number): Action {
   if (p?.t === 'strikeBack') return { t: 'strikeBack', yes: true };
   if (p?.t === 'dispel') return dispel(s, p, me);
   if (p) return nudge(s);
+  if (counting(s)) return { t: 'markers', n: null };
   if (s.phase === 'objectives') return placeObjective(s, me);
   if (s.phase !== 'play') return place(s, me, slips);
   if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit), slips);

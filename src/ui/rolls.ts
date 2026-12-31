@@ -1,5 +1,5 @@
 import type { GameState, LogEntry, Player, Pt, Unit } from '../engine/types';
-import { chargePath, pathTo, type Path } from '../engine/movement';
+import { chargePath, enterPath, pathTo, standing, type Path } from '../engine/movement';
 import { moveOf } from '../engine/rules';
 
 /** Log lines in `next` that `prev` doesn't have. The log is cut to 250 lines, so its length says nothing. */
@@ -17,7 +17,7 @@ export function newLines(prev: GameState, next: GameState): LogEntry[] {
 export const why = (text: string) => text
   .replace(/, \d+ hits?$/, '').replace(/: \d+ wounds? through$/, '').replace(/ (passes|fails) morale$/, ' tests morale')
   .replace(/ and (recovers|falls|holds firm)$/, '').replace(/ ignores \d+$/, ' tries to ignore wounds').replace(/ is unpredictable: .*$/, ' is unpredictable')
-  .replace(/, which fizzles$/, '').replace(/ activates \d units?( in a row)?$/, ' rolls for how many units it activates');
+  .replace(/^(Number of objectives, D3\+2): \d$/, '$1').replace(/, which fizzles$/, '').replace(/ activates \d units?( in a row)?$/, ' rolls for how many units it activates');
 
 /**
  * How a line fits into a fight: `start` opens a new exchange, `answer` is rolled against the lines before it,
@@ -30,12 +30,12 @@ export function part(text: string): 'start' | 'answer' | 'other' {
 export const strikes = (text: string) => /, \d+ hits?$| ravages /.test(text);
 
 /** `prev` with units moved to where `next` has them, but no losses yet. Shown while the dice decide. `put` places one unit elsewhere. */
-export function moved(prev: GameState, next: GameState, put?: { unit: string; to: Pt }): GameState {
+export function moved(prev: GameState, next: GameState, put?: { unit: string; to: Pt; into?: number }): GameState {
   return {
     ...prev,
     units: prev.units.map(u => {
-      const n = next.units.find(x => x.id === u.id), a = u.models[0], b = put?.unit === u.id ? put.to : n?.models[0];
-      return a && b && (a.x !== b.x || a.y !== b.y) ? { ...u, models: u.models.map(m => ({ ...m, x: m.x + b.x - a.x, y: m.y + b.y - a.y })) } : u;
+      const n = next.units.find(x => x.id === u.id), a = u.models[0], b = put?.unit === u.id ? put.to : n?.models[0], into = put?.unit === u.id ? put.into : n?.inside;
+      return a && b && (a.x !== b.x || a.y !== b.y) ? standing(prev, u, b, into) : u;
     }),
   };
 }
@@ -60,11 +60,11 @@ function setOff(prev: GameState, next: GameState, lines: LogEntry[]) {
 export function journey(prev: GameState, next: GameState, plan: { unit: string; path: Path } | null): { unit: Unit; path: Path } | null {
   const lines = newLines(prev, next), go = setOff(prev, next, lines);
   if (!go) return null;
-  const { unit, kind, foe } = go, end = next.units.find(u => u.id === unit.id)?.models[0];
+  const { unit, kind, foe } = go, then = next.units.find(u => u.id === unit.id), end = then?.models[0];
   if (plan?.unit === unit.id) return { unit, path: plan.path };
   // Where a failed jump was headed is not known, and neither is where a dead unit stood.
   if (!end || lines.some(l => l.text === `${unit.def.name} jumps and falls`)) return null;
-  const path = kind === 'charge' ? foe && chargePath(prev, unit, foe, moveOf(unit, 'charge')) : pathTo(prev, unit, end, moveOf(unit, kind));
+  const path = kind === 'charge' ? foe && chargePath(prev, unit, foe, moveOf(unit, 'charge')) : then?.inside !== undefined ? enterPath(prev, unit, then.inside, moveOf(unit, kind)) : pathTo(prev, unit, end, moveOf(unit, kind));
   return path ? { unit, path } : null;
 }
 

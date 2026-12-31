@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { autoplay, begin, drag, fling, long, meet, scene, spot, state, stays, strict, sweep, tap, twice } from './helpers';
+import { autoplay, begin, drag, fling, long, markers, meet, scene, spot, state, stays, strict, sweep, tap, twice } from './helpers';
 
 for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI, resuming halfway`, async ({ page }) => {
   // The AI takes its time to think, each turn of the match.
@@ -374,12 +374,13 @@ test('cast a spell, and resist it', async ({ page }) => {
   await page.getByRole('button', { name: /^Stinging Swarm/ }).click();
   // The only target is picked already.
   await expect(page.locator('[data-act=pick]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-act=cast]')).toHaveText('Cast, 50%');
+  await expect(page.locator('[data-act=cast]')).toHaveText('Cast, needs 4+');
   await page.getByRole('button', { name: '1 extra' }).click();
-  await expect(page.locator('[data-act=cast]')).toHaveText('Cast, 67%');
+  await expect(page.locator('[data-act=cast]')).toHaveText('Cast, needs 3+');
   await page.locator('[data-act=cast]').click();
   await expect(page.locator('.prompt')).toContainText('resist the spell?');
-  await expect(page.getByRole('button', { name: /^Let it through/ })).toContainText('67%');
+  await expect(page.getByRole('button', { name: /^Let it through/ })).toContainText('works on 3+');
+  await expect(page.locator('.prompt')).not.toContainText('%');
   await page.getByRole('button', { name: /^Spend 2/ }).click();
   await expect(page.locator('.log')).toContainText('spends 2 to resist');
   await expect(page.locator('.log')).toContainText('Brood Matriarch casts Stinging Swarm');
@@ -397,7 +398,7 @@ test('jump between platforms', async ({ page }) => {
   await tap(page, 22, 24);
   await page.getByRole('button', { name: /^Advance/ }).click();
   await tap(page, 27, 24);
-  await expect(page.locator('.note')).toContainText('Needs a jump: 69% to make it, or fall 4"');
+  await expect(page.locator('.note')).toContainText(/Needs a jump: roll 2\+ on all 2 dice, or fall 4"/);
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.locator('.log')).toContainText(/Captain jumps/);
   clean();
@@ -421,6 +422,7 @@ test('objectives: slow clicks only try spots, dragging adjusts, a double click p
   await page.getByRole('button', { name: 'Resume game' }).click();
   await begin(page);
   await page.locator('.table[data-ready]').waitFor();
+  await markers(page);
   const placed = async () => (await state(page)).objectives.length;
   const shown = () => page.evaluate(() => (window as any).table.view.marks.objective as { x: number; y: number } | null);
   await expect(page.locator('.prompt')).toContainText('double-click');
@@ -987,7 +989,13 @@ test('a banner tells when a round is over, once the last move has been seen', as
     await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.locator('.tag .tick')).toHaveCount(from[0] === 10 ? 1 : 0, { timeout: long(10_000) });
   }
+  const lasts = stays(page, '.recess', 3000);
   await expect(banner).toContainText('Round 1 is over', { timeout: long(10_000) });
+  // It covers the table, says how things stand, and gives time to read that.
+  await expect(page.locator('.recess')).toBeVisible();
+  await expect(banner).toContainText('Click to continue');
+  if (process.env.SHOTS) { await page.waitForTimeout(900); await page.screenshot({ path: `${process.env.SHOTS}/round.png` }); }
+  expect(await lasts).toBe(true);
   await expect(banner).toContainText('Round 2 of 4 begins');
   expect(await page.evaluate(() => (window as any).table.minis.get('1-0/0').group.position.z)).toBeCloseTo(14, 0);
   await banner.click();
@@ -1181,9 +1189,9 @@ test('the enemy rolls in a grey tray, as large as the player\'s own', async ({ p
   await roll(0);
   await expect(tray.locator('strong')).toHaveCount(0);
   const mine = await size();
-  // Much larger than the choices it takes the place of.
-  expect(mine[0]).toBeGreaterThan(720);
-  expect(mine[1]).toBeGreaterThan(325);
+  const page0 = page.viewportSize()!;
+  expect(mine[0] / page0.width).toBeCloseTo(0.33, 2);
+  expect(mine[1] / page0.height).toBeCloseTo(0.4, 2);
   await roll(1);
   await expect(tray.locator('strong')).toHaveText('The enemy is rolling');
   await expect(tray).toHaveClass(/foe/);
@@ -1198,5 +1206,80 @@ test('the enemy rolls in a grey tray, as large as the player\'s own', async ({ p
   await expect(tray).not.toHaveClass(/foe/);
   expect(await page.evaluate(() => (window as any).tray.felt.color.getHexString())).toBe('27352f');
   if (process.env.SHOTS) { await page.waitForTimeout(800); await page.screenshot({ path: `${process.env.SHOTS}/tray-mine.png` }); }
+  clean();
+});
+
+test('on a phone the tray is as wide as the page and half as high', async ({ page }) => {
+  const clean = strict(page, 'throw');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('wargame.panel', 'shut'));
+  await meet(page, { '0-0': [24, 30], '1-0': [24, 20] }, [], 0);
+  await page.evaluate(() => { void (window as any).tray.roll({ p: 0, dice: [5, 3, 6, 1, 2, 4], need: 4, who: 'You roll', why: 'A test', text: 'A test', key: [9999, 1], remote: false }, true); });
+  const felt = (await page.locator('.felt').boundingBox())!;
+  expect(felt.x).toBeCloseTo(0, 0);
+  expect(felt.width).toBeCloseTo(390, 0);
+  expect(felt.height).toBeCloseTo(422, 0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  if (process.env.SHOTS) { await page.waitForTimeout(800); await page.screenshot({ path: `${process.env.SHOTS}/tray-phone.png` }); }
+  clean();
+});
+
+test('the player picks the number of objectives, or rolls for it, against the AI too', async ({ page }) => {
+  const clean = strict(page);
+  const fresh = async () => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Play the AI' }).click();
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await begin(page);
+    await expect(page.locator('.prompt')).toContainText(/how many objectives/i);
+    expect((await state(page)).objectivesTotal).toBe(0);
+  };
+  await fresh();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/markers.png` });
+  await markers(page, 5);
+  expect((await state(page)).objectivesTotal).toBe(5);
+  await fresh();
+  await page.getByRole('button', { name: 'Roll for it' }).click();
+  await expect(page.locator('.log')).toContainText(/Number of objectives, D3\+2: [345]/);
+  expect([3, 4, 5]).toContain((await state(page)).objectivesTotal);
+  clean();
+});
+
+test('a unit goes into a building, is seen in there, and comes out again', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  const hab = { kind: 'high', x: 24, y: 24, hw: 2.25, hh: 3.28, h: 4, art: 'hab', turn: 0 };
+  await scene(page, { '0-0': [30, 26], '1-0': [24, 8] }, [hab]);
+  const open = () => page.evaluate(() => (window as any).table.scenery.lids.size), at = () => page.evaluate(() => { const g = (window as any).table.minis.get('0-0/0').goal; return [g.x, g.y, g.z]; });
+  await tap(page, 30, 26);
+  await page.getByRole('button', { name: /^Go inside/ }).click();
+  await expect(page.locator('.note')).toContainText('into the building');
+  expect(await open()).toBe(1);
+  // From there the roof is offered too. A click on the building leads back inside, and a second one confirms.
+  await page.getByRole('button', { name: /^Climb onto the roof/ }).click();
+  expect((await at())[1]).toBeCloseTo(4, 0);
+  expect(await open()).toBe(0);
+  await tap(page, 23, 24);
+  await expect(page.locator('.note')).toContainText('into the building');
+  await tap(page, 23, 24);
+  await expect.poll(async () => (await state(page)).units[0].inside).toBe(0);
+  await expect(page.locator('.tag', { hasText: 'Inside' })).toHaveCount(1);
+  expect((await at())[1]).toBeLessThan(0.3);
+  if (await page.getByRole('button', { name: 'End activation' }).count()) await page.getByRole('button', { name: 'End activation' }).click();
+  await page.evaluate(() => { const g = (window as any).game, s = g.state; s.turn = 0; s.active = null; s.units[0].activated = false; localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'hotseat', state: s })); });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  expect(await open()).toBe(1);
+  await page.locator('.tag', { hasText: 'Inside' }).waitFor();
+  const [x, , z] = await at(), p = await page.evaluate(([x, z]) => { const t = (window as any).table, m = t.minis.get('0-0/0'), v = m.group.position.clone(); v.y += 0.6; const k = t.seen(v); return { x: k.x, y: k.y }; }, [x, z]);
+  await page.mouse.click(p.x, p.y);
+  await page.getByRole('button', { name: /^Rush/ }).click();
+  await tap(page, 31, 28);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(async () => 'inside' in (await state(page)).units[0]).toBe(false);
+  expect(await open()).toBe(0);
   clean();
 });

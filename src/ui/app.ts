@@ -167,7 +167,7 @@ function setupLocal(mode: LocalMode) {
     const foe = ai ? findAI(field('foe')) : null;
     if (ai) keep('undo', root.querySelector<HTMLInputElement>('#undo')!.checked ? 'on' : 'off');
     const names: [string, string] = [name || 'Player 1', ai ? 'Computer' : field('n1').trim() || 'Player 2'];
-    playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root), foe && pickedExtras(foe.id)), [a, b], foe?.id);
+    playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root), foe && pickedExtras(foe.id), true), [a, b], foe?.id);
   });
   wireBriefs(signal);
   wireColors(root, signal, null);
@@ -264,7 +264,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
       },
     },
     quit: menu,
-    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), mode === 'ai' ? 1 : null, ses.state.map, ses.state.challenge), teams, foe.id),
+    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), mode === 'ai' ? 1 : null, ses.state.map, ses.state.challenge, true), teams, foe.id),
   };
   leave = () => { clearTimeout(timer); view.destroy(); leave = () => {}; };
   view = new GameView(root, ses);
@@ -308,7 +308,7 @@ function openHost(name: string, team: Team, map: string, saved?: GameState) {
     joined: (n, t) => {
       const guest = saved ? { name: saved.names[1], team: teamsOf(saved)[1] } : guestIdentity(n, t, name);
       if (!guest) { wait('<p>The other player sent a broken team. Go back and host again.</p>'); net.close(); return; }
-      const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map);
+      const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map, null, true);
       const commit = (s: GameState) => { store(s); net.sendState(s); view!.update(); };
       ses = {
         mode: 'host', me: 0, state: saved ?? fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)), live: m => net.send({ t: 'live', m }),

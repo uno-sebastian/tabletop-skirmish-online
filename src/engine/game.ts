@@ -7,8 +7,9 @@ import { ambusher, atHalf, baseRadius, has, isMelee, moveOf, unitHas, useBoons, 
 import { formation, gap, gapTo, levelAt } from './geometry';
 import { d6, rand, roll } from './rng';
 import { mapOf } from './maps';
+import { nameOf } from './terrain';
 import {
-  canDeploy, canPlaceObjective, canSlide, chargePath, dropTo, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
+  canDeploy, canPlaceObjective, canSlide, chargePath, dropTo, enterPath, follow, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
 } from './movement';
 import {
   applyWounds, attack, canShoot, carriers, deadlyFirst, impact, ravage, retaliate, rollWild, shooters, strikers,
@@ -19,8 +20,20 @@ import { COMMON_SPELLS, MAX_TOKENS, canCast, mendable, resolveSpell, spare, spel
 export class RuleError extends Error {}
 const must: (c: unknown, m: string) => asserts c = (c, m) => { if (!c) throw new RuleError(m); };
 
+/** The fewest and most objectives there can be, which is what D3+2 gives. */
+export const MARKERS = { least: 3, most: 5 };
+/** Nobody has rolled for the number of objectives yet, or chosen it. */
+export const counting = (s: GameState) => s.phase === 'objectives' && !s.objectivesTotal;
+function setMarkers(s: GameState, n: number) {
+  s.objectivesTotal = n;
+  s.turn = rand(s) < 0.5 ? 0 : 1;
+  s.log.push({ k: 'head', text: `${n} objectives` });
+  s.log.push({ k: 'info', p: s.turn, text: `${s.names[s.turn]} places first` });
+}
+
 const spellsOf = (t: Team) => structuredClone(t.spells?.length ? t.spells : COMMON_SPELLS);
-export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null, map = 'random', bonuses: Bonuses | null = null): GameState {
+/** With `ask`, a player decides on the number of objectives first: never the side that deploys last, which is a computer. Otherwise it is rolled at once. */
+export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null, map = 'random', bonuses: Bonuses | null = null, ask = false): GameState {
   const s: GameState = {
     v: STATE_VERSION, rng: seed | 0, seq: 0, phase: 'objectives', round: 0, turn: 0, first: 0,
     finishedFirst: null, names, teams: [teams[0].name, teams[1].name], spells: [spellsOf(teams[0]), spellsOf(teams[1])], map: mapOf(map).id, salt: Math.floor(rand({ rng: (seed ^ 0x5bf03635) | 0 }) * 1000), terrain: [], objectives: [],
@@ -34,10 +47,10 @@ export function newGame(teams: [Team, Team], names: [string, string], seed: numb
     moved: false, ran: false, tokens: 0, boons: [],
   })));
   nameTwins(s.units);
-  s.objectivesTotal = Math.ceil(d6(s) / 2) + 2;
-  s.turn = rand(s) < 0.5 ? 0 : 1;
-  s.log.push({ k: 'head', text: `${s.objectivesTotal} objectives` });
-  s.log.push({ k: 'info', p: s.turn, text: `${names[s.turn]} places first` });
+  if (ask) {
+    s.turn = deployLast === null ? 0 : other(deployLast);
+    s.log.push({ k: 'head', text: 'Setting up' });
+  } else setMarkers(s, Math.ceil(d6(s) / 2) + 2);
   return s;
 }
 
@@ -83,7 +96,18 @@ export function reduce(prev: GameState, a: Action, by: Player): GameState {
 function apply(s: GameState, a: Action, by: Player) {
   if (s.pending.length) return resolvePending(s, a);
   switch (a.t) {
+    case 'markers': {
+      must(counting(s), 'The number of objectives is settled');
+      if (a.n !== null) {
+        must(Number.isInteger(a.n) && a.n >= MARKERS.least && a.n <= MARKERS.most, `Choose ${MARKERS.least} to ${MARKERS.most} objectives`);
+        return setMarkers(s, a.n);
+      }
+      const d = d6(s), n = Math.ceil(d / 2) + 2;
+      s.log.push({ k: 'dice', p: by, dice: [d], text: `Number of objectives, D3+2: ${n}` });
+      return setMarkers(s, n);
+    }
     case 'objective': {
+      must(!counting(s), 'First settle how many objectives there are');
       must(s.phase === 'objectives' && canPlaceObjective(s, a.to), 'Objectives go outside both deployment zones, over 9" apart');
       s.objectives.push({ x: a.to.x, y: a.to.y, owner: null });
       s.turn = other(by);
@@ -311,14 +335,18 @@ function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Playe
       must(foe.owner !== by && foe.status === 'board', 'Invalid charge target');
       must(u.def.weapons.some(w => isMelee(w)) || val(u.def, 'Impact'), 'This unit has no melee attacks');
       path = chargePath(s, u, foe, max);
+    } else if (a.into !== undefined) {
+      must(Number.isInteger(a.into), 'That is not a building');
+      path = enterPath(s, u, a.into, max);
     } else path = pathTo(s, u, a.to, max);
     must(path, a.action === 'charge' ? 'Out of charge reach' : 'Out of reach');
+    const indoors = path.into === undefined ? u.inside === undefined ? '' : `, out of the ${nameOf(s.terrain[u.inside]).toLowerCase()}` : `, into the ${nameOf(s.terrain[path.into]).toLowerCase()}`;
     const risky = inMines(s, u) || path.dangerous;
-    s.log.push({ k: 'info', p: by, text: foe ? `${u.def.name} charges ${foe.def.name}` : `${u.def.name} ${a.action === 'rush' ? 'rushes' : 'advances'} ${path.len.toFixed(1)}"` });
+    s.log.push({ k: 'info', p: by, text: foe ? `${u.def.name} charges ${foe.def.name}` : `${u.def.name} ${a.action === 'rush' ? 'rushes' : 'advances'} ${path.len.toFixed(1)}"${indoors}` });
     u.moved = true;
     useBoons(u, 'move');
     for (const j of path.jumps) if (!jump(s, u, path, j)) return endActivation(s);
-    shift(u, path.pts[path.pts.length - 1]);
+    follow(u, path);
     if (dangerous(s, u, risky)) return endActivation(s);
   }
   castOrAttack(s);
@@ -429,7 +457,7 @@ function finishMelee(s: GameState, u: Unit, t: Unit) {
   s.active!.stage = 'done';
   const alive = [u, t].filter(x => x.status === 'board');
   if (alive.length < 2) {
-    if (alive.length && !unitHas(alive[0], 'Immobile'))
+    if (alive.length && !unitHas(alive[0], 'Immobile') && alive[0].inside === undefined)
       s.pending.push({ t: 'consolidate', player: alive[0].owner, unit: alive[0].id });
     else endActivation(s);
     return;
@@ -484,7 +512,8 @@ function morale(s: GameState, u: Unit, lostMelee: boolean, attacker: Player | nu
   if (u.shaken) return;
   u.shaken = true;
   s.log.push({ k: 'bad', p: u.owner, text: `${u.def.name} is Shaken` });
-  if (attacker === null || unitHas(u, 'Immobile')) return;
+  // Nobody can be pushed out of a building.
+  if (attacker === null || unitHas(u, 'Immobile') || u.inside !== undefined) return;
   const d = d6(s);
   s.log.push({ k: 'dice', p: attacker, dice: [d], need: 4, text: `${s.names[attacker]} tries to push ${u.def.name}` });
   if (d >= 4) s.pending.push({ t: 'push', player: attacker, unit: u.id });
@@ -504,7 +533,7 @@ function endActivation(s: GameState) {
   if (s.pending.length) return;
   for (const x of board(s)) {
     const shot = x.id === u.id && act.fired.length > 0, fought = act.melee.includes(x.id);
-    if (x.ran || x.shaken || unitHas(x, 'Immobile') || !(unitHas(x, 'Hit & Run') ? shot || fought
+    if (x.ran || x.shaken || x.inside !== undefined || unitHas(x, 'Immobile') || !(unitHas(x, 'Hit & Run') ? shot || fought
       : (shot && unitHas(x, 'Hit & Run Shooter')) || (fought && unitHas(x, 'Hit & Run Fighter')))) continue;
     x.ran = true;
     s.pending.push({ t: 'skirmish', player: x.owner, unit: x.id });

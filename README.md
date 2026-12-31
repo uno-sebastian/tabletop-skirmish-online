@@ -54,6 +54,8 @@ Units can climb on containers and platforms, shoot from them and jump between th
   dashed ring for the reach of each weapon. Right-click while dragging puts it back.
 - Against the AI you deploy your whole team at once: drag units from the shelf, rearrange them freely, then press Confirm. The AI
   deploys after that. With two players, you take turns placing one unit each.
+- First roll for the number of objectives, or pick it. That goes for matches against the AI too.
+- Towers and houses can be entered: choose "Go inside the building", or click it or drag a unit onto it. Leave through a door again.
 - Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
 - Everything makes a sound, and quiet music plays behind it. The speaker button at the top left turns it all off, and stays that way.
   The button next to it opens a slider for each kind of sound.

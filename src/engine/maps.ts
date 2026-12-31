@@ -1,4 +1,5 @@
 import { BOARD, type Terrain, type TerrainKind } from './types';
+import { STOREY } from './buildings';
 import { DECK, PINES, RUINS, TOWER, container, landmark, makeTerrain } from './terrain';
 
 export interface GameMap {
@@ -19,7 +20,7 @@ const ruin = (art: string, x: number, y: number, turn: number, flip = false): Te
   return { ...(turn % 2 ? at('ruin', x, y, h, w) : at('ruin', x, y, w, h)), art, turn, ...(flip ? { flip } : {}) };
 };
 /** One storey-high step of a building. Steps that touch are climbed one by one. */
-const storey = (x: number, y: number, hw: number, hh: number, h: 2 | 4 | 6): Terrain => ({ ...at('high', x, y, hw, hh), h, art: 'storey' });
+const storey = (x: number, y: number, hw: number, hh: number, h: 2 | 4 | 6): Terrain => ({ ...at('high', x, y, hw, hh), h, art: STOREY });
 const tower = (x: number, y: number, turn: number): Terrain =>
   ({ ...(turn % 2 ? at('high', x, y, TOWER[1], TOWER[0]) : at('high', x, y, TOWER[0], TOWER[1])), h: 4, art: 'hab', turn });
 

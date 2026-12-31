@@ -3,6 +3,7 @@ import { atHalf, baseRadius, has, isRanged, unitHas, useBoons, val } from './rul
 import { baseInside, dist, gap, ptInside, visiblePoints } from './geometry';
 import { d6, roll } from './rng';
 import { edge } from './challenge';
+import { standing } from './movement';
 
 export interface AttackOpts { melee: boolean; charging: boolean; hold: boolean; wild?: Wild | null }
 
@@ -15,11 +16,11 @@ export function shooters(s: GameState, u: Unit, w: Weapon, t: Unit, hold: boolea
   const blind = hold && has(w, 'Indirect');
   return u.models.slice(0, carriers(u, w)).filter(m =>
     t.models.some(n => dist(m, n) - rr <= w.range
-      && (blind || visiblePoints(m, n, baseRadius(t.def), s.terrain) > 0))).length;
+      && (blind || visiblePoints(m, n, baseRadius(t.def), s.terrain, u.inside, t.inside) > 0))).length;
 }
 
-/** Is this model in cover terrain? Groups need the whole base inside, single models most of it. */
-export const inCoverTerrain = (s: GameState, u: Unit, m: Pt) => s.terrain.some(t => (t.kind === 'woods' || t.kind === 'ruin')
+/** Is this model in cover terrain, or in a building? Groups need the whole base inside, single models most of it. */
+export const inCoverTerrain = (s: GameState, u: Unit, m: Pt) => u.inside !== undefined || s.terrain.some(t => (t.kind === 'woods' || t.kind === 'ruin')
   && (u.def.models > 1 ? baseInside(m, baseRadius(u.def), t) : ptInside(m, t)));
 
 export function inCover(s: GameState, u: Unit, t: Unit, w: Weapon, hold: boolean): boolean {
@@ -30,7 +31,7 @@ export function inCover(s: GameState, u: Unit, t: Unit, w: Weapon, hold: boolean
     if (inCoverTerrain(s, t, n)) return true;
     if (ignoreSight) return false;
     const from = u.models.reduce((a, b) => (dist(b, n) < dist(a, n) ? b : a));
-    return visiblePoints(from, n, r, s.terrain) <= 2;
+    return visiblePoints(from, n, r, s.terrain, u.inside, t.inside) <= 2;
   }).length;
   return covered * 2 > t.models.length;
 }
@@ -44,10 +45,10 @@ export function canShoot(s: GameState, u: Unit, i: number, t: Unit): boolean {
   return shooters(s, u, w, t, a.action === 'hold') > 0;
 }
 
-/** Enemies the unit could shoot at after moving to `to` with this action. For showing while a move is being planned. */
-export function targetsFrom(s: GameState, u: Unit, to: Pt, action: 'hold' | 'advance' | 'rush'): string[] {
+/** Enemies the unit could shoot at after moving to `to` with this action, or into a building. For showing while a move is being planned. */
+export function targetsFrom(s: GameState, u: Unit, to: Pt, action: 'hold' | 'advance' | 'rush', into?: number): string[] {
   if (action === 'rush' && !unitHas(u, 'Quick Shot')) return [];
-  const a = u.models[0], there = { ...u, models: u.models.map(m => ({ ...m, x: m.x + to.x - a.x, y: m.y + to.y - a.y })) };
+  const there = standing(s, u, to, into);
   return s.units.filter(t => t.owner !== u.owner && t.status === 'board'
     && u.def.weapons.some((w, i) => isRanged(w) && !u.spent.includes(i) && shooters(s, there, w, t, action === 'hold') > 0)).map(t => t.id);
 }
@@ -308,8 +309,9 @@ export function impact(s: GameState, u: Unit, t: Unit, models: number) {
   plainHits(s, t, hits);
 }
 
-/** Models of `u` close enough to strike. Defenders may step up to 3" first, so they reach further. */
+/** Models of `u` close enough to strike. Defenders may step up to 3" first, so they reach further. Around a door everyone gets a turn. */
 export function strikers(u: Unit, t: Unit, defending: boolean): number {
+  if (u.inside !== t.inside) return u.models.length;
   const rr = baseRadius(u.def) + baseRadius(t.def);
   return u.models.filter(m => t.models.some(n => dist(m, n) - rr <= (defending && !unitHas(u, 'Immobile') ? 6 : 3))).length;
 }

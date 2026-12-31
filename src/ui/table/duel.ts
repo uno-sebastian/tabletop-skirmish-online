@@ -16,13 +16,15 @@ export function pairUp(hits: number[], skip: number, blocks: number[], through: 
 /** Two sides facing each other across the tray, as large as fits. */
 export function lines(n: number): { size: number; at: { x: number; z: number }[] } {
   let size = 0, rows = 1;
-  for (let r = 1; r <= Math.min(n, 8); r++) {
-    const s = Math.min(1.2, (TRAY.d - 0.5) / r / 1.2, 4.7 / Math.ceil(n / r) / 1.2);
+  // The middle stays free.
+  const from = 0.16 * TRAY.w, wide = TRAY.w / 2 - from - 0.4;
+  for (let r = 1; r <= Math.min(n, Math.floor(TRAY.d * 1.25)); r++) {
+    const s = Math.min(1.2, (TRAY.d - 0.5) / r / 1.2, wide / Math.ceil(n / r) / 1.2);
     // Side by side rather than one behind the other, so each die faces its opponent.
     if (s > size - 1e-6) { size = s; rows = r; }
   }
   const step = size * 1.2;
-  return { size, at: Array.from({ length: n }, (_, i) => ({ x: 2.4 + (Math.floor(i / rows) + 0.5) * step, z: ((i % rows) - (rows - 1) / 2) * step })) };
+  return { size, at: Array.from({ length: n }, (_, i) => ({ x: from + (Math.floor(i / rows) + 0.5) * step, z: ((i % rows) - (rows - 1) / 2) * step })) };
 }
 
 /** When the first blow falls, how long one takes, and how long the outcome is on show, in seconds. */

@@ -5,7 +5,7 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Player } from '../../engine/types';
 import { esc, num } from '../dom';
-import { Dice, FACES, GENTLE, JOLT, PACE, SHAKE, TRAY, UP, earlier, mishap, normalOf, rail, shaking, simulate, wells, type Knock, type Throw } from './throw';
+import { Dice, FACES, GENTLE, JOLT, PACE, SHAKE, TRAY, UP, earlier, mishap, mould, normalOf, rail, shaking, simulate, wells, type Knock, type Throw } from './throw';
 import { Grip } from './grip';
 import { broken, part, strikes } from '../rolls';
 import { Duel, pairUp, type Strike } from './duel';
@@ -81,6 +81,9 @@ export function clatter(list: Omit<Knock, 'frame'>[], hard: number, on: (k: Omit
 }
 const inTray = (k: Omit<Knock, 'frame'>) => ({ sound: 'die.felt' as const, pan: (k.x / TRAY.w) * 0.8 });
 
+/** Trays differ in shape from one screen to the next, so the other player's dice are spread over this one. Older versions don't say how large theirs is. */
+const stretch = (t?: [number, number]): [number, number] => (t ? [TRAY.w / t[0], TRAY.d / t[1]] : [1, 1]);
+
 /** What has become of a die: nothing yet, it counts, it missed, it failed to block, or it was blocked. */
 type Fate = '' | 'ok' | 'no' | 'no cut' | 'no stopped';
 /** One roll of the fight on show, first as it was rolled, then with what became of each die. */
@@ -109,6 +112,8 @@ export class DiceTray {
   private felt = new MeshStandardMaterial({ color: OWN.felt, roughness: 1 });
   private lids: Mesh<PlaneGeometry, MeshStandardMaterial>[] = [];
   private fences: Mesh[] = [];
+  /** Puts the floor and the walls where they belong for the size of the tray. */
+  private lay: () => void;
   private dice: Mesh[] = [];
   private frame = 0;
   private now: {
@@ -160,28 +165,35 @@ export class DiceTray {
     sun.position.set(-7, 16, 5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 7, bottom: -7, near: 1, far: 40 });
+    Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 9, bottom: -9, near: 1, far: 40 });
     scene.add(sun);
-    const floor = new Mesh(new PlaneGeometry(TRAY.w, TRAY.d).rotateX(-Math.PI / 2), this.felt);
+    const floor = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.felt);
     floor.receiveShadow = true;
     scene.add(floor);
-    const rail = (w: number, h: number, d: number, x: number, z: number) => {
-      const m = new Mesh(new BoxGeometry(w, h, d), this.wall);
-      m.position.set(x, h / 2, z);
+    const rail = () => {
+      const m = new Mesh(new BoxGeometry(1, 1, 1), this.wall);
       m.castShadow = m.receiveShadow = true;
       scene.add(m);
       return m;
     };
-    rail(TRAY.w + 0.6, 0.9, 0.3, 0, -TRAY.d / 2 - 0.15); rail(TRAY.w + 0.6, 0.35, 0.3, 0, TRAY.d / 2 + 0.15);
-    for (const x of [-1, 1]) rail(0.3, 0.9, TRAY.d, x * (TRAY.w / 2 + 0.15), 0);
+    const back = rail(), front = rail(), left = rail(), right = rail();
     for (let i = 0; i < 6; i++) {
-      const lid = new Mesh(new PlaneGeometry(TRAY.w / 6 - 0.14, TRAY.d - 0.14).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: '#33463e', transparent: true, opacity: 0, roughness: 1 }));
-      lid.position.set(-TRAY.w / 2 + (i + 0.5) * (TRAY.w / 6), 0.01, 0);
+      const lid = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: '#33463e', transparent: true, opacity: 0, roughness: 1 }));
       lid.receiveShadow = true;
       scene.add(lid);
       this.lids.push(lid);
-      if (i) this.fences.push(rail(0.1, 0.45, TRAY.d, -TRAY.w / 2 + i * (TRAY.w / 6), 0));
+      if (i) this.fences.push(rail());
     }
+    this.lay = () => {
+      const { w, d } = TRAY, put = (m: Mesh, sw: number, h: number, sd: number, x: number, z: number) => { m.scale.set(sw, h, sd); m.position.set(x, h / 2, z); };
+      floor.scale.set(w, 1, d);
+      put(back, w + 0.6, 0.9, 0.3, 0, -d / 2 - 0.15); put(front, w + 0.6, 0.35, 0.3, 0, d / 2 + 0.15);
+      put(left, 0.3, 0.9, d, -w / 2 - 0.15, 0); put(right, 0.3, 0.9, d, w / 2 + 0.15, 0);
+      this.lids.forEach((l, i) => { l.scale.set(w / 6 - 0.14, 1, d - 0.14); l.position.set(-w / 2 + (i + 0.5) * (w / 6), 0.01, 0); });
+      // How high these stand is up to `open`.
+      this.fences.forEach((f, i) => { f.scale.set(0.1, f.scale.y, d); f.position.set(-w / 2 + (i + 1) * (w / 6), f.position.y, 0); });
+    };
+    this.lay();
     const o = { signal: this.abort.signal };
     this.box.addEventListener('pointerdown', e => this.down(e), o);
     this.box.addEventListener('pointermove', e => this.move(e), o);
@@ -216,6 +228,8 @@ export class DiceTray {
 
   private size() {
     const w = this.box.clientWidth || 300, h = this.box.clientHeight || 130;
+    mould(w / h);
+    this.lay();
     this.camera.clearViewOffset();
     this.camera.aspect = w / h;
     // Come as close as the tray's four corners allow, then line the numbers up with the front edge.
@@ -349,7 +363,7 @@ export class DiceTray {
     n.stage = m.how === 'shake' ? 'shake' : 'hand';
     if (m.how === 'shake') { n.t = 0; this.shook = { way: Math.random() * Math.PI * 2, jolts: 0 }; }
     else if (over) { this.takeOut(n, m.x, m.z); board.carry(m.x, m.z); }
-    else if (m.how === 'tray') this.loose!.carry(m.x, m.z);
+    else if (m.how === 'tray') { const [x, z] = stretch(m.tray); this.loose!.carry(m.x * x, m.z * z); }
   }
   /** Moves the dice from the tray to a hand over the battlefield, unless they are there already. They go on from where they are seen, just as fast. */
   private takeOut(n: NonNullable<typeof this.now>, x: number, z: number, v = { x: 0, z: 0 }) {
@@ -388,7 +402,7 @@ export class DiceTray {
       return;
     }
     this.letGo();
-    n.thrown = unpackThrow(m, this.loose!.size);
+    n.thrown = unpackThrow(m, this.loose!.size, stretch(m.tray));
     n.stage = 'fly';
     n.t = n.heard = 0;
   }
@@ -497,7 +511,7 @@ export class DiceTray {
     else if (!g.board && board.holding) this.bringBack(n, this.swing(g, 1));
     (g.board ? board : this.loose!).carry(at.x, at.z);
     const t = performance.now();
-    if (t - this.toldAt > TELL) { this.toldAt = t; this.tell(key => ({ k: 'hand', key, how: g.board ? 'board' : 'tray', x: +at.x.toFixed(2), z: +at.z.toFixed(2) })); }
+    if (t - this.toldAt > TELL) { this.toldAt = t; this.tell(key => ({ k: 'hand', key, how: g.board ? 'board' : 'tray', x: +at.x.toFixed(2), z: +at.z.toFixed(2), tray: [+TRAY.w.toFixed(2), +TRAY.d.toFixed(2)] })); }
   }
   /** How fast the hand moves now, in die widths or inches a second, wherever it is. */
   private swing(g: Grip, reach = REACH) {
@@ -633,7 +647,7 @@ export class DiceTray {
   /** Raises the walls between the boxes. `k` runs from 0 to 1. */
   private open(k: number, r: Roll) {
     const c = this.foe(r) ? FOE : OWN;
-    for (const f of this.fences) { f.visible = k > 0; f.scale.y = Math.max(0.01, k); f.position.y = 0.225 * k; }
+    for (const f of this.fences) { f.visible = k > 0; f.scale.y = Math.max(0.01, 0.45 * k); f.position.y = 0.225 * k; }
     this.lids.forEach((l, i) => {
       l.material.opacity = k * 0.9;
       l.material.color.set(!r.need ? c.lid : i + 1 >= r.need ? c.good : c.bad);
