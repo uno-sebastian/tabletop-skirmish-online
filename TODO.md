@@ -11,5 +11,9 @@
 - **The scream tests have little time to spare.** "a loss can come with a scream, once" in `sound.spec.ts` waits up to 25 s for the loss
   screen, which took 22.8 to 23.8 s in 6 runs on 2026-12-30, even with fewer dice. Find out what takes so long, or start closer to the loss.
   Its twin without a scream has the same limit.
+- **A compact binary model format.** Only if matches are slow to start on a real phone, or the number of models doubles: it was measured and
+  skipped on 2026-12-31. With the processor slowed 6 times, `parseObj` takes 0.7 to 1.1 s for one match. 16-bit positions and corners, made
+  from the `.obj` files in the build, would save 0.6 to 0.9 s of that and a quarter of the models' download. Normals would still be worked
+  out in the browser, and the containers' shades must be kept. A faster parser for the text saves only 14 to 24%.
 
-Plans for the AIs are in `docs/ai-roadmap.md`, and what is left of the smaller download in `docs/next.md`.
+Plans for the AIs are in `docs/ai-roadmap.md`.
