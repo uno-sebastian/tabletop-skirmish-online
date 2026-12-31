@@ -25,8 +25,9 @@ export const landmark = (art: string, x: number, y: number, turn = 0): Terrain =
   return { kind: 'block', x, y, ...(turn % 2 ? { hw: hh, hh: hw } : { hw, hh }), h, ...(round ? { round } : {}), art, turn };
 };
 
-export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container' | 'pines' | 'landmark', { name: string; text: string }> = {
+export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container' | 'pines' | 'landmark' | 'building', { name: string; text: string }> = {
   container: { name: 'Container', text: 'Climb on top for its height in movement. Stops line of sight between units on the ground' },
+  building: { name: 'Building', text: 'Go in through a door for cover, and shoot out of the windows. Or climb onto the roof' },
   woods: { name: 'Fungal woods', text: 'Cover, difficult; no sight through' },
   pines: { name: 'Pine woods', text: 'Cover, difficult; no sight through' },
   landmark: { name: 'Landmark', text: 'Solid: go around it. Stops line of sight, except from higher up' },
@@ -37,7 +38,7 @@ export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container' | 
 };
 /** What to tell players about a piece. The kind may come from another player. */
 export const infoOf = (t: Terrain) => {
-  const k = isContainer(t) ? CONTAINER : t.kind === 'block' ? 'landmark' : t.kind === 'woods' && t.art === PINES ? 'pines' : t.kind;
+  const k = isContainer(t) ? CONTAINER : t.kind === 'high' && (t.art === 'storey' || TOWERS.includes(t.art ?? '')) ? 'building' : t.kind === 'block' ? 'landmark' : t.kind === 'woods' && t.art === PINES ? 'pines' : t.kind;
   return Object.hasOwn(TERRAIN_INFO, k) ? TERRAIN_INFO[k as keyof typeof TERRAIN_INFO] : null;
 };
 
@@ -132,7 +133,9 @@ export function makeTerrain(s: { rng: number }): Terrain[] {
       const m: Terrain = { ...t, x: BOARD - t.x, y: BOARD - t.y, ...(art ? { turn: (turn + 2) % 4 } : {}) };
       // Containers keep a gap wide enough for the largest base to pass.
       const g = kind === 'container' ? 2.5 : 1;
-      if (t.x - hw < 1 || t.x + hw > BOARD - 1 || t.y - hh < 1 || !apart(t, m, g)) continue;
+      // The doors of towers are at both ends of the pair, so those stay clear of the edge.
+      const room = (end: boolean) => (twin && end ? 3 : 1);
+      if (t.x - hw < room(turn % 2 === 0) || t.x + hw > BOARD - room(turn % 2 === 0) || t.y - hh < room(turn % 2 === 1) || !apart(t, m, g)) continue;
       if (out.every(o => apart(o, t, g))) { out.push(...(twin ? [...split(t), ...split(m)] : [t, m])); break; }
     }
   }

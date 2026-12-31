@@ -1,5 +1,5 @@
 import { EVERY, MOST_PROPS, samples, type Cast, type RollKey } from '../../net/live';
-import type { Knock, Throw } from './throw';
+import { TRAY, type Knock, type Throw } from './throw';
 
 /** Hundredths of an inch for places, thousandths for turns. */
 export const PLACE = 100;
@@ -39,7 +39,7 @@ const strayed = (t: Float32Array) => { const e = t.length - 7; return Math.hypot
 export function packThrow(t: Throw, key: RollKey, board: boolean): Cast {
   const loud = t.knocks.length > KNOCKS ? [...t.knocks].sort((a, b) => b.speed - a.speed).slice(0, KNOCKS).sort((a, b) => a.frame - b.frame) : t.knocks;
   return {
-    k: 'throw', key, board, n: t.dice, frames: t.frames, data: pack(t.data, t.frames, t.dice),
+    k: 'throw', key, board, ...(board ? {} : { tray: [+TRAY.w.toFixed(2), +TRAY.d.toFixed(2)] as [number, number] }), n: t.dice, frames: t.frames, data: pack(t.data, t.frames, t.dice),
     knocks: loud.flatMap(k => [k.frame, +k.speed.toFixed(1), k.die ? 1 : 0, +k.x.toFixed(1), +k.z.toFixed(1)]),
     bad: [...t.bad].flatMap(i => [i, 0]),
     // If the dice wrecked the whole place, only the worst of it.
@@ -47,10 +47,12 @@ export function packThrow(t: Throw, key: RollKey, board: boolean): Cast {
   };
 }
 
-/** The other player's throw, ready to be shown. */
-export function unpackThrow(c: Cast, size: number): Throw {
+/** The other player's throw, ready to be shown. `sx` and `sz` stretch it to fit a tray of another shape. */
+export function unpackThrow(c: Cast, size: number, [sx, sz]: [number, number] = [1, 1]): Throw {
   const knocks: Knock[] = [], bad = new Set<number>();
-  for (let i = 0; i < c.knocks.length; i += 5) knocks.push({ frame: c.knocks[i], speed: c.knocks[i + 1], die: !!c.knocks[i + 2], x: c.knocks[i + 3], z: c.knocks[i + 4] });
+  for (let i = 0; i < c.knocks.length; i += 5) knocks.push({ frame: c.knocks[i], speed: c.knocks[i + 1], die: !!c.knocks[i + 2], x: c.knocks[i + 3] * sx, z: c.knocks[i + 4] * sz });
   for (let i = 0; i < c.bad.length; i += 2) bad.add(c.bad[i]);
-  return { dice: c.n, frames: c.frames, data: unpack(c.data, c.frames, c.n), size, knocks, bad, props: new Map(c.props.map(([id, d]) => [id, unpack(d, c.frames, 1)])) };
+  const data = unpack(c.data, c.frames, c.n);
+  for (let i = 0; i < data.length; i += 7) { data[i] *= sx; data[i + 2] *= sz; }
+  return { dice: c.n, frames: c.frames, data, size, knocks, bad, props: new Map(c.props.map(([id, d]) => [id, unpack(d, c.frames, 1)])) };
 }

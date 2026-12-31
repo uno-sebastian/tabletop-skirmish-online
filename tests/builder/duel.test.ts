@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import { beat, duelTime, lines, pairUp } from '../../src/ui/table/duel';
-import { TRAY } from '../../src/ui/table/throw';
+import { TRAY, mould } from '../../src/ui/table/throw';
 import { broken, clash, duel, fallen } from '../../src/ui/rolls';
 import { newGame, reduce, actor } from '../../src/engine/game';
 import { official } from '../../src/ai/official';
 import { BUILTIN } from '../../src/data/teams';
 
 describe('dice that fight each other', () => {
-  test('both sides fit in the tray without touching', () => {
+  test.each([['the usual', 2.2], ['a computer', 1.47], ['a phone', 0.92], ['a phone on its side', 4.3]])('both sides fit in the tray of %s without touching', (_, aspect) => {
+    mould(aspect);
     for (let n = 1; n <= 40; n++) {
       const { size, at } = lines(n);
       expect(at).toHaveLength(n);
@@ -19,6 +20,7 @@ describe('dice that fight each other', () => {
         for (const b of at.slice(i + 1)) expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z))).toBeGreaterThan(size);
       });
     }
+    Object.assign(TRAY, { w: 15, d: 6.6 });
   });
   test('a big fight does not drag on', () => {
     expect(beat(40) * 39).toBeLessThan(2);

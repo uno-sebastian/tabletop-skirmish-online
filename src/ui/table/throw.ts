@@ -15,8 +15,16 @@ import { BOARD } from '../../engine/types';
  * knock over. They are only for show, and are put back afterwards.
  */
 
-/** Tray size in die widths. */
+/** Tray size in die widths. `mould` changes it, so that the tray fills its place on the page whatever the shape of that is. */
 export const TRAY = { w: 15, d: 6.6 };
+const SPACE = TRAY.w * TRAY.d;
+/** Fits the tray to a place `aspect` times as wide as it is high. It always has as much room for dice. */
+export function mould(aspect: number) {
+  // The camera looks down at a slant and shows 0.3 more on every side, which is where these numbers come from.
+  const k = 1.014 / Math.max(0.75, Math.min(3, aspect)), b = 0.6 * k - 0.6;
+  TRAY.w = (Math.sqrt(b * b + 4 * k * SPACE) - b) / (2 * k);
+  TRAY.d = SPACE / TRAY.w;
+}
 const TICK = 1 / 60, LONGEST = 300, LONGEST_BOARD = 320;
 /** Frames over which a thrown die gets its extra turn. */
 const TWIST = 14;

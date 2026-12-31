@@ -1,8 +1,8 @@
 import type { Action, GameState, Pt, Unit } from '../engine/types';
-import { isMelee, val } from '../engine/rules';
-import { gapTo } from '../engine/geometry';
+import { baseRadius, isMelee, val } from '../engine/rules';
+import { formation, gapTo } from '../engine/geometry';
 import { NUDGE, canNudge, unitOf } from '../engine/game';
-import { dropTo, shift } from '../engine/movement';
+import { dropTo, shift, standing } from '../engine/movement';
 import { carriers, expected } from '../engine/combat';
 import { edge } from '../engine/challenge';
 
@@ -32,9 +32,21 @@ export function noise(s: GameState, salt: string, perTurn = true): () => number 
  * rounding errors, and then the AI could find a route that the engine doesn't.
  */
 export function at<T>(u: Unit, p: Pt, f: () => T): T {
-  const old = u.models.map(m => ({ x: m.x, y: m.y }));
-  shift(u, p);
-  try { return f(); } finally { u.models.forEach((m, i) => { m.x = old[i].x; m.y = old[i].y; }); }
+  const old = u.models.map(m => ({ x: m.x, y: m.y })), { inside } = u;
+  if (inside === undefined) shift(u, p);
+  // Anywhere else is outside.
+  else if (p.x !== old[0].x || p.y !== old[0].y) {
+    delete u.inside;
+    formation(p, old.length, baseRadius(u.def)).forEach((q, i) => { u.models[i].x = q.x; u.models[i].y = q.y; });
+  }
+  try { return f(); } finally { u.models.forEach((m, i) => { m.x = old[i].x; m.y = old[i].y; }); if (inside !== undefined) u.inside = inside; }
+}
+/** The same for a unit that is outside, as if it were in a building. */
+export function within<T>(s: GameState, u: Unit, into: number, f: () => T): T {
+  const old = u.models, there = standing(s, u, old[0], into);
+  u.models = there.models;
+  u.inside = there.inside;
+  try { return f(); } finally { u.models = old; delete u.inside; }
 }
 
 /** Average wounds `u` deals to `t` in melee. */

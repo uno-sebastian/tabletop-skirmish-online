@@ -26,7 +26,9 @@ import type { Sign } from '../feats';
 import { HOPS, hold } from './flee';
 import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
 import { surfaceAt } from '../sound/cues';
-import { Scenery } from './terrain';
+import { FLOOR, Scenery } from './terrain';
+import { standing } from '../../engine/movement';
+import type { Door } from '../../engine/buildings';
 
 /** How fast a unit runs off the table, in inches a second, and how far past the edge it gets before the hand takes it away. */
 const DASH = 15, AWAY = 6;
@@ -34,8 +36,8 @@ const DASH = 15, AWAY = 6;
 export const OBJECTIVE = '@objective';
 
 export type Ring = 'sel' | 'can' | 'hit' | 'look';
-/** `taut` is pulled straight through the air. Otherwise it lies along the ground. */
-export interface Tape { pts: Pt[]; text: string; bad?: boolean; taut?: boolean }
+/** `taut` is pulled straight through the air. Otherwise it lies along the ground, and on the floor of the building it leads into or out of. */
+export interface Tape { pts: Pt[]; text: string; bad?: boolean; taut?: boolean; inside?: number }
 
 export interface Fight { from: string; to: string; melee: boolean }
 
@@ -43,8 +45,10 @@ export interface Fight { from: string; to: string; melee: boolean }
 export interface Marks {
   rings: Map<string, Ring>;
   /** Models shown somewhere other than where the rules have them: a move being planned. `held` means in the player's hand. */
-  pose: { unit: string; to: Pt; route: Pt[] | null; bad: boolean; held: boolean; /** Someone else's move being played out, so it leaves a trail. */ walk?: boolean; /** In the other player's hand. News of it comes in steps, so it glides from one to the next. */ far?: boolean } | null;
+  pose: { unit: string; to: Pt; route: Pt[] | null; bad: boolean; held: boolean; /** Someone else's move being played out, so it leaves a trail. */ walk?: boolean; /** The building it goes into, and each model's own way if it goes through a door. */ into?: number; lanes?: Pt[][]; /** In the other player's hand. News of it comes in steps, so it glides from one to the next. */ far?: boolean } | null;
   reach: { at: Pt[]; color: string }[];
+  /** Doors that the chosen unit could go in through. */
+  doors: Door[];
   circles: { at: Pt; r: number; color: string }[];
   tape: Tape | null;
   zones: boolean;
@@ -88,6 +92,8 @@ export interface TableEvents {
 interface Mini {
   group: Group; unit: string; index: number; r: number; tall: number;
   goal: Vector3; turn: number;
+  /** The building it is in. */
+  inside: number | null;
   move: { path: Vector3[]; legs: Leg[]; t: number; /** In seconds, all legs together. */ dur: number; lift: number; /** Goes on foot instead of being lifted. */ foot: boolean; /** When its next step sounds, and the time between two. */ next: number; stride: number } | null;
   dying: number;
   /** Runs off the table that way, in inches a second. `n` counts its hops, below zero while it waits for its turn. */
@@ -299,6 +305,7 @@ export class Table {
     this.renderer = new WebGLRenderer({ antialias: !weak(), stencil: true, powerPreference: 'high-performance' });
     const { renderer, scene } = this, el = renderer.domElement;
     renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    renderer.localClippingEnabled = true;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -672,7 +679,8 @@ export class Table {
     const out = [...this.scenery.props()];
     for (const [key, m] of this.minis) {
       const { r, tall, group: g } = m, { x, y, z } = m.goal, c = tall * 0.3;
-      if (m.dying || x < 0 || z < 0 || x > BOARD || z > BOARD) continue;
+      // Those inside a building are safe from dice.
+      if (m.dying || m.inside !== null || x < 0 || z < 0 || x > BOARD || z > BOARD) continue;
       out.push({
         key, x, y: y + c, z, mass: Math.max(0.35, Math.min(4, r * r * tall)),
         // A wide base and a slim figure, so one that has fallen lies on the edge of its base.
@@ -884,7 +892,8 @@ export class Table {
       if (m.move) {
         const v = m.move;
         v.t = Math.min(1, v.t + dt / v.dur);
-        const e = v.t * v.t * (3 - 2 * v.t);
+        // Below zero it waits for its turn at a door.
+        const k = Math.max(0, v.t), e = k * k * (3 - 2 * k);
         let left = e * v.dur, i = 1;
         for (; i < v.path.length - 1 && left > v.legs[i - 1].time; i++) left -= v.legs[i - 1].time;
         const leg = v.legs[i - 1];
@@ -925,7 +934,7 @@ export class Table {
     if (f.n < 0) return false;
     at.x += f.x * dt;
     at.z += f.z * dt;
-    const p = { x: at.x, y: at.z }, past = Math.max(-at.x, at.x - BOARD, -at.z, at.z - BOARD), ground = past < 0 ? this.scenery.stand(p, m.r) : 0;
+    const p = { x: at.x, y: at.z }, past = Math.max(-at.x, at.x - BOARD, -at.z, at.z - BOARD), ground = past < 0 ? this.scenery.stand(p, m.r, m.inside) : 0;
     // Up and down whatever is in the way, without a jolt. At the end the hand takes it away.
     at.y += (ground - at.y) * (1 - Math.exp(-dt * 14));
     const off = Math.max(0, past - AWAY);
@@ -967,7 +976,7 @@ export class Table {
     group.userData = { hit, top, body: geo ? body : null };
     group.rotation.y = u.owner ? 0 : Math.PI;
     this.scene.add(group);
-    return { group, unit: u.id, index, r, tall, goal: new Vector3(), turn: group.rotation.y, move: null, dying: 0, flight: null, chase: false, stood: null };
+    return { group, unit: u.id, index, r, tall, goal: new Vector3(), turn: group.rotation.y, inside: null, move: null, dying: 0, flight: null, chase: false, stood: null };
   }
 
   /** Units not on the board yet stand on the shelf at their own side. */
@@ -1001,12 +1010,13 @@ export class Table {
       const home = u.status === 'board' ? u.models : shelf.get(u.id) ?? [];
       const a = home[0], away = u.status !== 'board';
       const stray = pose ? null : marks.astray.get(u.id) ?? null;
-      const at: Pt[] = stray ? formation(stray, u.def.models, baseRadius(u.def)) : !pose ? home : away ? formation(pose.to, u.def.models, baseRadius(u.def)) : home.map(m => ({ x: pose.to.x + m.x - a.x, y: pose.to.y + m.y - a.y }));
+      const there = pose && !away ? standing(state, u, pose.to, pose.into) : u, inside = away ? null : there.inside ?? null;
+      const at: Pt[] = stray ? formation(stray, u.def.models, baseRadius(u.def)) : !pose ? home : away ? formation(pose.to, u.def.models, baseRadius(u.def)) : there.models;
       const face = marks.aim?.unit === u.id ? marks.aim.at : null;
       const lead = this.minis.get(`${u.id}/0`), was = lead && { x: lead.goal.x, y: lead.goal.z };
       const step = was && at[0] ? dist(was, at[0]) : 0;
       const walks = !!lead && state.phase !== 'deploy' && u.status === 'board' && step > 1 && !!(pose ? pose.walk : before !== state && before?.units.find(k => k.id === u.id)?.status === 'board');
-      if (walks) this.trail(pose?.route && pose.route.length > 1 ? pose.route : [was!, at[0]], u.owner);
+      if (walks) this.trail(pose?.route && pose.route.length > 1 ? pose.route : [was!, at[0]], u.owner, pose?.into ?? u.inside);
       at.forEach((p, i) => {
         const key = `${u.id}/${i}`;
         live.add(key);
@@ -1017,8 +1027,9 @@ export class Table {
         m.group.userData.top.material = u.activated && u.status === 'board' ? this.tired : this.earth;
         // Units that have had their turn go dull, so the ones left stand out.
         if (m.group.userData.body) m.group.userData.body.material = u.activated && u.status === 'board' ? SPENT : PAINTED;
-        const off = away && !pose && !stray, y = off ? -0.1 : this.scenery.stand(p, m.r) + (pose?.held ? 0.7 : 0);
+        const off = away && !pose && !stray, y = off ? -0.1 : this.scenery.stand(p, m.r, inside) + (pose?.held && inside === null ? 0.7 : 0);
         const goal = new Vector3(num(p.x), y, num(p.y));
+        m.inside = inside;
         if (face && dist(face, p) > 0.3) m.turn = Math.atan2(face.x - p.x, face.y - p.y);
         else if (state.phase === 'deploy') m.turn = u.owner ? 0 : Math.PI;
         else if (!off && was && step > 0.4 && !pose?.held) m.turn = Math.atan2(at[0].x - was.x, at[0].y - was.y);
@@ -1035,20 +1046,22 @@ export class Table {
           return;
         }
         // Follow the measured route when there is one. Otherwise lift the model over whatever is in the way.
-        const now = m.group.position.clone(), route = pose?.route;
+        const now = m.group.position.clone(), route = pose?.route, lane = pose?.lanes?.[i];
         let path = [now, goal], lift = 0.35;
         // Let go of by hand, it only has to be set down.
-        if (route && route.length > 2 && a && Math.hypot(now.x - goal.x, now.z - goal.z) > 1.5) path = [now, ...route.slice(1, -1).map(q => { const k = { x: q.x + home[i].x - a.x, y: q.y + home[i].y - a.y }; return new Vector3(k.x, this.scenery.stand(k, m!.r), k.y); }), goal];
+        if (lane) { path = this.lane(lane, now, goal, pose!.into !== undefined, m, !!pose!.walk && !unitHas(u, 'Flying')); lift = 0.1; }
+        else if (route && route.length > 2 && a && Math.hypot(now.x - goal.x, now.z - goal.z) > 1.5) path = [now, ...route.slice(1, -1).map(q => { const k = { x: q.x + home[i].x - a.x, y: q.y + home[i].y - a.y }; return new Vector3(k.x, this.scenery.stand(k, m!.r), k.y); }), goal];
         else for (let k = 0; k <= 12; k++) {
           const q = now.clone().lerp(goal, k / 12);
           lift = Math.max(lift, this.scenery.clearance({ x: q.x, y: q.z }) + 0.4 - q.y);
         }
         // On foot along a known route, it climbs what is in the way. Without a route it leaps a gap.
         const leap = !!pose?.walk && !route, len = path.slice(1).reduce((s, q, k) => s + q.distanceTo(path[k]), 0), pace = (len < 1 ? 0.25 : Math.min(1.7, 0.35 + len * 0.085)) / (len || 1);
-        if (pose?.walk && route && !unitHas(u, 'Flying')) { path = steps(path, (x, z) => this.scenery.stand({ x, y: z }, m!.r)); lift = 0.2; }
+        if (pose?.walk && route && !lane && !unitHas(u, 'Flying')) { path = steps(path, (x, z) => this.scenery.stand({ x, y: z }, m!.r)); lift = 0.2; }
         if (leap) lift = Math.max(lift, 1);
         const parts = legs(path, pace), stride = STRIDE * pace;
-        m.move = { path, legs: parts, t: 0, dur: parts.reduce((s, l) => s + l.time, 0) || 0.01, lift: len < 1 ? 0.1 : lift, foot: walks && !leap, next: stride * (0.3 + 0.35 * i), stride };
+        // At a door they queue.
+        m.move = { path, legs: parts, t: lane ? -0.16 * i : 0, dur: parts.reduce((s, l) => s + l.time, 0) || 0.01, lift: len < 1 ? 0.1 : lift, foot: walks && !leap, next: stride * (0.3 + 0.35 * i), stride };
         // Moved without its route being shown, it still has to get up there.
         if (walks && !pose && i < 2 && goal.y - now.y > STEEP) for (let k = 0; k < 4; k++) speaker.play(`climb.${this.surface(p) === 'metal' ? 'metal' : 'wood'}`, { gain: i ? 0.45 : 0.8, pan: this.pan(p), delay: 0.15 + k * RUNG_TIME + i * 0.07 });
       });
@@ -1064,32 +1077,42 @@ export class Table {
     }
     const f = marks.fight;
     for (const m of this.minis.values()) this.outlines.set(m.group, (f && (m.unit === f.from || m.unit === f.to)) || marks.signs?.has(m.unit) ? (state.units.find(u => u.id === m.unit)?.owner ? 1 : 0) : null);
+    this.scenery.open(new Set([...state.units.flatMap(u => (u.status === 'board' && u.inside !== undefined ? [u.inside] : [])), ...(marks.pose?.into === undefined ? [] : [marks.pose.into])]));
     this.drawStream(f);
     this.drawObjectives(state, marks, first);
     this.drawMarks(state, marks);
     this.touch();
   }
 
+  /** One model's way through a door. On the outside it climbs what is in the way, and in the building it walks on the floor. */
+  private lane(l: Pt[], now: Vector3, goal: Vector3, enters: boolean, m: Mini, climbs: boolean): Vector3[] {
+    const on = (p: Pt) => new Vector3(num(p.x), this.scenery.stand(p, m.r), num(p.y)), high = (x: number, z: number) => this.scenery.stand({ x, y: z }, m.r);
+    const d = enters ? l[l.length - 2] : l[1], door = new Vector3(num(d.x), FLOOR, num(d.y));
+    const out = enters ? [now, ...l.slice(1, -2).map(on)] : [...l.slice(2, -1).map(on), goal], walk = climbs ? steps(out, high) : out;
+    return enters ? [...walk, door, goal] : [now, door, ...walk];
+  }
+
   /** The next state is an earlier one, so everything goes to its place at once instead of walking there. */
   rewind() { this.view = null; }
 
   /** Puts a unit back where it started, at once, so that its move can be played out from there. */
-  putBack(id: string, at: Pt[]) {
+  putBack(id: string, at: Pt[], inside?: number) {
     at.forEach((p, i) => {
       const m = this.minis.get(`${id}/${i}`);
       if (!m) return;
       m.move = null;
       m.chase = false;
-      m.goal.set(num(p.x), this.scenery.stand(p, m.r), num(p.y));
+      m.inside = inside ?? null;
+      m.goal.set(num(p.x), this.scenery.stand(p, m.r, inside), num(p.y));
       m.group.position.copy(m.goal);
     });
     this.touch();
   }
 
   /** Shows where a unit came from after someone else moved it. */
-  private trail(line: Pt[], owner: Player) {
+  private trail(line: Pt[], owner: Player, inside?: number) {
     if (calm()) return;
-    const mesh = this.ribbon(line, 0.16, SIDES[owner ? 1 : 0].rim, { dash: 0.5, opacity: 0.75, xray: true });
+    const mesh = this.ribbon(line, 0.16, SIDES[owner ? 1 : 0].rim, { dash: 0.5, opacity: 0.75, xray: true, inside });
     this.scene.add(mesh);
     this.trails.push({ mesh, life: 3.5 });
   }
@@ -1192,7 +1215,7 @@ export class Table {
   }
 
   /** A flat strip along a line that lies on whatever is below it. Parts off the board are left out. */
-  private ribbon(line: Pt[], width: number, color: string, o: { dash?: number; opacity?: number; xray?: boolean; taut?: boolean; over?: boolean } = {}): Mesh {
+  private ribbon(line: Pt[], width: number, color: string, o: { dash?: number; opacity?: number; xray?: boolean; taut?: boolean; over?: boolean; inside?: number } = {}): Mesh {
     const pts: Pt[] = [];
     line.forEach((p, i) => {
       if (!i) { pts.push(p); return; }
@@ -1202,7 +1225,7 @@ export class Table {
     const pos: number[] = [], index: number[] = [];
     let run = 0;
     const ends = [line[0], line[line.length - 1]], all = dist(ends[0], ends[1]) || 1;
-    const high = o.taut ? (p: Pt) => { const k = dist(ends[0], p) / all; return this.scenery.surface(ends[0]) * (1 - k) + this.scenery.surface(ends[1]) * k + 0.4; } : (p: Pt) => this.scenery.surface(p) + 0.07;
+    const high = o.taut ? (p: Pt) => { const k = dist(ends[0], p) / all; return this.scenery.surface(ends[0]) * (1 - k) + this.scenery.surface(ends[1]) * k + 0.4; } : (p: Pt) => this.scenery.surface(p, o.inside) + 0.07;
     const inside = (p: Pt) => p.x >= -0.01 && p.y >= -0.01 && p.x <= BOARD + 0.01 && p.y <= BOARD + 0.01;
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i], l = dist(a, b);
@@ -1250,11 +1273,17 @@ export class Table {
       add(this.ribbon([{ x: 0, y: e }, { x: BOARD, y: e }], 0.14, SIDES[p].rim, { opacity: 0.8 }));
     }
     for (const r of k.reach) add(this.cells(r.at, r.color, 0.3));
+    for (const d of k.doors) {
+      // A mat in front of the door, with an arrow on it that points in.
+      const at = (out: number, side: number) => { const p = { x: d.x + d.nx * out - d.ny * side, y: d.y + d.ny * out + d.nx * side }; return [p.x, this.scenery.surface(p) + 0.06, p.y]; };
+      add(this.flat([...at(0.15, -0.6), ...at(0.15, 0.6), ...at(1.45, 0.6), ...at(1.45, -0.6)], [0, 1, 2, 0, 2, 3], '#ffc53d', 0.55, false));
+      add(this.flat([...at(0.3, 0), ...at(0.95, 0.42), ...at(0.95, -0.42)].map((v, i) => (i % 3 === 1 ? v + 0.02 : v)), [0, 1, 2], '#2a2118', 0.9, false));
+    }
     for (const c of k.circles) add(this.ribbon(this.circle(c.at, c.r), 0.14, c.color, { dash: 0.7, opacity: 0.9 }));
     for (const u of s.units) {
       const pose = k.pose?.unit === u.id ? k.pose : null, ring = k.rings.get(u.id), r = baseRadius(u.def);
       // The spot a unit is leaving stays marked while its models are somewhere else.
-      if (pose && u.status === 'board') for (const m of u.models) add(this.ribbon(this.circle(m, r), 0.1, SIDES[u.owner ? 1 : 0].rim, { opacity: 0.9 }));
+      if (pose && u.status === 'board') for (const m of u.models) add(this.ribbon(this.circle(m, r), 0.1, SIDES[u.owner ? 1 : 0].rim, { opacity: 0.9, inside: u.inside }));
       const bad = pose ? pose.bad : k.astray.has(u.id);
       if (!ring && !bad) continue;
       for (const m of this.minis.values()) {
@@ -1267,14 +1296,14 @@ export class Table {
     const t = k.tape;
     if (t) {
       const color = t.bad ? '#ff5a3c' : '#ffd84a';
-      add(this.ribbon(t.pts, 0.34, '#1a1e25', { xray: true, opacity: 0.6, taut: t.taut }), this.ribbon(t.pts, 0.2, color, { xray: true, over: true, taut: t.taut }));
+      add(this.ribbon(t.pts, 0.34, '#1a1e25', { xray: true, opacity: 0.6, taut: t.taut, inside: t.inside }), this.ribbon(t.pts, 0.2, color, { xray: true, over: true, taut: t.taut, inside: t.inside }));
       // A tick every inch, longer every sixth.
       let run = 0;
       if (!t.taut) for (let i = 1; i < t.pts.length; i++) {
         const a = t.pts[i - 1], b = t.pts[i], l = dist(a, b);
         for (let d = Math.ceil(run + 1e-6); d <= run + l; d++) {
           const f = (d - run) / l, p = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }, w = (d % 6 ? 0.22 : 0.45) / l;
-          add(this.ribbon([{ x: p.x - (b.y - a.y) * w, y: p.y + (b.x - a.x) * w }, { x: p.x + (b.y - a.y) * w, y: p.y - (b.x - a.x) * w }], 0.07, color, { xray: true }));
+          add(this.ribbon([{ x: p.x - (b.y - a.y) * w, y: p.y + (b.x - a.x) * w }, { x: p.x + (b.y - a.y) * w, y: p.y - (b.x - a.x) * w }], 0.07, color, { xray: true, inside: t.inside }));
         }
         run += l;
       }
@@ -1325,7 +1354,7 @@ export class Table {
         this.tags.set(u.id, el);
       }
       el.className = ['tag', `p${u.owner ? 1 : 0}`, u.activated ? 'done' : '', k.rings.get(u.id) ?? '', u.shaken ? 'shaken' : '', (k.fight && (k.fight.from === u.id || k.fight.to === u.id)) || k.signs?.has(u.id) ? 'duel' : ''].join(' ');
-      el.innerHTML = labelParts(u, `${u.status === 'reserve' ? ' (reserve)' : ''}${u.shaken ? ' · Shaken' : ''}`) + (u.activated && u.status === 'board' ? TICK : '');
+      el.innerHTML = labelParts(u, `${u.status === 'reserve' ? ' (reserve)' : ''}${u.inside !== undefined && u.status === 'board' ? ' · Inside' : ''}${u.shaken ? ' · Shaken' : ''}`) + (u.activated && u.status === 'board' ? TICK : '');
     }
     const signs = new Map([...k.threats].map(([id, t]) => [id, { kind: `${t.melee ? 'melee ' : ''}${t.ranged ? 'ranged' : ''}`, html: (t.ranged ? MARK.ranged : '') + (t.melee ? MARK.melee : '') }]));
     if (k.fight) {
@@ -1391,7 +1420,7 @@ export class Table {
     const t = this.view?.marks.tape;
     if (t) {
       const e = t.pts[t.pts.length - 1];
-      v.set(e.x, this.scenery.surface(e) + 0.1, e.y);
+      v.set(e.x, this.scenery.surface(e, t.inside) + 0.1, e.y);
       put(this.tapeTag, '1.9rem');
     }
   }

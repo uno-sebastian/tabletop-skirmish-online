@@ -5,7 +5,7 @@ import {
   canDeploy, canPlaceObjective, chargePath, depth, foesOf, isDifficult, reach, type Ground, type Path,
 } from '../engine/movement';
 import { canShoot, deadlyFirst, expected, inCover, inCoverTerrain, shooters } from '../engine/combat';
-import { actor, placeable, ready, unitOf } from '../engine/game';
+import { actor, counting, placeable, ready, unitOf } from '../engine/game';
 import { canCast, casterLevel, mendable, spellTargets } from '../engine/spells';
 import { at, meleeOut, noise, nudge, type AI } from './shared';
 
@@ -164,7 +164,7 @@ function sheltered(s: GameState, u: Unit): boolean {
   const foe = foesOf(s, u).sort((a, b) => gap(u, a) - gap(u, b))[0];
   const n = u.models.filter(m =>
     inCoverTerrain(s, u, m)
-    || (foe && visiblePoints(foe.models[0], m, baseRadius(u.def), s.terrain) <= 2)).length;
+    || (foe && visiblePoints(foe.models[0], m, baseRadius(u.def), s.terrain, foe.inside, u.inside) <= 2)).length;
   return n * 2 > u.models.length;
 }
 
@@ -285,6 +285,7 @@ export const official: AI = {
     if (p?.t === 'strikeBack') return { t: 'strikeBack', yes: true };
     if (p?.t === 'dispel') return { t: 'dispel', n: 0 };
     if (p) return nudge(s);
+    if (counting(s)) return { t: 'markers', n: null };
     if (s.phase === 'objectives') return placeObjective(s);
     if (s.phase !== 'play') return place(s, me);
     if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit));

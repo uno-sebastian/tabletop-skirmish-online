@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { autoplay, begin, fling, long, spot, state, strict, tidy } from './helpers';
+import { autoplay, begin, fling, long, markers, spot, state, strict, tidy } from './helpers';
 
 test.afterEach(tidy);
 
@@ -163,7 +163,12 @@ test('messages stand in the battle log where they were said, and flags glide to 
   await begin(host);
   await begin(guest);
   for (const p of [host, guest]) await p.locator('.table[data-ready]').waitFor();
-  const [me, foe] = (await state(host)).turn === 0 ? [host, guest] : [guest, host], total = (await state(host)).objectivesTotal;
+  const turn = async () => ((await state(host)).turn === 0 ? [host, guest] : [guest, host]);
+  await markers((await turn())[0]);
+  for (const p of [host, guest]) await expect.poll(async () => (await state(p)).objectivesTotal).toBe(4);
+  // Who places the first one is rolled for after that.
+  const [me, foe] = await turn();
+  const total = (await state(host)).objectivesTotal;
   const flag = (p: Page, i = 0) => p.evaluate(i => { const f = (window as any).table.flags[i], a = f.group.position; return { x: a.x, y: a.z, still: !f.move && !f.chase }; }, i);
   const count = (p: Page) => p.evaluate(() => (window as any).table.flags.length);
   // All of them stand beside the board at first, on both screens.

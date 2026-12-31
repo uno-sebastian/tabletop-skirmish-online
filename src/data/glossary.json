@@ -17,6 +17,7 @@
     {"term": "Natural 1", "also": ["natural 1s"], "text": "A die that really shows a 1, before anything is added or taken away. It always fails."},
     {"term": "Re-roll", "also": ["re-rolls", "re-rolled"], "text": "Roll the die again. The second result counts."},
     {"term": "D3", "exact": true, "text": "A die that gives 1 to 3: roll a normal one, halve it and round up."},
+    {"term": "D3+2", "exact": true, "text": "Roll a D3 and add 2, for 3 to 5."},
 
     {"term": "Activation", "also": ["activated", "activate", "activates", "activations"], "text": "A unit's turn to act. Players take turns activating one unit each, until every unit has acted once. Then the round ends."},
     {"term": "Round", "also": ["rounds"], "text": "A round lasts until every unit has had one activation. The game has 4 rounds, and objectives are counted after each."},
@@ -49,6 +50,7 @@
     {"term": "Dangerous ground", "also": ["dangerous terrain"], "text": "Crossing it or starting there may hurt. Roll one die for each wound the unit has left: every 1 is a wound."},
     {"term": "Solid terrain", "text": "Things that can't be walked through: the walls of Ruins."},
     {"term": "Container", "also": ["Containers"], "exact": true, "text": "A steel shipping container, 2 inches high. It works like a Platform: climb on top, jump off it, or use it to stay out of sight."},
+    {"term": "Building", "also": ["building", "buildings"], "text": "A tower or a house. Units can go in through a door by Advancing or Rushing, one unit at a time. Whoever is inside is in cover, and can shoot and be shot through the windows on every side. It is charged at the door. Units can also climb onto the roof. Models with Tough(6) or more are too big for the door."},
     {"term": "Ruins", "exact": true, "text": "A broken building. Being inside gives cover. Walls that still stand can't be walked through and stop line of sight, but you can see through windows and use doors and gaps. Low rubble is stepped over."},
     {"term": "Pine woods", "text": "Dark evergreens. They give cover and are difficult ground. You can see into and out of them, but not through to the other side."},
     {"term": "Landmark", "text": "A tall rock, a wreck, tanks or a thick wall. Nobody can enter or climb it. It blocks line of sight, unless one of the two units stands at least as high as its top."},
@@ -61,7 +63,9 @@
     {"term": "Falls", "also": ["fall"], "text": "A drop of 2 inches or more. Roll one die per inch: each 1, 2 or 3 is a wound. The unit lands at the bottom and its activation ends."},
 
     {"term": "Spell token", "also": ["spell tokens", "tokens", "token"], "text": "What a Caster pays for spells with. It gets some every round and can save up to 6. Tokens also help or resist a spell cast within 18 inches."},
-    {"term": "Cast", "also": ["casts", "casting", "casting rolls"], "text": "Pay a spell's tokens and roll 4 or more to make it work. Each spell can be tried once per activation, before attacking."},
+    {"term": "Cast", "also": ["casts", "casting"], "text": "Pay a spell's tokens and make a casting roll. Each spell can be tried once per activation, before attacking."},
+    {"term": "Casting roll", "also": ["casting rolls"], "text": "One die decides whether a spell works. It has to show at least the number given, which is 4+ as a rule. Every token spent to help makes that number 1 lower, and every token spent to resist makes it 1 higher. It never gets better than 2+ or worse than 6+."},
+    {"term": "2+", "also": ["3+", "4+", "5+", "6+"], "text": "What a die has to show: that number or higher. So 2+ almost always works, 4+ is a coin toss, and 6+ is a long shot."},
     {"term": "Resist the spell", "also": ["resist"], "text": "Casters within 18 inches of the enemy Caster can spend tokens. Each one makes the casting roll harder by 1."},
     {"term": "Heal", "also": ["heals"], "text": "Takes wounds off a model again. It doesn't bring back models that were removed."},
 

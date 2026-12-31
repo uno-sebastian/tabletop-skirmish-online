@@ -5,10 +5,11 @@ import {
 import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
 import { dist, gap, gapTo, inBoard, ptInside, visiblePoints } from '../engine/geometry';
 import { infoOf, nameOf } from '../engine/terrain';
-import { canDeploy, canPlaceObjective, chargePath, depth, dropTo, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
+import { canDeploy, canPlaceObjective, chargePath, depth, dropTo, enterPath, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
 import { edge } from '../engine/challenge';
+import { doorsOf, enterable, type Door } from '../engine/buildings';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
-import { NUDGE, RuleError, actor, arranging, canNudge, placeable, score } from '../engine/game';
+import { MARKERS, NUDGE, RuleError, actor, arranging, canNudge, counting, placeable, score } from '../engine/game';
 import { MOST_WORDS, cleanWords, type Live, type Plan } from '../net/live';
 import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
@@ -160,6 +161,7 @@ export class GameView {
   /** The same before each step, by `seq`, for taking steps back. */
   private layouts = new Map<number, Map<string, Pt>>();
   private reaches = new Map<string, Pt[]>();
+  private ways = new Map<string, { i: number; path: Path }[]>();
   private readonly dice = diceMode();
   /** The player wants to be able to take moves back. */
   private practice = recall('undo') === 'on';
@@ -322,12 +324,12 @@ export class GameView {
   }
   /** The route of the other player's plan, worked out here, so that it always follows the rules. */
   private routeOf(r: Plan): Path | null {
-    const key = JSON.stringify([r.seq, r.unit, r.to, r.act, r.at]);
+    const key = JSON.stringify([r.seq, r.unit, r.to, r.act, r.at, r.into]);
     if (this.traced.key === key) return this.traced.path;
     const s = this.s, u = this.unit(r.unit), foe = this.unit(r.at[0] ?? null);
     let path: Path | null = null;
     if (u && r.act && r.to && s.phase === 'play' && !s.active && !s.pending.length && u.status === 'board' && u.owner === actor(s))
-      path = r.act !== 'charge' ? pathTo(s, u, r.to, moveOf(u, r.act)) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveOf(u, 'charge')) : null;
+      path = r.act !== 'charge' ? r.into === undefined ? pathTo(s, u, r.to, moveOf(u, r.act)) : enterPath(s, u, r.into, moveOf(u, r.act)) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveOf(u, 'charge')) : null;
     this.traced = { key, path };
     return path;
   }
@@ -336,13 +338,13 @@ export class GameView {
   private showPlan(out: Marks, r: Plan) {
     const u = this.unit(r.unit);
     for (const id of r.at) out.rings.set(id, 'look');
-    if (this.s.phase === 'objectives') { out.objective = r.to; out.carried = r.to && r.held ? 'there' : null; return; }
+    if (this.s.phase === 'objectives') { if (counting(this.s)) return; out.objective = r.to; out.carried = r.to && r.held ? 'there' : null; return; }
     if (!u || u.status === 'dead') return;
     out.rings.set(u.id, 'sel');
     if (!r.to) return;
     const path = r.bad ? null : this.routeOf(r), foe = r.act === 'charge' ? this.unit(r.at[0] ?? null) : null;
-    out.pose = { unit: u.id, to: r.to, route: path?.pts ?? null, bad: r.bad, held: r.held, far: true };
-    if (path && !out.tape) out.tape = { pts: path.pts, text: `${r.act![0].toUpperCase()}${r.act!.slice(1)} ${path.len.toFixed(1)}"` };
+    out.pose = { unit: u.id, to: r.to, route: path?.pts ?? null, bad: r.bad, held: r.held, far: true, lanes: path?.lanes, into: path?.into };
+    if (path && !out.tape) out.tape = { pts: path.pts, inside: path.into ?? u.inside, text: `${r.act![0].toUpperCase()}${r.act!.slice(1)} ${path.len.toFixed(1)}"` };
     if (foe?.models.length) out.aim = { unit: u.id, at: foe.models[0] };
   }
 
@@ -356,6 +358,7 @@ export class GameView {
     const plan: Plan = {
       k: 'plan', seq: s.seq, unit: flag ? null : h?.unit ?? s.pending[0]?.unit ?? this.sel, to: h?.to ?? g?.to ?? null, held: !!h, bad: !!h?.bad,
       act: a?.t === 'activate' && a.action !== 'hold' ? a.action : null, at: a?.t === 'activate' && a.action === 'charge' ? [a.target] : this.picks,
+      ...(a?.t === 'activate' && 'into' in a && a.into !== undefined ? { into: a.into } : {}),
     };
     const text = JSON.stringify(plan), wait = this.toldAt + TELL - performance.now();
     if (text === this.told) return;
@@ -552,7 +555,7 @@ export class GameView {
       if (show) { await this.table!.settled(); await this.mourn(ends, next, gone); if (gone.aborted) return; await this.aftermath(next, gone); }
       // Last of all, when everything that happened in the round has been seen. The end of the match has its own slide.
       if (was.round && next.round > was.round && next.phase !== 'over') {
-        const over = () => (gone.aborted || this.shown.round !== next.round ? Promise.resolve() : this.slide(roundHtml(next.round - 1), roundTime, 'whoosh.start', show));
+        const over = () => (gone.aborted || this.shown.round !== next.round ? Promise.resolve() : this.slide(roundHtml(next, this.ses.me), roundTime, 'whoosh.start', show));
         if (show) await over(); else this.mourning = this.mourning.then(over);
       }
     }
@@ -770,13 +773,13 @@ export class GameView {
     this.rolling = 'walk';
     this.ghost = this.held = this.tape = this.rival = null;
     // Whoever moves it has already put the unit there by hand. It goes back, and then makes the move for real.
-    if (trip && (plan || posed)) table.putBack(trip.unit.id, trip.unit.models);
+    if (trip && (plan || posed)) table.putBack(trip.unit.id, trip.unit.models, trip.unit.inside);
     const walk = async (to: Pt, route: Pt[] | null) => {
-      this.staged = { state: now, pose: { unit: trip!.unit.id, to, route, bad: false, held: false, walk: true } };
+      this.staged = { state: now, pose: { unit: trip!.unit.id, to, route, bad: false, held: false, walk: true, lanes: trip!.path.lanes, into: trip!.path.into } };
       this.drawTable();
       await table.settled();
     };
-    const settle = async (put?: { unit: string; to: Pt }) => {
+    const settle = async (put?: { unit: string; to: Pt; into?: number }) => {
       walking = false;
       // Units step apart after a melee, so not until its dice have been seen.
       now = was.pending[0]?.t === 'strikeBack' ? was : moved(was, next, put);
@@ -787,7 +790,7 @@ export class GameView {
     const arrive = async () => {
       if (now !== was || was.pending[0]?.t === 'strikeBack') return;
       if (walking) await walk(pts[pts.length - 1], pts.slice(at));
-      await settle(trip ? { unit: trip.unit.id, to: pts[pts.length - 1] } : undefined);
+      await settle(trip ? { unit: trip.unit.id, to: pts[pts.length - 1], into: trip.path.into } : undefined);
     };
     this.drawText();
     for (const l of lines) {
@@ -870,7 +873,7 @@ export class GameView {
       });
     }
   }
-  /** Shows something over the whole screen. If it `holds` the game, a click ends it early. */
+  /** Shows something over the whole screen. If it `holds` the game, a click or a key ends it early. */
   private slide(html: string, time: number, sound: Sound, holds = false, show?: { cast: Cast[]; mood: Mood; how: How | null }): Promise<void> {
     this.unveil();
     this.closePeek();
@@ -882,9 +885,10 @@ export class GameView {
     el.hidden = false;
     if (show) this.float(el, show.cast, show.mood, { how: show.how });
     return new Promise(done => {
-      const end = () => { clearTimeout(timer); el.removeEventListener('click', end); el.hidden = true; if (show && !this.finale) this.stage?.hide(); this.unveil = () => {}; done(); };
+      const end = () => { clearTimeout(timer); el.removeEventListener('click', end); window.removeEventListener('keydown', key, true); el.hidden = true; if (show && !this.finale) this.stage?.hide(); this.unveil = () => {}; done(); };
+      const key = (e: KeyboardEvent) => { if (['Enter', 'Escape', ' '].includes(e.key) && !(e.target as Element).closest?.('input, textarea')) { e.preventDefault(); e.stopPropagation(); end(); } };
       const timer = window.setTimeout(end, time);
-      if (holds) el.addEventListener('click', end);
+      if (holds) { el.addEventListener('click', end); window.addEventListener('keydown', key, true); }
       this.unveil = end;
     });
   }
@@ -971,7 +975,7 @@ export class GameView {
       this.lastSeq = s.seq;
       this.ghost = null; this.held = null; this.mode = null; this.loose = false; this.error = ''; this.weapon = -1; this.look = null; this.tape = null;
       this.spell = -1; this.picks = []; this.boost = 0; this.before = null; this.lastClick = null;
-      this.reaches.clear();
+      this.reaches.clear(); this.ways.clear();
       const u = this.unit(this.sel);
       if (s.active) this.sel = s.active.unit;
       else if (!u || u.owner !== actor(s) || u.activated || u.status === 'dead' || s.phase !== 'play') this.sel = null;
@@ -1053,7 +1057,7 @@ export class GameView {
   }
 
   private canDrag(id: string): boolean {
-    if (id === OBJECTIVE) return this.mine && this.s.phase === 'objectives';
+    if (id === OBJECTIVE) return this.mine && this.s.phase === 'objectives' && !counting(this.s);
     const s = this.s, u = this.unit(id);
     if (!u || !this.mine) return false;
     const pend = s.pending[0];
@@ -1133,6 +1137,8 @@ export class GameView {
     if (this.mode === 'charge' && !free) { this.error = 'Drop it on an enemy to charge.'; return; }
     for (const m of free ? ['advance', 'rush'] as const : [this.mode as 'advance' | 'rush']) {
       this.mode = m; this.loose ||= free;
+      const room = this.roomAt(u, p, m);
+      if (room !== null && this.aimInto(u, room, m)) return;
       // The shaded area is already worked out, so use it to rule places out quickly.
       if (this.reachOf(u, m).some(n => dist(n, p) < 0.8) && this.aimMove(u, p, m)) return;
     }
@@ -1157,7 +1163,7 @@ export class GameView {
     this.drawTable();
   }
   private sees(a: Unit, b: Unit) {
-    return a.models.some(m => b.models.some(n => visiblePoints(m, n, baseRadius(b.def), this.s.terrain) > 0));
+    return a.models.some(m => b.models.some(n => visiblePoints(m, n, baseRadius(b.def), this.s.terrain, a.inside, b.inside) > 0));
   }
 
   private onHover(p: Pt | null, u: Unit | null, x: number, y: number) {
@@ -1298,6 +1304,7 @@ export class GameView {
   /** Handles a click that means something in the current step. Returns false to fall back to inspecting. */
   private tryBoard(p: Pt, hit: Unit | null): boolean {
     const s = this.s, by = actor(s), g = this.ghost;
+    if (counting(s)) return false;
     if (s.phase === 'objectives') {
       // Only a real double click places it, because clicking around to try spots out is common here.
       const t = performance.now(), c = this.lastClick, twice = !!c && t - c.t < DOUBLE && dist(c.p, p) < 1.5;
@@ -1307,6 +1314,7 @@ export class GameView {
       return true;
     }
     // A second click on the same spot confirms, so a stray first click never commits.
+    if (g && 'into' in g.action && g.action.into !== undefined && this.entrance(p, g.action.into)) { this.send(g.action); return true; }
     if (g && !('target' in g.action) && dist(g.to, p) < 0.7) { this.send(g.action); return true; }
     const pend = s.pending[0];
     if (pend) {
@@ -1348,6 +1356,8 @@ export class GameView {
     }
     if (hit && hit.id !== u.id) return false;
     this.loose = false;
+    const room = this.roomAt(u, p, this.mode);
+    if (room !== null && this.aimInto(u, room, this.mode)) return true;
     if (!this.aimMove(u, p, this.mode)) { this.error = 'Out of reach, or too close to something.'; this.ghost = null; }
     return true;
   }
@@ -1372,6 +1382,43 @@ export class GameView {
     return true;
   }
 
+  /** Is this point on a building, or right in front of one of its doors? */
+  private entrance(p: Pt, i: number): boolean {
+    const t = this.s.terrain[i];
+    return ptInside(p, t) || doorsOf(t, this.s.terrain).some(d => dist(p, { x: d.x + d.nx * 0.8, y: d.y + d.ny * 0.8 }) < 0.7);
+  }
+  /** The ways into buildings that a unit has with this action. */
+  private rooms(u: Unit, mode: 'advance' | 'rush'): { i: number; path: Path }[] {
+    const k = `${u.id}/${mode}/in`;
+    if (!this.ways.has(k)) this.ways.set(k, unitHas(u, 'Immobile') || u.shaken ? [] : this.s.terrain.flatMap((t, i) => {
+      const path = enterable(t) ? enterPath(this.s, u, i, moveOf(u, mode)) : null;
+      return path ? [{ i, path }] : [];
+    }));
+    return this.ways.get(k)!;
+  }
+  private roomAt(u: Unit, p: Pt, mode: 'advance' | 'rush'): number | null { return this.rooms(u, mode).find(r => this.entrance(p, r.i))?.i ?? null; }
+  /** Every building the unit could go into, at a walk if that is enough. */
+  private allRooms(u: Unit): { i: number; path: Path; mode: 'advance' | 'rush' }[] {
+    if (this.mode === 'charge') return [];
+    const near = this.mode === 'rush' ? [] : this.rooms(u, 'advance').map(r => ({ ...r, mode: 'advance' as const }));
+    return this.mode === 'advance' ? near : [...near, ...this.rooms(u, 'rush').filter(r => !near.some(n => n.i === r.i)).map(r => ({ ...r, mode: 'rush' as const }))];
+  }
+  private aimInto(u: Unit, i: number, mode: 'advance' | 'rush'): boolean {
+    const path = this.rooms(u, mode).find(r => r.i === i)?.path;
+    if (!path) return false;
+    const to = path.pts[path.pts.length - 1];
+    this.ghost = {
+      to, path, action: { t: 'activate', unit: u.id, action: mode, to, into: i },
+      note: `${mode === 'rush' ? 'Rush' : 'Advance'} ${path.len.toFixed(1)}" into the building${path.difficult ? ', difficult ground' : ''}${path.dangerous || inMines(this.s, u) ? ', dangerous ground' : ''}`,
+    };
+    return true;
+  }
+  /** The spot on a roof closest to its middle, for those who would rather be up there. */
+  private roofOf(u: Unit, i: number, mode: 'advance' | 'rush'): Pt | null {
+    const t = this.s.terrain[i];
+    return this.reachOf(u, mode).filter(n => ptInside(n, t)).sort((a, b) => dist(a, t) - dist(b, t))[0] ?? null;
+  }
+
   private aimCharge(u: Unit, t: Unit) {
     const path = chargePath(this.s, u, t, moveOf(u, 'charge'));
     if (!path) { this.error = `${t.def.name} is out of charge reach.`; this.ghost = null; return; }
@@ -1385,7 +1432,7 @@ export class GameView {
   private jumpNote(path: Path, u: Unit): string {
     if (!path.jumps.length) return '';
     const n = path.jumps.reduce((a, j) => a + (unitHas(u, 'Strider') ? Math.ceil(j.dice / 2) : j.dice), 0);
-    return `. Needs a jump: ${Math.round((5 / 6) ** n * 100)}% to make it, or fall ${Math.max(...path.jumps.map(j => j.fall))}"`;
+    return `. Needs a jump: ${n === 1 ? 'roll 2+' : `roll 2+ on all ${n} dice`}, or fall ${Math.max(...path.jumps.map(j => j.fall))}"`;
   }
 
   private togglePick(id: string) {
@@ -1411,6 +1458,7 @@ export class GameView {
       case 'leave': return this.ses.quit();
       case 'stay-here': return (b.closest('dialog') as HTMLDialogElement).close();
       case 'begin': return this.begin();
+      case 'markers': if (this.mine && counting(this.s)) this.send({ t: 'markers', n: id ? +id : null }); return;
       case 'rematch': return this.ses.rematch?.();
       case 'reply': this.unnote(b.closest('.note')); return this.reply();
       case 'heard': return this.unnote(b.closest('.note'));
@@ -1443,6 +1491,8 @@ export class GameView {
             if (u && list.length === 1) { this.loose = true; this.aimCharge(u, list[0]); }
             break;
           }
+          case 'into': { const r = u && this.allRooms(u).find(k => k.i === +id); if (u && r) { this.loose ||= !this.mode; this.mode = r.mode; this.error = ''; this.aimInto(u, r.i, r.mode); } break; }
+          case 'roof': { const m = this.mode, to = u && m && m !== 'charge' ? this.roofOf(u, +id, m) : null; if (to) this.aimMove(u!, to, m as 'advance' | 'rush'); break; }
           case 'aim': { const t = this.unit(id); if (u && t) this.aimCharge(u, t); break; }
           case 'confirm': if (this.ghost) return this.send(this.ghost.action); break;
           case 'cancel': return this.cancel();
@@ -1572,10 +1622,11 @@ export class GameView {
       else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
       else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && k.status === 'board' && !k.activated)) rings.set(k.id, 'can');
     }
-    const out: Marks = { rings, pose: null, reach: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives', aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray };
-    if (s.phase === 'objectives') out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
+    const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray };
+    if (s.phase === 'objectives' && !counting(s)) out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
     if (this.mine && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
       out.threats = this.threats(u, h, g);
+      out.doors = this.allRooms(u).flatMap((r): Door[] => doorsOf(s.terrain[r.i], s.terrain));
       if (this.firing(u, h)) for (const r of new Set(this.guns(u).map(w => w.range)))
         out.circles.push({ at: g?.to ?? u.models[0], r: num(r + baseRadius(u.def)), color: '#ffcf5c' });
     }
@@ -1600,9 +1651,9 @@ export class GameView {
     const id = (h?.unit === OBJECTIVE ? null : h?.unit) ?? (g && g.action.t !== 'objective' ? s.pending[0]?.unit ?? this.sel : null), mover = this.unit(id);
     if (mover) {
       const to = h?.to ?? g!.to, from = mover.models[0];
-      out.pose = { unit: mover.id, to, route: g?.path?.pts ?? null, bad: !!h?.bad, held: !!h };
+      out.pose = { unit: mover.id, to, route: g?.path?.pts ?? null, bad: !!h?.bad, held: !!h, lanes: g?.path?.lanes, into: g?.path?.into };
       if (h?.bad) out.tape = { pts: [from ?? to, to], text: h.bad, bad: true, taut: true };
-      else if (g && from) out.tape = { pts: g.path?.pts ?? [from, to], text: g.note };
+      else if (g && from) out.tape = { pts: g.path?.pts ?? [from, to], text: g.note, inside: g.path?.into ?? mover.inside };
       if (g && this.mode === 'charge' && this.look) { const t = this.unit(this.look); if (t?.models.length) out.aim = { unit: mover.id, at: t.models[0] }; }
     }
     return out;
@@ -1619,7 +1670,7 @@ export class GameView {
    */
   private threats(u: Unit, h: Held | null, g: Ghost | null): Marks['threats'] {
     const out: Marks['threats'] = new Map(), fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
-    const as = this.firing(u, h), shots = as ? targetsFrom(this.s, u, g?.to ?? u.models[0], as) : [];
+    const as = this.firing(u, h), shots = as ? targetsFrom(this.s, u, g?.to ?? u.models[0], as, g?.path?.into) : [];
     for (const t of foesOf(this.s, u)) {
       const melee = fights && !unitHas(u, 'Immobile') && this.chargeable(u, t), ranged = shots.includes(t.id);
       if (melee || ranged) out.set(t.id, { melee, ranged });
@@ -1667,15 +1718,21 @@ export class GameView {
         + `<div class="acts"><button class="main" data-act="strike" data-id="yes">Strike back</button><button data-act="strike" data-id="no" data-plain>Hold off</button></div>`;
       if (pend.t === 'dispel') {
         const x = s.spells[u.owner][pend.spell], max = Math.min(6, spare(s, u, by));
-        const odds = (n: number) => Math.round(((7 - castNeed(u, pend.boost - n)) / 6) * 100);
-        return head('resist the spell?', `${esc(u.def.name)} casts ${esc(x.name)} on ${pend.targets.map(id => esc(this.unit(id)?.def.name)).join(' and ')}. ${spellText(x)}. Each token you spend makes it harder.`)
-          + `<div class="pick">${Array.from({ length: max + 1 }, (_, n) => `<button data-act="dispel" data-id="${n}">${n ? `Spend ${n}` : 'Let it through'} <small>${odds(n)}% to work</small></button>`).join('')}</div>`;
+        const need = (n: number) => castNeed(u, pend.boost - n);
+        // Once only a 6 will do, more tokens change nothing.
+        let most = 0;
+        while (most < max && need(most) < 6) most++;
+        return head('resist the spell?', `${esc(u.def.name)} casts ${esc(x.name)} on ${pend.targets.map(id => esc(this.unit(id)?.def.name)).join(' and ')}. ${spellText(x)}. It takes a casting roll of ${need(0)}+${most ? ', and each token you spend makes that harder' : ''}.`)
+          + `<div class="pick">${Array.from({ length: most + 1 }, (_, n) => `<button data-act="dispel" data-id="${n}">${n ? `Spend ${n} token${n > 1 ? 's' : ''}` : 'Let it through'} <small>${n ? need(n) === need(n - 1) ? `still ${need(n)}+` : `they need ${need(n)}+` : `works on ${need(n)}+`}</small></button>`).join('')}</div>`;
       }
       return head(pend.t === 'push' ? 'push the enemy' : pend.t === 'skirmish' ? 'hit and run' : 'consolidate', pend.t === 'push'
         ? `Drag it, or click where to push ${esc(u.def.name)}, up to 2" away.` : `Drag ${esc(u.def.name)}, or click where it should move, up to 3".`)
         + err + confirm + (g ? '' : '<div class="acts"><button data-act="stay">Leave it there</button></div>');
     }
     const u = this.unit(this.sel);
+    if (counting(s)) return head('how many objectives?', 'Roll D3+2, or pick the number yourself.') + err
+      + `<div class="acts"><button class="main" data-act="markers">Roll for it</button></div>
+        <div class="pick count">${Array.from({ length: MARKERS.most - MARKERS.least + 1 }, (_, i) => `<button data-act="markers" data-id="${MARKERS.least + i}" aria-label="Play with ${MARKERS.least + i} objectives">${MARKERS.least + i}</button>`).join('')}</div>`;
     if (s.phase === 'objectives') return head('place an objective', `${g ? 'Drag it to adjust' : 'Drag a flag from beside the board, or click the glowing area to try a spot'}. ${s.objectives.length} of ${num(s.objectivesTotal)} placed.`) + err
       + (g ? `<div class="acts"><button class="main" data-act="confirm">Place it here</button><button data-act="cancel">Cancel</button></div>` : '')
       + '<p class="aside">(double-click the board to place it right away)</p>';
@@ -1715,6 +1772,9 @@ export class GameView {
         return `<button data-act="aim" data-id="${esc(t.id)}">${unitLabel(t)}</button>`;
       }).join('')}</div>`;
     } else if (this.mode) hint = 'Click a shaded spot, or drag the unit there.';
+    const into = g?.path?.into, rooms = g ? [] : this.allRooms(u), moving = this.mode;
+    if (rooms.length) targets += `<div class="pick">${rooms.map(r => `<button data-act="into" data-id="${r.i}">Go inside the building <small>${r.mode === 'rush' ? 'Rush ' : ''}${r.path.len.toFixed(1)}"</small></button>`).join('')}</div>`;
+    if (into !== undefined && moving && moving !== 'charge' && this.roofOf(u, into, moving)) targets += `<div class="pick"><button data-act="roof" data-id="${into}">Climb onto the roof instead</button></div>`;
     return head(unitLabel(u), hint) + menu + err + targets + confirm;
   }
 
@@ -1740,9 +1800,9 @@ export class GameView {
       const extra = Math.min(3, spare(s, u, u.owner) - x.cost);
       aim = `<p class="note">${spellText(x)}</p><div class="pick">${spellTargets(s, u, x).map(t =>
         `<button data-act="pick" data-id="${esc(t.id)}" aria-pressed="${this.picks.includes(t.id)}">${unitLabel(t)}</button>`).join('')}</div>
-        ${extra > 0 ? `<p>Spend extra tokens for better odds:</p><div class="pick">${Array.from({ length: extra + 1 }, (_, n) =>
-        `<button data-act="boost" data-id="${n}" aria-pressed="${n === this.boost}">${n ? `${n} extra` : 'None'}</button>`).join('')}</div>` : ''}
-        <div class="acts"><button class="main" data-act="cast" ${this.picks.length ? '' : 'disabled'}>Cast, ${Math.round(((7 - castNeed(u, this.boost)) / 6) * 100)}%</button></div>`;
+        ${extra > 0 ? `<p>Extra tokens make the casting roll easier:</p><div class="pick">${Array.from({ length: extra + 1 }, (_, n) =>
+        `<button data-act="boost" data-id="${n}" aria-pressed="${n === this.boost}">${n ? `${n} extra` : 'None'} <small>needs ${castNeed(u, n)}+</small></button>`).join('')}</div>` : ''}
+        <div class="acts"><button class="main" data-act="cast" ${this.picks.length ? '' : 'disabled'}>Cast, needs ${castNeed(u, this.boost)}+</button></div>`;
     }
     const caster = unitHas(u, 'Caster');
     return head(caster ? `cast with ${unitLabel(u)}` : 'heal a friend', caster ? `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left. Unspent tokens carry over, up to 6.` : 'Restores up to 3 wounds.')

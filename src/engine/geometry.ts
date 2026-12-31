@@ -87,18 +87,24 @@ export const gapTo = (u: Unit, p: Pt) =>
 /**
  * Can `from` see `to`? Solid blocks and the walls of ruins stop sight; woods can be seen into and out of, not through.
  * Platforms and landmarks stop sight between models that both stand lower than their top.
+ * A building can be seen into and out of on every side, through its windows, but not through to the other side, nor through its
+ * roof. `a` and `b` are the buildings that `from` and `to` are inside of, if any.
  */
-export function clearRay(from: Pt, to: Pt, terrain: Terrain[]): boolean {
+export function clearRay(from: Pt, to: Pt, terrain: Terrain[], a?: number, b?: number): boolean {
   let eye = -1;
-  for (const t of terrain) {
-    if (t.kind === 'high') {
+  const level = (p: Pt, inside?: number) => (inside === undefined ? levelAt(p, terrain) : 0);
+  for (let i = 0; i < terrain.length; i++) {
+    const t = terrain[i];
+    if (i === a || i === b) {
+      if (a !== b && ptInside(i === a ? to : from, t)) return false;
+    } else if (t.kind === 'high') {
       if (ptInside(from, t) || ptInside(to, t) || !segCrosses(from, to, t)) continue;
-      if (eye < 0) eye = Math.max(levelAt(from, terrain), levelAt(to, terrain));
+      if (eye < 0) eye = Math.max(level(from, a), level(to, b));
       if (eye < (t.h ?? 0)) return false;
     } else if (t.kind === 'block') {
       if (!segCrosses(from, to, t)) continue;
       if (t.h === undefined) return false;
-      if (eye < 0) eye = Math.max(levelAt(from, terrain), levelAt(to, terrain));
+      if (eye < 0) eye = Math.max(level(from, a), level(to, b));
       if (eye < t.h) return false;
     } else if (t.kind === 'ruin') {
       if (segCrosses(from, to, t)) for (const w of wallsOf(t)) if (segCrosses(from, to, w)) return false;
@@ -110,10 +116,10 @@ export function clearRay(from: Pt, to: Pt, terrain: Terrain[]): boolean {
 }
 
 /** Number of the 5 sample points on the target base visible from `from`. */
-export function visiblePoints(from: Pt, to: Pt, r: number, terrain: Terrain[]): number {
+export function visiblePoints(from: Pt, to: Pt, r: number, terrain: Terrain[], a?: number, b?: number): number {
   const k = r * 0.9;
   let n = 0;
   for (const [x, y] of [[0, 0], [k, 0], [-k, 0], [0, k], [0, -k]])
-    if (clearRay(from, { x: to.x + x, y: to.y + y }, terrain)) n++;
+    if (clearRay(from, { x: to.x + x, y: to.y + y }, terrain, a, b)) n++;
   return n;
 }

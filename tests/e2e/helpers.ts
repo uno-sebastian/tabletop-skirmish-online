@@ -41,6 +41,8 @@ export const state = (page: Page) => page.evaluate(() => (window as any).game.st
 
 /** Closes the welcome before a match. */
 export const begin = (page: Page) => page.getByRole('button', { name: 'Bring it on' }).click();
+/** Settles on this many objectives, which comes before anyone places one. */
+export const markers = (page: Page, n = 4) => page.getByRole('button', { name: `Play with ${n} objectives` }).click();
 
 /** Clicks the board at a position in inches. */
 export async function tap(page: Page, x: number, y: number) {
