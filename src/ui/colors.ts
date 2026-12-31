@@ -31,13 +31,35 @@ export function choose(who: 0 | 1, id: string) {
   keep('colors', now.join());
 }
 
-/** The colours of player 1 and player 2 on this screen. The other player's screen may show others: this is only for looks. */
+/** The same colour with most of the colour taken out of it. */
+export function dulled(c: Color): Color {
+  const dull = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), grey = r * 0.3 + g * 0.59 + b * 0.11;
+    return `#${[r, g, b].map(v => Math.round(grey + (v - grey) * 0.3).toString(16).padStart(2, '0')).join('')}`;
+  };
+  return { name: `Dull ${c.name.toLowerCase()}`, fill: dull(c.fill), lit: dull(c.lit), ink: c.ink, rim: dull(c.rim), glow: dull(c.glow) };
+}
+/** Black and white have no colour to lose, so one of the two turns grey. */
+const GREYED: Partial<Record<ColorId, Color>> = {
+  white: { name: 'Light grey', fill: '#9b9c9d', lit: '#c3c5c8', ink: '#1a1e25', rim: '#a3a4a6', glow: '#b4b7bb' },
+  black: { name: 'Dark grey', fill: '#50555d', lit: '#a3a9b3', ink: '#fff', rim: '#5d636c', glow: '#7c838e' },
+};
+/**
+ * The colours of host and guest, the same on both screens. If they picked the same one, the host's army gets a duller shade of it.
+ * With two black or two white armies it is the guest's that turns grey.
+ */
+export function apart(host: unknown, guest: unknown): [Color, Color] {
+  const a = isColor(host) ? host : 'blue', b = isColor(guest) ? guest : 'red', grey = GREYED[a];
+  return a !== b ? [COLORS[a], COLORS[b]] : grey ? [COLORS[a], grey] : [dulled(COLORS[a]), COLORS[a]];
+}
+
+/** The colours of player 1 and player 2 on this screen. Online, the other player's screen shows the same. */
 export const SIDES: [Color, Color] = [COLORS.blue, COLORS.red];
-/** Puts the chosen colours to use. `me` is the side this screen belongs to. A shared screen counts as player 1's. */
-export function wear(me: Player | null) {
+/** Puts the chosen colours to use. `me` is the side this screen belongs to. A shared screen counts as player 1's. Online, `picked` has the choices of host and guest. */
+export function wear(me: Player | null, picked?: [unknown, unknown]) {
   const [mine, theirs] = chosen();
-  SIDES[me ?? 0] = COLORS[mine];
-  SIDES[me === 1 ? 0 : 1] = COLORS[theirs];
+  if (picked) [SIDES[0], SIDES[1]] = apart(...picked);
+  else { SIDES[me ?? 0] = COLORS[mine]; SIDES[me === 1 ? 0 : 1] = COLORS[theirs]; }
   SIDES.forEach((c, p) => { for (const k of ['fill', 'lit', 'ink'] as const) document.documentElement.style.setProperty(`--p${p}-${k}`, c[k]); });
 }
 

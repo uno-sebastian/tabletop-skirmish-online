@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
-import { Dice, FACES, JOLT, SHAKE, SLAM, TRAY, earlier, mishap, normalOf, rail, shaking, simulate, wells, type Prop, type Throw } from '../../src/ui/table/throw';
+import { Dice, FACES, JOLT, SHAKE, SLAM, TRAY, earlier, mishap, normalOf, rail, shaking, simulate, sortedSize, trayDie, wells, type Prop, type Throw } from '../../src/ui/table/throw';
 
 /** Repeatable stand-in for Math.random. */
 const seeded = (a: number) => () => (a = (a * 16807) % 2147483647) / 2147483647;
@@ -41,6 +41,32 @@ describe('dice throws', () => {
       expect(Math.floor((p.x + TRAY.w / 2) / (TRAY.w / 6)) + 1).toBe(values[i]);
       for (const q of at.slice(i + 1)) expect(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y), Math.abs(p.z - q.z))).toBeGreaterThan(0.77);
     });
+  });
+});
+
+describe('dice sizes', () => {
+  test('16 mm is as it always was, and the others are in proportion if there is room', () => {
+    for (const n of [1, 8, 9, 40]) expect(trayDie(n, 16)).toBe(n > 8 ? 0.78 : 1);
+    expect(trayDie(3, 12)).toBeCloseTo(12 / 16);
+    expect(trayDie(3, 50)).toBeCloseTo(50 / 16);
+    for (const n of [5, 12, 40]) { expect(trayDie(n, 50)).toBeLessThan(50 / 16); expect(trayDie(n, 50)).toBeGreaterThan(trayDie(n, 16)); }
+  });
+  test('mini and jumbo dice land on the number the game rolled, inside the tray', () => {
+    for (const mm of [12, 50]) for (const n of [1, 3, 6, 14]) {
+      const values = Array.from({ length: n }, (_, i) => (i % 6) + 1);
+      landed(simulate(values, { x: 0.6, z: 0.3 }, new Dice(n, trayDie(n, mm), seeded(n * 31))), values);
+    }
+  });
+  test('sorted, they stay in their own boxes', () => {
+    for (const n of [1, 4, 10, 40]) {
+      const values = Array(n).fill(4), size = sortedSize(values, trayDie(n, 50)), at = wells(values, size);
+      at.forEach((p, i) => {
+        expect(Math.abs(p.x - TRAY.w / 12) + size / 2).toBeLessThan(TRAY.w / 12 + 1e-6);
+        expect(Math.abs(p.z) + size / 2).toBeLessThan(TRAY.d / 2);
+        for (const q of at.slice(i + 1)) expect(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y), Math.abs(p.z - q.z))).toBeGreaterThan(size * 0.99);
+      });
+      expect(sortedSize(values, trayDie(n, 16))).toBe(trayDie(n, 16));
+    }
   });
 });
 

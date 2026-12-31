@@ -43,7 +43,7 @@ function seat(code: string, name = 'Gia') {
     state: s => { g.state = s; log.push('state'); }, reject: w => log.push(`reject ${w}`),
     live: m => log.push(`live ${m.k}`), lost: () => log.push('lost'), ended: w => log.push(`ended ${w}`),
   };
-  g.guest = new Guest(code, name, BUILTIN[1], ev);
+  g.guest = new Guest(code, name, BUILTIN[1], () => ({ k: 'look', color: 'green', mm: 50, units: 'in' }), ev);
   return g;
 }
 async function connected() {

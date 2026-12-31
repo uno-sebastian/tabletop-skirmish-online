@@ -29,7 +29,7 @@ export function referee(before: GameState, a: Action, after: GameState) {
       ok(u.models.every(m => Math.abs(m.x - b.x) < b.hw - r && Math.abs(m.y - b.y) < b.hh - r), `${u.id} sticks out of its building`);
     }
     ok(u.inside !== undefined || u.floor === undefined, `${u.id} is on a floor of nothing`);
-    if (old.inside !== u.inside || old.floor !== u.floor) ok(a.t === 'activate' && a.unit === u.id && a.action !== 'hold', `${u.id} went through a door without moving`);
+    if (old.inside !== u.inside || old.floor !== u.floor) ok((a.t === 'activate' && a.unit === u.id && a.action !== 'hold') || (a.t === 'deploy' && a.unit === u.id && before.phase !== 'ambush'), `${u.id} went through a door without moving`);
     ok(old.status !== 'board' || u.models.length <= old.models.length, `${u.id} gained models`);
     ok(u.models.filter(m => m.w > 0).length <= 1, `${u.id} has several wounded models`);
     for (const m of u.models) {

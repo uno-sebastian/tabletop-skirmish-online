@@ -3,13 +3,13 @@ import {
   ROUNDS, STATE_VERSION, other,
   type Action, type Bonuses, type GameState, type Player, type Pt, type Team, type Unit,
 } from './types';
-import { ambusher, atHalf, baseRadius, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
-import { formation, gap, gapTo, levelAt } from './geometry';
+import { ambusher, atHalf, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
+import { gap, gapTo, levelAt } from './geometry';
 import { d6, rand, roll } from './rng';
 import { mapOf } from './maps';
 import { nameOf } from './terrain';
 import {
-  canDeploy, canPlaceObjective, canSlide, chargePath, dropTo, enterPath, follow, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
+  canPlaceObjective, canSlide, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
 } from './movement';
 import {
   applyWounds, attack, canShoot, carriers, deadlyFirst, impact, ravage, retaliate, rollWild, shooters, strikers,
@@ -93,6 +93,9 @@ export function reduce(prev: GameState, a: Action, by: Player): GameState {
   return s;
 }
 
+/** Takes a unit off the board, or out of the building it is in. */
+function lift(u: Unit) { u.models = []; delete u.inside; delete u.floor; }
+
 function apply(s: GameState, a: Action, by: Player) {
   if (s.pending.length) return resolvePending(s, a);
   switch (a.t) {
@@ -124,7 +127,7 @@ function apply(s: GameState, a: Action, by: Player) {
       must(s.phase === 'deploy' && u.owner === by && (u.status === 'waiting' || (free && u.status === 'board'))
         && (ambusher(u) || unitHas(u, 'Scout')), 'This unit cannot be held back');
       u.status = 'reserve';
-      u.models = [];
+      lift(u);
       if (free) return;
       s.log.push({ k: 'info', p: by, text: `${u.def.name} held in reserve` });
       if (!placeable(s, by).length) nextPlacement(s, other(by));
@@ -132,8 +135,11 @@ function apply(s: GameState, a: Action, by: Player) {
     }
     case 'deploy': {
       const u = unitOf(s, a.unit), free = arranging(s);
-      must(u.owner === by && (free || placeable(s, by).includes(u)) && canDeploy(s, u, a.to), 'Cannot deploy there');
-      u.models = formation(a.to, u.def.models, baseRadius(u.def)).map(p => ({ ...p, w: 0 }));
+      const at = u.owner === by && (free || placeable(s, by).includes(u)) ? deployAt(s, u, a.to, a.into, a.floor) : null;
+      must(at, 'Cannot deploy there');
+      lift(u);
+      u.models = at.map(p => ({ ...p, w: 0 }));
+      if (a.into !== undefined) { u.inside = a.into; if (a.floor) u.floor = a.floor; }
       u.status = 'board';
       if (free) return;
       if (s.phase === 'ambush') u.ambushRound = s.round;
@@ -144,7 +150,7 @@ function apply(s: GameState, a: Action, by: Player) {
       const u = unitOf(s, a.unit);
       must(arranging(s) && u.owner === by, 'This unit cannot be taken back');
       u.status = 'waiting';
-      u.models = [];
+      lift(u);
       return;
     }
     case 'deployed':

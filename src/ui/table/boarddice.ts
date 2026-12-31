@@ -1,5 +1,6 @@
 import { Mesh, Quaternion, Vector3, type BufferGeometry, type Material, type Scene } from 'three';
-import { Dice, SLAM, type Knock, type Throw } from './throw';
+import { DICE_MM } from '../../net/live';
+import { Dice, SLAM, boardDie, type Knock, type Throw } from './throw';
 import type { Movable } from './terrain';
 
 /** What dice need to know about the table they are thrown on. */
@@ -19,8 +20,6 @@ export interface Ground {
 /** A die on its way from the tray or back: where it is, how it lies, and how large it looks there. */
 export interface Guest { p: Vector3; q: Quaternion; s: number }
 
-/** Bigger than real dice, so that they can be read from the player's seat. */
-const SIZE = 1.25, SIZE_MANY = 1;
 /** How long landed dice lie on the table before they are swept up, and how long it takes to put back what they knocked over, in seconds. */
 const LIE = 1.1, TIDY = 0.5;
 /** How long dice take to grow to their size on the table, in seconds. */
@@ -42,6 +41,8 @@ export class BoardDice {
   private p = new Vector3();
   private q = new Quaternion();
   private flag: Material[] = [];
+  /** How large the dice are that are picked up next, in millimetres. */
+  mm = DICE_MM.normal;
 
   constructor(private g: Ground) {}
 
@@ -49,7 +50,7 @@ export class BoardDice {
   get holding() { return !!this.live && !this.flying; }
   /** How high the hand is over the open table. */
   get lift() { return this.live?.lift ?? 3; }
-  get size() { return this.live?.size ?? SIZE; }
+  get size() { return this.live?.size ?? boardDie(1, this.mm); }
 
   /**
    * Brings the dice over the table, in a hand at this spot. `flag` marks dice that have to be thrown again. `guests` says where
@@ -58,7 +59,7 @@ export class BoardDice {
   pick(n: number, geo: BufferGeometry, skin: Material[], flag: Material[], x: number, z: number, guests?: (lift: number) => Guest[], v = { x: 0, z: 0 }) {
     this.clear();
     this.flag = flag;
-    const things = this.g.props(), live = this.live = new Dice(n, n > 16 ? SIZE_MANY : SIZE, Math.random, things);
+    const things = this.g.props(), live = this.live = new Dice(n, boardDie(n, this.mm), Math.random, things);
     this.props = new Map(things.map(o => [o.key, o]));
     live.gather(x, z, this.g.over(x, z));
     const list = guests?.(live.lift);

@@ -19,11 +19,14 @@ import { GameView, type Session } from './game';
 import { openEditor } from './editor';
 import { closeGlossary, watchGlossary } from './glossary';
 import { speaker } from './sound';
-import { applyMeasures, measures, switchMeasures } from './measures';
+import { applyMeasures, followHost, measures } from './measures';
+import { applyMotion, diceSize } from './prefs';
+import { openSettings } from './settings';
+import { DICE_MM, cleanLook, type Look } from '../net/live';
 import { cryFor, moodOf } from './ponder';
 import { crumb, report, reports } from './crash';
 import { onProblems, problemsHtml } from './problems';
-import { colorPicker, wireColors } from './colors';
+import { chosen, colorPicker, wireColors } from './colors';
 
 const licence = (kind: string, version: string) => `<a href="https://creativecommons.org/licenses/${kind.toLowerCase()}/${version}/" target="_blank" rel="noopener">CC ${esc(kind)} ${version}</a>`;
 
@@ -66,6 +69,7 @@ export function startApp(el: HTMLElement) {
   watchGlossary();
   speaker.watch();
   applyMeasures();
+  applyMotion();
   const fromLink = () => cleanCode(new URLSearchParams(location.hash.slice(1)).get('join') ?? '');
   addEventListener('hashchange', () => { if (fromLink()) join(fromLink()); });
   if (fromLink()) join(fromLink()); else menu();
@@ -89,7 +93,7 @@ function menu() {
       ${item('teams', 'Teams', 'Browse, change and import teams')}
       ${item('build', 'Build a new team', 'Pick units, weapons and rules')}
     </section><section class="settings"><h2>Settings</h2>
-      ${item('measures', `Measurements: ${measures() === 'cm' ? 'centimetres' : 'inches'}`, `Click to switch to ${measures() === 'cm' ? 'inches' : 'centimetres'}`)}
+      ${item('settings', 'Change settings', 'Dice size, inches or centimetres, colour, sound and more')}
     </section></nav>
     <footer>${reports().length ? `<button class="quiet problems" data-act="problems">Problem reports (${reports().length})</button> ` : ''}Unofficial fan project, not affiliated with or endorsed by OPR Games. Get the
       <a href="https://www.onepagerules.com/games/grimdark-future-firefight" target="_blank" rel="noopener">free official rules</a>.
@@ -106,7 +110,7 @@ function menu() {
     else if (act === 'join') join('');
     else if (act === 'teams') teams();
     else if (act === 'build') edit(blank());
-    else if (act === 'measures') { switchMeasures(); menu(); }
+    else if (act === 'settings') openSettings(root, { game: false });
     else if (act === 'problems') problems();
   });
 }
@@ -277,11 +281,16 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
   think();
 }
 
+/** What this player looks like, for the other one. */
+const myLook = (): Look => ({ k: 'look', color: chosen()[0], mm: diceSize(), units: measures() });
+const PLAIN: [Look, Look] = [{ k: 'look', color: 'blue', mm: DICE_MM.normal, units: 'in' }, { k: 'look', color: 'red', mm: DICE_MM.normal, units: 'in' }];
+const SAME = '<p>If you both pick the same colour, the host\'s army gets a duller shade of it. With two black or two white armies, the other one turns grey.</p>';
+
 const warnUnload = (e: BeforeUnloadEvent) => e.preventDefault();
 
 function host() {
   const old = loadOnline();
-  const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}${colorPicker(0, 'Your colour')}</section></div>${mapPicker()}
+  const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}${colorPicker(0, 'Your colour')}${SAME}</section></div>${mapPicker()}
     ${old ? `<p>Your saved game against ${esc(old.names[1])} will be replaced once somebody joins this one. To go on with it instead, choose Resume online game in the menu.</p>` : ''}
     <div class="acts"><button class="main" data-act="open">Get a code</button></div>`),
   act => {
@@ -310,14 +319,14 @@ function openHost(name: string, team: Team, map: string, saved?: GameState) {
         <div class="acts"><button class="main" data-act="copy">Copy link</button></div>
         <p>Waiting for them to join. Keep this page open: the game runs here.</p>`);
     },
-    joined: (n, t) => {
+    joined: (n, t, look) => {
       const guest = saved ? { name: saved.names[1], team: teamsOf(saved)[1] } : guestIdentity(n, t, name);
       if (!guest) { wait('<p>The other player sent a broken team. Go back and host again.</p>'); net.close(); return; }
       const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map, null, true);
       const commit = (s: GameState) => { store(s); net.sendState(s); view!.update(); };
       ses = {
         mode: 'host', me: 0, state: saved ?? fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)), live: m => net.send({ t: 'live', m }),
-        quit: menu,
+        looks: [myLook(), cleanLook(look) ?? PLAIN[1]], quit: menu,
         // seq keeps rising so both views notice the new game.
         rematch: () => { const seq = ses!.state.seq + 1; view!.destroy(); store({ ...fresh(), seq }); view = new GameView(root, ses!); net.sendState(ses!.state); },
       };
@@ -326,10 +335,12 @@ function openHost(name: string, team: Team, map: string, saved?: GameState) {
       view = new GameView(root, ses);
       addEventListener('beforeunload', warnUnload);
       store(ses.state);
+      // First, so that the other player's table opens in the right colours.
+      net.send({ t: 'live', m: ses.looks![0] });
       net.sendState(ses.state);
     },
-    live: m => view?.overhear(m),
-    rejoined: () => { crumb('Guest is back'); if (ses) { ses.notice = ''; net.sendState(ses.state); view!.update(); } },
+    live: m => { if (m.k === 'look' && ses) ses.looks![1].mm = m.mm; view?.overhear(m); },
+    rejoined: look => { crumb('Guest is back'); if (ses) { ses.notice = ''; ses.looks![1].mm = cleanLook(look)?.mm ?? ses.looks![1].mm; net.send({ t: 'live', m: ses.looks![0] }); net.sendState(ses.state); view!.update(); } },
     action: (a, seq) => {
       if (!ses) return;
       const r = judgeGuest(ses.state, a, seq);
@@ -352,7 +363,7 @@ function openHost(name: string, team: Team, map: string, saved?: GameState) {
 function join(code: string) {
   const signal = screen(page('Join a game', `<div class="cols"><section class="p1">
       <label>Game code<input id="code" class="code-in" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}"></label>
-      ${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'mire')}${colorPicker(0, 'Your colour')}</section></div>
+      ${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'mire')}${colorPicker(0, 'Your colour')}${SAME}</section></div>
     <p class="error" role="alert"></p><div class="acts"><button class="main" data-act="go">Join</button></div>`),
   act => {
     if (act === 'menu') return menu();
@@ -368,13 +379,13 @@ function join(code: string) {
 }
 
 function connect(code: string, name: string, team: Team) {
-  let ses: Session | null = null, view: GameView | null = null;
-  const net = new Guest(code, name, team, {
+  let ses: Session | null = null, view: GameView | null = null, host = PLAIN[0];
+  const net = new Guest(code, name, team, myLook, {
     state: s => {
       if (s?.v !== STATE_VERSION || !Array.isArray(s.units)) return;
       if (!ses) {
         ses = {
-          mode: 'guest', me: 1, state: s, notice: '', rematch: null,
+          mode: 'guest', me: 1, state: s, notice: '', rematch: null, looks: [{ ...host }, myLook()],
           send: (a: Action) => {
             reduce(ses!.state, a, 1); // Checks the rules locally first, for an instant error message.
             net.send(a, ses!.state.seq);
@@ -383,7 +394,8 @@ function connect(code: string, name: string, team: Team) {
           quit: menu,
         };
         const stop = leave;
-        leave = () => { stop(); view?.destroy(); removeEventListener('beforeunload', warnUnload); leave = () => {}; };
+        leave = () => { stop(); view?.destroy(); followHost(null); removeEventListener('beforeunload', warnUnload); leave = () => {}; };
+        followHost(host.units);
         view = new GameView(root, ses);
         addEventListener('beforeunload', warnUnload);
         return;
@@ -395,7 +407,7 @@ function connect(code: string, name: string, team: Team) {
       if (fresh) { view!.destroy(); view = new GameView(root, ses); } else view!.update();
     },
     reject: why => { crumb('Host refused', why); view?.fail(why); },
-    live: m => view?.overhear(m),
+    live: m => { if (m.k === 'look') { if (ses) { Object.assign(ses.looks![0], { mm: m.mm, units: m.units }); followHost(m.units); } else host = m; } view?.overhear(m); },
     lost: () => { if (ses) { ses.notice = 'Connection lost. Trying to reconnect.'; view!.update(); } },
     ended: why => {
       removeEventListener('beforeunload', warnUnload);

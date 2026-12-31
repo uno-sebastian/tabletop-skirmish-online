@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { long, scene, spot, state, strict, sweep, tap } from './helpers';
+import { long, meet, scene, spot, state, strict, sweep, tap } from './helpers';
 
 test('choose colours, which swap when they clash and stay for the next game', async ({ page }) => {
   const clean = strict(page);
@@ -167,5 +167,52 @@ test('a unit looks the same everywhere: health on its colour, its name, and a le
   await expect(page.locator('.log')).toContainText('at Skitterlings β,');
   await page.locator('[data-act=tab][data-id=units]').click();
   await expect(page.locator('.roster .unit', { hasText: 'Skitterlings α' })).toHaveCount(1);
+  clean();
+});
+
+test('settings open over the menu and the game, count at once and are kept', async ({ page }) => {
+  const clean = strict(page, 'throw'), box = page.locator('.settings-box'), shot = (n: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }) : null);
+  await page.goto('/');
+  // Grey, unlike the line over the games.
+  const line = (s: string) => page.locator(s).evaluate(e => getComputedStyle(e).borderTopColor);
+  expect(await line('.menu .settings')).toBe('rgb(122, 130, 142)');
+  await shot('menu');
+  await page.getByRole('button', { name: 'Change settings' }).click();
+  await expect(box.locator('output')).toHaveText('Normal, 16 mm');
+  await box.getByRole('button', { name: 'Mini' }).click();
+  await expect(box.locator('output')).toHaveText('Mini, 12 mm');
+  await box.getByLabel('Your name').fill('Zed');
+  await box.getByTitle('Green').click();
+  await shot('settings-menu');
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await meet(page, { '0-0': [24, 30], '1-0': [24, 20] }, [], 0);
+  await expect(page.locator('.side.p0 b')).toHaveCSS('background-color', 'rgb(47, 122, 58)');
+  const size = () => page.evaluate(() => (window as any).tray.dice[0].scale.x as number);
+  await page.evaluate(() => { void (window as any).tray.roll({ p: 0, dice: [5, 3, 6], need: 4, who: 'You roll', why: 'A test', text: 'A test', key: [9999, 1] }, true); });
+  await expect.poll(size).toBeCloseTo(0.75, 2);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(box.getByLabel('Your name')).toHaveCount(0);
+  // Dice that wait to be thrown change right away.
+  await box.getByRole('slider', { name: /Dice size/ }).press('End');
+  await expect(box.locator('output')).toHaveText('Jumbo, 50 mm');
+  await expect.poll(size).toBeCloseTo(3.125, 2);
+  await shot('settings-game');
+  await box.getByText('Less motion').click();
+  await expect(page.locator('html')).toHaveClass(/calm/);
+  await box.getByText('Less motion').click();
+  await box.getByRole('checkbox', { name: /^Sound/ }).uncheck();
+  await page.getByRole('button', { name: 'Close settings' }).click();
+  await expect(page.getByRole('button', { name: 'Mute sound' })).toHaveAttribute('aria-pressed', 'true');
+  await shot('jumbo');
+  // Now and then a die ends up tilted, and has to be thrown again.
+  await expect.poll(async () => {
+    const stage = await page.evaluate(() => (window as any).tray.now?.stage ?? 'over');
+    if (stage === 'hand') await page.getByRole('button', { name: 'Throw for me' }).click();
+    return stage;
+  }, { timeout: long(25_000) }).toMatch(/sort|read|told|over/);
+  await page.waitForTimeout(900);
+  await shot('jumbo-sorted');
+  expect(await page.evaluate(() => ['dice', 'sound', 'player'].map(k => localStorage.getItem(`wargame.${k}`)).slice(0, 2))).toEqual(['50', 'off']);
   clean();
 });

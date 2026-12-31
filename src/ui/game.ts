@@ -5,19 +5,21 @@ import {
 import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
 import { dist, gap, gapTo, inBoard, levelAt, ptInside, segTerrain, visiblePoints } from '../engine/geometry';
 import { infoOf, nameOf } from '../engine/terrain';
-import { access, berths, canDeploy, canPlaceObjective, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, type Access, type Path } from '../engine/movement';
+import { access, bays, berths, canDeploy, canPlaceObjective, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, type Access, type Path } from '../engine/movement';
 import { edge } from '../engine/challenge';
 import { LEVEL, doorsOf, enterable, floorsOf, openingsOf, type Door } from '../engine/buildings';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
 import { MARKERS, NUDGE, RuleError, actor, arranging, canNudge, counting, placeable, score } from '../engine/game';
-import { MOST_WORDS, cleanWords, type Live, type Plan } from '../net/live';
+import { MOST_WORDS, cleanWords, type Live, type Look, type Plan } from '../net/live';
 import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
 import { speaker, type Sound } from './sound';
 import { loadClip } from './sound/clip';
 import { openMixer, wireMixer } from './sound/window';
 import { wear } from './colors';
-import { measures, switchMeasures } from './measures';
+import { measures } from './measures';
+import { diceSize } from './prefs';
+import { openSettings } from './settings';
 import { onTop, openDialog, settle } from './top';
 import { unitLabel } from './label';
 import { cryHtml, ponderHtml, type Cry, type Ponder } from './ponder';
@@ -46,6 +48,8 @@ export interface Session {
   send(a: Action): void;
   /** Lets the other player watch what this one is doing. Only online. */
   live?(m: Live): void;
+  /** What host and guest look like. Only online. */
+  looks?: [Look, Look];
   /** Takes back the player's last decision, and all that the computer did since. Only against the AI. */
   undo?: { left(): number; go(): void };
   quit(): void;
@@ -109,7 +113,9 @@ const DOCK = 170;
 const TELL = 66;
 
 /** A unit, or the objective about to be placed, in the player's hand. */
-interface Held { unit: string; to: Pt; bad: string }
+interface Held { unit: string; to: Pt; bad: string; /** The floor of a building where it would be deployed. */ into?: number; floor?: number }
+/** Where a unit would be deployed: outside or on a roof, or with `into` on a floor of a building. */
+type Berth = Pick<Extract<Action, { t: 'deploy' }>, 'to' | 'into' | 'floor'>;
 
 const TITLE = document.title;
 const NOT_THERE = 'Objectives go in the glowing area: outside both deployment zones, over 9" apart, and only where a miniature could stand: not in a wall or half against something high. Woods are out too.';
@@ -172,6 +178,8 @@ export class GameView {
   private doorways = new Map<string, Access | null>();
   private spots = new Map<string, Pt[][]>();
   private storey: Storey | null = null;
+  /** The unit that was put down last while an army is arranged. It has the buttons for other floors. */
+  private placed: string | null = null;
   private readonly dice = diceMode();
   /** The player wants to be able to take moves back. */
   private practice = recall('undo') === 'on';
@@ -183,7 +191,7 @@ export class GameView {
     this.shown = ses.state;
     this.lines = ses.state.log.length;
     this.seen = ses.state.seq;
-    wear(ses.me);
+    wear(ses.me, ses.looks && [ses.looks[0].color, ses.looks[1].color]);
     this.open = (recall('panel') ?? (innerWidth > 1500 ? 'open' : 'shut')) === 'open';
     root.innerHTML = `<div class="game">
       <div class="table"></div>
@@ -242,6 +250,8 @@ export class GameView {
       });
       this.tray = new DiceTray(root.querySelector('.tray')!, this.table, ses.me);
       this.tray.share = ses.live ?? null;
+      // Without another screen there is only one player to ask.
+      this.tray.mm = p => (ses.looks && ses.me !== null && p === other(ses.me) ? ses.looks[p].mm : diceSize());
     } catch (e) {
       console.error(e);
       report(e, true);
@@ -323,10 +333,25 @@ export class GameView {
   /** The other player's browser says what is going on there. */
   overhear(m: Live) {
     if (m.k === 'say') return this.note(m.text);
+    if (m.k === 'look') {
+      // The host may have changed the measurements while the settings are open here.
+      const unit = this.ses.mode === 'guest' && this.root.querySelector<HTMLInputElement>(`.settings-box [name=measures][value=${m.units}]`);
+      if (unit) unit.checked = true;
+      return this.tray?.resize();
+    }
     this.heard = true;
     if (m.k === 'done') { if (this.tray) this.tray.over = Math.max(this.tray.over, m.seq); }
     else if (m.k !== 'plan') this.tray?.deliver(m);
     else { this.rival = m; if (this.watching()) this.drawTable(); }
+  }
+  /** Lets the other player know if this one has changed the size of the dice or the measurements. */
+  private tellLook() {
+    const { me, looks } = this.ses;
+    if (!looks || me === null) return;
+    const now: Look = { ...looks[me], mm: diceSize(), units: measures() };
+    if (now.mm === looks[me].mm && now.units === looks[me].units) return;
+    looks[me] = now;
+    this.ses.live?.(now);
   }
   /** The other player's plan, if it is about what is on show. */
   private watching(): Plan | null {
@@ -354,7 +379,9 @@ export class GameView {
     out.rings.set(u.id, 'sel');
     if (!r.to) return;
     const path = r.bad ? null : this.routeOf(r), foe = r.act === 'charge' ? this.unit(r.at[0] ?? null) : null;
-    out.pose = { unit: u.id, to: r.to, route: path?.pts ?? null, bad: r.bad, held: r.held, far: true, lanes: path?.lanes, into: path?.into, floor: path?.floor };
+    // A unit that is being deployed has no route, only a floor.
+    const room = this.s.phase !== 'play' && r.into !== undefined && mayEnter(this.s, u, r.into) && (r.floor ?? 0) < floorsOf(this.s.terrain[r.into]) ? r : path;
+    out.pose = { unit: u.id, to: r.to, route: path?.pts ?? null, bad: r.bad, held: r.held, far: true, lanes: path?.lanes, into: room?.into, floor: room?.floor };
     if (path && !out.tape) out.tape = { pts: path.pts, text: `${r.act![0].toUpperCase()}${r.act!.slice(1)} ${path.len.toFixed(1)}"` };
     if (foe?.models.length) out.aim = { unit: u.id, at: foe.models[0] };
   }
@@ -369,7 +396,7 @@ export class GameView {
     const plan: Plan = {
       k: 'plan', seq: s.seq, unit: flag ? null : h?.unit ?? s.pending[0]?.unit ?? this.sel, to: h?.to ?? g?.to ?? null, held: !!h, bad: !!h?.bad,
       act: a?.t === 'activate' && a.action !== 'hold' ? a.action : null, at: a?.t === 'activate' && a.action === 'charge' ? [a.target] : this.picks,
-      ...(a?.t === 'activate' && 'into' in a && a.into !== undefined ? { into: a.into, ...(a.floor ? { floor: a.floor } : {}) } : {}),
+      ...((a?.t === 'activate' || a?.t === 'deploy') && 'into' in a && a.into !== undefined ? { into: a.into, ...(a.floor ? { floor: a.floor } : {}) } : {}),
     };
     const text = JSON.stringify(plan), wait = this.toldAt + TELL - performance.now();
     if (text === this.told) return;
@@ -1094,17 +1121,19 @@ export class GameView {
       this.tryBoard(p, null);
     } else this.planMove(u, p, this.unit(over));
     const g = this.ghost as Ghost | null;
-    this.held = done ? null : { unit: id, to: g?.to ?? p, bad: g ? '' : this.error };
+    this.held = done ? null : { unit: id, to: g?.to ?? p, bad: g ? '' : this.error, ...(g?.action.t === 'deploy' ? { into: g.action.into, floor: g.action.floor } : {}) };
     if (done) { this.before = null; this.draw(); } else this.drawTable();
   }
   /** Carries a unit while its army is being arranged. It stays where it is dropped, on the board or back on the shelf, even if it can't be there. */
   private arrange(u: Unit, p: Pt, done: boolean) {
     const shelf = depth(u.owner, p.y) < 0;
     this.ghost = null;
-    this.error = shelf || canDeploy(this.s, u, p) ? '' : this.whyNotDeploy();
-    if (!done) { this.held = { unit: u.id, to: p, bad: this.error }; return this.drawTable(); }
+    const at = shelf ? null : this.settle(u, p);
+    this.error = shelf || at ? '' : this.whyNotDeploy();
+    if (!done) { this.held = { unit: u.id, bad: this.error, ...(at ?? { to: p }) }; return this.drawTable(); }
     this.before = this.held = this.sel = null;
-    if (!this.error && !shelf) return this.send({ t: 'deploy', unit: u.id, to: p });
+    this.placed = u.id;
+    if (at) return this.send({ t: 'deploy', unit: u.id, ...at });
     // Dropped beside the board, it goes back to where it was.
     const stray = !shelf && inBoard(p, 0), why = this.error;
     // The game no longer counts it as placed, so it keeps nobody from its old place.
@@ -1340,10 +1369,9 @@ export class GameView {
     if (s.phase !== 'play') {
       if (hit) return false;
       if (!u || !this.canPlace(u)) return false;
-      if (!canDeploy(s, u, p)) { this.error = this.whyNotDeploy(); this.ghost = null; return true; }
-      // Nothing is final yet, so there is nothing to confirm.
-      if (arranging(s)) { this.send({ t: 'deploy', unit: u.id, to: p }); return true; }
-      this.ghost = { to: p, path: null, action: { t: 'deploy', unit: u.id, to: p }, note: 'Deploy here' };
+      const at = this.settle(u, p);
+      if (!at) { this.error = this.whyNotDeploy(); this.ghost = null; return true; }
+      this.setAt(u, at, p);
       return true;
     }
     if (s.active) {
@@ -1428,6 +1456,12 @@ export class GameView {
     const t = this.s.terrain[b], top = floorsOf(t), k = this.storey;
     if (k && k.unit === u.id && k.b === b && performance.now() < k.until) return k.f;
     if (!mayEnter(this.s, u, b)) return top;
+    if (this.s.phase !== 'play') {
+      const free = (f: number) => f < top ? this.baysOf(u, b, f).length > 0 : this.roofOf(u, b).length > 0, on = u.status === 'board' ? this.storeyOf(u, b) : null;
+      if (on !== null && free(on)) return on;
+      for (let f = 0; f < top; f++) if (free(f)) return f;
+      return top;
+    }
     const modes = this.modes(), can = (f: number) => modes.some(m => this.canReach(u, b, f, m)), here = this.storeyOf(u, b);
     if (here !== null && can(here)) return here;
     // From a roof or a floor next door it stays on the same level.
@@ -1439,6 +1473,10 @@ export class GameView {
   /** What the pointer touches at a point while a unit is being moved: a floor of a building, or null for whatever is on top there. */
   private storeyAt(p: Pt): number | null {
     const u = this.unit(this.held?.unit ?? this.sel), s = this.s;
+    if (u && this.mine && !s.pending.length && ['deploy', 'scout'].includes(s.phase) && this.canPlace(u)) {
+      const b = this.buildingAt(p), f = b === null ? 0 : this.storeyFor(u, b);
+      return b !== null && f < floorsOf(s.terrain[b]) ? f : null;
+    }
     if (!u || !this.mine || s.phase !== 'play' || s.active || s.pending.length || u.status !== 'board' || u.activated || !(this.mode || this.table?.dragging) || this.mode === 'charge' && !this.loose) return null;
     const b = this.buildingAt(p);
     if (b === null) return null;
@@ -1446,16 +1484,77 @@ export class GameView {
     return f < floorsOf(s.terrain[b]) ? f : null;
   }
 
+  /** The time to remember a chosen storey starts when the unit leaves the building, and stops when it is back in time. */
+  private recallStorey(b: number | null) {
+    const k = this.storey, now = performance.now();
+    if (k && k.b !== b && k.until === Infinity) k.until = now + REMEMBER;
+    else if (k && k.b === b && now < k.until) k.until = Infinity;
+  }
+
+  // ---- Deploying in buildings ----
+
+  private baysOf(u: Unit, b: number, f: number): Pt[][] {
+    const k = `${u.id}/${b}/${f}/bay`;
+    if (!this.spots.has(k)) this.spots.set(k, bays(this.s, u, b, f));
+    return this.spots.get(k)!;
+  }
+  /** Where the unit could be deployed on top of a building. */
+  private roofOf(u: Unit, b: number): Pt[][] {
+    const k = `${u.id}/${b}/roof`;
+    if (!this.spots.has(k)) {
+      const t = this.s.terrain[b], out: Pt[][] = [];
+      for (let x = t.x - t.hw; x <= t.x + t.hw; x += 0.25) for (let y = t.y - t.hh; y <= t.y + t.hh; y += 0.25) if (this.buildingAt({ x, y }) === b && canDeploy(this.s, u, { x, y })) out.push([{ x, y }]);
+      this.spots.set(k, out);
+    }
+    return this.spots.get(k)!;
+  }
+  private nearest(all: Pt[][], p: Pt): Pt | null {
+    const at = all.reduce<Pt | null>((n, a) => (!n || dist(a[0], p) < dist(n, p) ? a[0] : n), null);
+    return at && { x: at.x, y: at.y };
+  }
+  /** Where a unit would be deployed when it is put down at a point. In a building it goes to the closest free spot on the floor. */
+  private settle(u: Unit, p: Pt): Berth | null {
+    const b = this.s.phase === 'ambush' ? null : this.buildingAt(p);
+    this.recallStorey(b);
+    const f = b === null ? 0 : this.storeyFor(u, b);
+    if (b === null || f >= floorsOf(this.s.terrain[b])) return canDeploy(this.s, u, p) ? { to: p } : null;
+    const to = this.nearest(this.baysOf(u, b, f), p);
+    return to && { to, into: b, ...(f ? { floor: f } : {}) };
+  }
+  /** Deploys a unit at once while its army is arranged, because nothing is final yet. Otherwise it plans it, to be confirmed. */
+  private setAt(u: Unit, at: Berth, asked?: Pt) {
+    const action: Action = { t: 'deploy', unit: u.id, ...at };
+    if (arranging(this.s)) { this.placed = u.id; return this.send(action); }
+    this.ghost = { to: at.to, path: null, asked, action, note: at.into === undefined ? 'Deploy here' : `Deploy in the building, floor ${(at.floor ?? 0) + 1}` };
+  }
+  /** Puts a unit that is being deployed on another storey, as close to the same spot as it can. Tells what is in the way, or '' if it worked. */
+  private restorey(u: Unit, b: number, f: number, test = false): string {
+    const top = floorsOf(this.s.terrain[b]), from = this.ghost?.to ?? u.models[0], to = from && this.nearest(f < top ? this.baysOf(u, b, f) : this.roofOf(u, b), from);
+    if (!to) return 'No room there';
+    if (test) return '';
+    this.storey = { unit: u.id, b, f, until: Infinity };
+    this.setAt(u, { to, ...(f < top ? { into: b, ...(f ? { floor: f } : {}) } : {}) });
+    return '';
+  }
+  /** The unit that can be put on another storey while units are deployed, and where it is or would be. */
+  private lodger(): { u: Unit; b: number; f: number } | null {
+    const s = this.s, g = this.ghost;
+    if (!this.mine || this.held || (s.phase !== 'deploy' && s.phase !== 'scout')) return null;
+    const u = this.unit(arranging(s) ? this.sel ?? this.placed : this.sel), at = g?.action.t === 'deploy' ? g.action : arranging(s) && u?.status === 'board' ? { to: u.models[0], into: u.inside, floor: u.floor } : null;
+    if (!u || !at || !this.canPlace(u)) return null;
+    const b = at.into ?? this.buildingAt(at.to);
+    return b === null ? null : { u, b, f: at.into === undefined ? floorsOf(s.terrain[b]) : at.floor ?? 0 };
+  }
+
   /** Plans a move to a point: on the storey of a building that the unit would go to, or else on the ground or whatever is there. */
   private aimAt(u: Unit, p: Pt, mode: 'advance' | 'rush'): boolean {
-    const b = this.buildingAt(p), k = this.storey;
-    if (k && k.b !== b && k.until === Infinity) k.until = performance.now() + REMEMBER;
+    const b = this.buildingAt(p);
+    this.recallStorey(b);
     if (b === null) {
       // The shaded area is already worked out, so use it to rule places out quickly.
       return this.reachOf(u, mode).some(n => dist(n, p) < 1.3) && this.aimMove(u, p, mode);
     }
     const f = this.storeyFor(u, b);
-    if (k && k.b === b && performance.now() < k.until) k.until = Infinity;
     if (!this.canReach(u, b, f, mode)) return false;
     return f < floorsOf(this.s.terrain[b]) ? this.aimInto(u, b, f, mode, p) : this.aimMove(u, p, mode);
   }
@@ -1496,6 +1595,15 @@ export class GameView {
   }
   /** The buttons beside a unit that is being moved: up and down the stairs, and up the ladder. */
   private climbs(): Climb[] {
+    const l = this.lodger();
+    if (l) {
+      const top = floorsOf(this.s.terrain[l.b]), out: Climb[] = [], add = (kind: Climb['kind'], f: number) => out.push({ kind, id: `${l.b}:${f}`, why: this.restorey(l.u, l.b, f, true) });
+      if (!mayEnter(this.s, l.u, l.b)) return [];
+      if (l.f < top) add('ladder', top);
+      if (l.f + 1 < top) add('up', l.f + 1);
+      if (l.f > 0) add('down', l.f - 1);
+      return out;
+    }
     const u = this.unit(this.held?.unit ?? this.sel), g = this.ghost, s = this.s;
     if (!u || !g || g.action.t !== 'activate' || g.action.action === 'hold' || g.action.action === 'charge') return [];
     const in1 = g.action.into, on = in1 ?? this.buildingAt(g.to), out: Climb[] = [];
@@ -1581,7 +1689,10 @@ export class GameView {
       case 'home': return this.table?.home();
       case 'practice': this.practice = !this.practice; keep('undo', this.practice ? 'on' : 'off'); break;
       case 'undo': if (this.canUndo) this.ses.undo!.go(); return;
-      case 'measures': switchMeasures(); break;
+      case 'settings': return openSettings(this.q('.game'), {
+        game: true, guest: this.ses.mode === 'guest', changed: () => { this.tellLook(); if (!this.mixer.hidden) openMixer(this.mixer); this.drawTools(); },
+        resized: () => { this.tray?.resize(); this.tellLook(); },
+      });
       case 'sound': speaker.toggle(); if (!this.mixer.hidden) openMixer(this.mixer); break;
       case 'mixer': if (this.mixer.hidden) openMixer(this.mixer); else this.mixer.hidden = true; break;
       case 'mixer-reset': speaker.resetLevels(); openMixer(this.mixer); break;
@@ -1606,7 +1717,7 @@ export class GameView {
             break;
           }
           case 'into': { const r = u && this.allRooms(u).find(k => k.i === +id); if (u && r) { this.loose ||= !this.mode; this.mode = r.mode; this.error = ''; this.aimInto(u, r.i, r.path.floor ?? 0, r.mode, r.path.pts[r.path.pts.length - 1]); } break; }
-          case 'storey': { const [b, f] = id.split(':').map(Number); if (u && this.ghost && b in this.s.terrain) { this.error = ''; if (!this.changeStorey(u, b, f)) speaker.play('select'); } break; }
+          case 'storey': { const [b, f] = id.split(':').map(Number), l = this.lodger(); if (l) { this.error = ''; if (!this.restorey(l.u, b, f)) speaker.play('select'); } else if (u && this.ghost && b in this.s.terrain) { this.error = ''; if (!this.changeStorey(u, b, f)) speaker.play('select'); } break; }
           case 'aim': { const t = this.unit(id); if (u && t) this.aimCharge(u, t); break; }
           case 'confirm': if (this.ghost) return this.send(this.ghost.action); break;
           case 'cancel': return this.cancel();
@@ -1693,7 +1804,7 @@ export class GameView {
       + b('above', 'From above', 'Look straight down (T)') + b('home', 'Reset view', 'Back to your seat (R)')
       + (this.ses.undo ? `<span class="pair">${b('practice', `Undo: ${this.practice ? 'On' : 'Off'}`, 'For learning and testing: lets you take your moves back')}${this.practice ? `<button data-act="undo" title="Take back your last move, and what the computer did after it (Ctrl+Z)" ${this.canUndo ? '' : 'disabled'}>Take back</button>` : ''}</span>` : '')
       + `<span class="pair sound"><button data-act="sound" class="icon" title="${speaker.muted ? 'Turn the sound on' : 'Turn the sound off'}" aria-label="Mute sound" aria-pressed="${speaker.muted}">${speaker.muted ? HUSH : LOUD}</button><button data-act="mixer" class="icon" title="Sound levels" aria-label="Sound levels" aria-expanded="${!this.mixer.hidden}">${SLIDERS}</button></span>`
-      + b('measures', `Units: ${measures() === 'cm' ? 'cm' : 'inches'}`, `Show distances in ${measures() === 'cm' ? 'inches' : 'centimetres'}`)
+      + b('settings', 'Settings', 'Dice size, inches or centimetres, sound and more')
       + `<details class="keys"><summary>Controls</summary><dl><dt>Drag a unit</dt><dd>Move or deploy it</dd><dt>${MARK.ranged}</dt><dd>Could be shot from there</dd><dt>${MARK.melee}</dt><dd>Could be charged instead</dd><dt class="acted">${TICK}</dt><dd>Has acted this round</dd><dt>Drag the table</dt><dd>Turn</dd>
         <dt>Right-drag, WASD</dt><dd>Slide</dd><dt>Right-click while dragging</dt><dd>Put it back</dd><dt>Wheel, pinch</dt><dd>Zoom</dd><dt>Q and E</dt><dd>Turn</dd><dt>Space</dt><dd>Throw dice, or skip</dd></dl></details>`);
   }
@@ -1737,7 +1848,7 @@ export class GameView {
       else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
       else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && k.status === 'board' && !k.activated)) rings.set(k.id, 'can');
     }
-    const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray, climbs: [] };
+    const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray, climbs: [], climber: null };
     if (s.phase === 'objectives' && !counting(s)) out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
     if (this.mine && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
       out.threats = this.threats(u, h, g);
@@ -1769,13 +1880,14 @@ export class GameView {
     if (r) this.showPlan(out, r);
     const id = (h?.unit === OBJECTIVE ? null : h?.unit) ?? (g && g.action.t !== 'objective' ? s.pending[0]?.unit ?? this.sel : null), mover = this.unit(id);
     if (mover) {
-      const to = h?.to ?? g!.to, from = mover.models[0];
-      out.pose = { unit: mover.id, to, route: g?.path?.pts ?? null, bad: !!h?.bad, held: !!h, lanes: g?.path?.lanes, into: g?.path?.into, floor: g?.path?.floor };
+      const to = h?.to ?? g!.to, from = mover.models[0], put = h ?? (g?.action.t === 'deploy' ? g.action : null);
+      out.pose = { unit: mover.id, to, route: g?.path?.pts ?? null, bad: !!h?.bad, held: !!h, lanes: g?.path?.lanes, into: g?.path?.into ?? put?.into, floor: g?.path?.floor ?? put?.floor };
       out.climbs = this.climbs();
+      out.climber = mover.id;
       if (h?.bad) out.tape = { pts: [from ?? to, to], text: h.bad, bad: true, taut: true };
       else if (g && from) out.tape = { pts: g.path?.pts ?? [from, to], text: g.note };
       if (g && this.mode === 'charge' && this.look) { const t = this.unit(this.look); if (t?.models.length) out.aim = { unit: mover.id, at: t.models[0] }; }
-    }
+    } else if (this.lodger()) { out.climbs = this.climbs(); out.climber = this.lodger()!.u.id; }
     return out;
   }
   /** Everywhere an objective could go. */

@@ -1,4 +1,5 @@
 import { Body, Box, type ContactEquation, ContactMaterial, GSSolver, Material, NaiveBroadphase, Plane, Quaternion as Q, Vec3, World } from 'cannon-es';
+import { DICE_MM } from '../../net/live';
 import { Quaternion, Vector3 } from 'three';
 import { BOARD } from '../../engine/types';
 
@@ -24,6 +25,23 @@ export function mould(aspect: number) {
   const k = 1.014 / Math.max(0.75, Math.min(3, aspect)), b = 0.6 * k - 0.6;
   TRAY.w = (Math.sqrt(b * b + 4 * k * SPACE) - b) / (2 * k);
   TRAY.d = SPACE / TRAY.w;
+}
+/** The size of dice in the tray, in die widths, when each is `mm` across. Mini and usual dice always fit. Bigger ones shrink until all of them have room to roll. */
+export function trayDie(n: number, mm: number): number {
+  const usual = n > 8 ? 0.78 : 1;
+  return Math.min(usual * mm / DICE_MM.normal, Math.max(usual, Math.sqrt(36 / n)));
+}
+/** The same over the battlefield, in inches. All dice are bigger there than real ones, so that they can be read from the player's seat. */
+export function boardDie(n: number, mm: number): number {
+  const usual = n > 16 ? 1 : 1.25;
+  return Math.min(usual * mm / DICE_MM.normal, Math.max(usual, Math.sqrt(64 / n)));
+}
+/** The size that these dice get once they are sorted, so that they stay in their boxes. */
+export function sortedSize(values: number[], size: number): number {
+  const most = Math.max(...[1, 2, 3, 4, 5, 6].map(v => values.filter(x => x === v).length)), col = TRAY.w / 6 - 0.2, deep = TRAY.d - 0.2;
+  let s = Math.min(size, Math.max(1, col / 1.1));
+  while (s > 1 && Math.max(1, Math.floor(col / (s * 1.1))) * Math.floor(deep / (s * 1.1)) < most) s = Math.max(1, s - 0.05);
+  return s;
 }
 const TICK = 1 / 60, LONGEST = 300, LONGEST_BOARD = 320;
 /** Frames over which a thrown die gets its extra turn. */
@@ -72,7 +90,7 @@ export interface Knock { frame: number; speed: number; die: boolean; x: number; 
 export function pile(n: number, size: number): Vector3[] {
   const cols = Math.min(5, Math.ceil(Math.cbrt(n * 1.6))), rows = Math.min(4, Math.ceil(n / cols / 2) || 1);
   return Array.from({ length: n }, (_, i) => new Vector3(
-    -TRAY.w / 2 + 1.3 + (i % cols) * size * 1.12, 1 + Math.floor(i / (cols * rows)) * size * 1.12, (Math.floor(i / cols) % rows - (rows - 1) / 2) * size * 1.12));
+    -TRAY.w / 2 + Math.max(1.3, size * 0.5 + 0.6) + (i % cols) * size * 1.12, Math.max(1, size * 0.7) + Math.floor(i / (cols * rows)) * size * 1.12, (Math.floor(i / cols) % rows - (rows - 1) / 2) * size * 1.12));
 }
 
 export interface TrailPoint { x: number; y: number; t: number }
@@ -320,13 +338,14 @@ export class Dice {
   }
 
   /**
-   * The same, but if dice end up leaning on something it tries again, up to three times, and keeps the tidiest throw. The physics
-   * never looks at `values`, so that can't favour any number.
+   * The same, but if dice end up leaning on something it tries again, up to three times, and keeps the tidiest throw. Big dice
+   * have less room to lie flat in the tray, so they get more goes. The physics never looks at `values`, so that can't favour any number.
    */
   toss(values: number[], to: { x: number; z: number }, last = false, wild = false): Throw {
     const back = this.mark(), go = () => this.fling(values, to, last, wild);
     let best = go();
-    for (let i = 0; i < 2 && best.bad.size && values.length <= FEW; i++) { back(); const t = go(); if (t.bad.size < best.bad.size) best = t; }
+    const more = !this.arena && this.size > 1 ? Math.max(2, Math.min(9, Math.floor(54 / values.length))) : 2;
+    for (let i = 0; i < more && best.bad.size && values.length <= FEW; i++) { back(); const t = go(); if (t.bad.size < best.bad.size) best = t; }
     return best;
   }
 

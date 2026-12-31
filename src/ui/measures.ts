@@ -6,6 +6,11 @@ import { keep, recall } from './dom';
  */
 export type Measures = 'in' | 'cm';
 export const measures = (): Measures => (recall('measures') === 'cm' ? 'cm' : 'in');
+/** The host's choice, which counts for both players of an online match. */
+let hosted: Measures | null = null;
+export const inForce = (): Measures => hosted ?? measures();
+/** Follows the host for as long as the match lasts. `null` goes back to this player's own choice. */
+export function followHost(m: Measures | null) { if (m === hosted) return; hosted = m; applyMeasures(); }
 /** Centimetres to an inch, as most tabletop games have it. */
 const CM = 2.5;
 
@@ -45,9 +50,9 @@ const watcher = typeof MutationObserver === 'undefined' ? null : new MutationObs
 });
 /** Starts to follow the setting. Called once, and whenever it changes. */
 export function applyMeasures() {
-  const on = measures() === 'cm';
+  const on = inForce() === 'cm';
   watcher?.disconnect();
   convert(document.body, on);
   if (on) watcher?.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }
-export function switchMeasures() { keep('measures', measures() === 'cm' ? 'in' : 'cm'); applyMeasures(); }
+export function setMeasures(m: Measures) { keep('measures', m); applyMeasures(); }

@@ -178,7 +178,8 @@ export type Action =
   /** How many objectives there will be: `n`, or null to roll for it. */
   | { t: 'markers'; n: number | null }
   | { t: 'objective'; to: Pt }
-  | { t: 'deploy'; unit: string; to: Pt }
+  /** `into` and `floor` as in `activate`. */
+  | { t: 'deploy'; unit: string; to: Pt; into?: number; floor?: number }
   | { t: 'reserve'; unit: string }
   /** While arranging: back to the shelf, and done arranging. */
   | { t: 'recall'; unit: string }
