@@ -2,12 +2,13 @@
 
 Miniatures, ruins, tall platforms, woods and rubble are by [dutchmogul](https://www.thingiverse.com/dutchmogul/designs) (Arian Croft,
 Ill Gotten Games), the mines by gametree3d and the containers after a design by phrxmd. All are from Thingiverse and changed for this
-game. Low platforms are drawn in code, and so are plain stand-ins for files that are missing.
+game. Wooden platforms are drawn in code, and so are plain stand-ins for files that are missing.
 
 | Licence | Models | Conditions |
 | --- | --- | --- |
 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) | All except those below | Credit, non-commercial, share our versions under the same licence |
-| [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) | Ruins, mines | Credit, non-commercial |
+| [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | `juggernaut` | Credit |
+| [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) | Ruins (`ruin-*`), mines | Credit, non-commercial |
 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Containers | Credit phrxmd and gundyboyz (whose [CC BY 3.0 design](https://www.thingiverse.com/thing:1392128) it builds on), share our versions under the same licence |
 
 The files here are shared under those same licences. Players see the credit at the bottom of the main menu, made from `sources.json`. If you
@@ -27,17 +28,50 @@ add a model, check its licence first: some dutchmogul designs are NoDerivatives 
 | `goblin` | scrap-a scrap-b | [Space Goblin Junker Crew (28mm/32mm scale)](https://www.thingiverse.com/thing:3292774) | BY-NC-SA | 3 | 29 x 27 x 19 mm; 18 x 28 x 19 mm; 25 x 25 x 15 mm |
 | `scav` | longshot | [Tunnel Scav (18mm scale)](https://www.thingiverse.com/thing:2199266) | BY-NC-SA | 1 | 27 x 32 x 12 mm |
 | `repairmech` | hauler | [Repair Mech (15mm scale)](https://www.thingiverse.com/thing:1700984) | BY-NC-SA | 1 | 25 x 23 x 27 mm |
+| `pontiff` | elder | [Mytoan Psycho-Pontiff (15mm scale)](https://www.thingiverse.com/thing:1596387) | BY-NC-SA | 1 | 20 x 29 x 17 mm |
+| `understrider` | rootbeast | [Mytoan Understrider (15mm scale)](https://www.thingiverse.com/thing:1596655) | BY-NC-SA | 1 | 26 x 39 x 24 mm |
+| `witch` | corsair | [New Dominion: Mytho-Resistance Cell](https://www.thingiverse.com/thing:6853466) | BY-NC-SA | 1 | 24 x 37 x 13 mm |
+| `colonist` | deck-a deck-b | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 3 | 19 x 30 x 8 mm; 16 x 31 x 8 mm; 21 x 31 x 9 mm |
+| `trader` | forgemaster | [New Dominion: Mytho-Resistance Cell](https://www.thingiverse.com/thing:6853466) | BY-NC-SA | 1 | 38 x 27 x 16 mm |
+| `warbot` | piston-a piston-b | [Robotic Soldier (28mm/Heroic scale)](https://www.thingiverse.com/thing:2508150) | BY-NC-SA | 1 | 38 x 34 x 17 mm |
+| `cipher` | crucible | [New Dominion Strike Team](https://www.thingiverse.com/thing:7349110) | BY-NC-SA | 1 | 25 x 33 x 22 mm |
+| `tikbalang` | packlord | [New Dominion: Tikbalang Mytho-Resistance Agent](https://www.thingiverse.com/thing:6847148) | BY-NC-SA | 1 | 35 x 37 x 14 mm |
+| `marauder` | mane-a mane-b | [Darkwood Marauder (18mm scale)](https://www.thingiverse.com/thing:1675051) | BY-NC-SA | 1 | 20 x 30 x 15 mm |
+| `stalker` | mane-a mane-b | [Darkwood Stalker (18mm scale)](https://www.thingiverse.com/thing:1675045) | BY-NC-SA | 1 | 18 x 33 x 20 mm |
+| `juggernaut` | bonecaller | [Darkwood Juggernaut (18mm scale)](https://www.thingiverse.com/thing:1675056) | BY | 1 | 35 x 31 x 16 mm |
+| `minotaur` | mauler | [Minotaur (18mm scale)](https://www.thingiverse.com/thing:1355923) | BY-NC-SA | 1 | 33 x 38 x 15 mm |
+| `draugr` | prior | [Draugr (18mm scale)](https://www.thingiverse.com/thing:1318203) | BY-NC-SA | 1 | 42 x 35 x 15 mm |
+| `bonesuit` | rusted-a rusted-b | [Armored Skeletal Zeta-Reticulan Minion](https://www.thingiverse.com/thing:4460520) | BY-NC-SA | 1 | 27 x 33 x 19 mm |
+| `bonesuit-b` | rusted-a rusted-b | [Armored Skeletal Zeta-Reticulan Minion](https://www.thingiverse.com/thing:4476324) | BY-NC-SA | 1 | 23 x 31 x 23 mm |
+| `arcanist` | chanter | [Dominion Arcanist Mark-V (18mm scale)](https://www.thingiverse.com/thing:1415109) | BY-NC-SA | 1 | 28 x 35 x 16 mm |
+| `commander` | marshal | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 36 x 33 x 19 mm |
+| `blade` | storm | [New Dominion Strike Team](https://www.thingiverse.com/thing:7349110) | BY-NC-SA | 1 | 37 x 41 x 22 mm |
+| `spacer` | rifle | [New Dominion Strike Team](https://www.thingiverse.com/thing:7349110) | BY-NC-SA | 1 | 15 x 38 x 13 mm |
+| `kneeler` | far | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 20 x 26 x 15 mm |
+| `hardsuit` | siege | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 42 x 34 x 22 mm |
 | `ruin` | ruin | ["Bizarrchitecture" Arcane Ruins (15mm scale base set)](https://www.thingiverse.com/thing:1535920) | BY-NC | 5 | 8.1 x 4.4 x 5.7 in; 4.3 x 3.6 x 4.3 in; 7.6 x 3.9 x 4.4 in; 7.3 x 3.3 x 4.4 in; 7.6 x 1.3 x 4.3 in |
 | `hab` | tower | [Modular Hab Units](https://www.thingiverse.com/thing:7317406) | BY-NC-SA | 1 | 4.8 x 4.0 x 6.9 in |
 | `flora` | woods | [Alien Flora series 3 (any scale)](https://www.thingiverse.com/thing:3052978) | BY-NC-SA | 4 | 2.3 x 3.2 x 2.3 in; 1.6 x 1.6 x 1.6 in; 0.9 x 2.0 x 0.9 in; 1.5 x 1.9 x 1.4 in |
 | `rubble` | rubble | [Delving Decor: Rocky Rubble (28mm/Heroic scale)](https://www.thingiverse.com/thing:2366953) | BY-NC-SA | 4 | 1.6 x 0.4 x 1.3 in; 1.5 x 0.3 x 1.3 in; 1.3 x 0.4 x 1.2 in; 1.7 x 0.1 x 1.1 in |
+| `pine` | woods | [Wilderscape: Evergreen Tree](https://www.thingiverse.com/thing:6635421) | BY-NC-SA | 1 | 1.8 x 3.6 x 1.7 in |
+| `tree` | woods | [ScatterBlocks: Tree (28mm/Heroic scale)](https://www.thingiverse.com/thing:2890122) | BY-NC-SA | 1 | 1.8 x 3.4 x 1.2 in |
+| `rock` | block | [Alien Rock Formations](https://www.thingiverse.com/thing:4335048) | BY-NC-SA | 2 | 1.8 x 4.1 x 1.8 in; 2.4 x 4.3 x 2.4 in |
+| `crag` | block | [Large Rock Formation](https://www.thingiverse.com/thing:4293845) | BY-NC-SA | 1 | 3.8 x 3.5 x 3.2 in |
+| `monolith` | block | [Alien Monolith](https://www.thingiverse.com/thing:6571711) | BY-NC-SA | 1 | 3.8 x 3.8 x 2.4 in |
+| `robot` | block | [Partially-Buried Giant Robot](https://www.thingiverse.com/thing:4745557) | BY-NC-SA | 1 | 3.6 x 3.3 x 3.2 in |
+| `saucer` | block | [Downed Necrosaucer](https://www.thingiverse.com/thing:4490210) | BY-NC-SA | 1 | 4.3 x 1.8 x 4.9 in |
+| `tanks` | block | [Chemical Tanks](https://www.thingiverse.com/thing:4331819) | BY-NC-SA | 1 | 3.9 x 2.3 x 1.4 in |
+| `wall` | block | [ScatterBlocks: Sci-Fi Starter Set](https://www.thingiverse.com/thing:5908561) | BY-NC-SA | 1 | 4.3 x 2.2 x 1.0 in |
+| `deck` | high | [ScatterBlocks: Sci-Fi Starter Set](https://www.thingiverse.com/thing:5908561) | BY-NC-SA | 1 | 3.0 x 2.0 x 2.0 in |
+| `chapel` | ruin | [ScatterBlocks: Sci-Fi Starter Set](https://www.thingiverse.com/thing:5908561) | BY-NC-SA | 1 | 4.7 x 3.4 x 5.8 in |
+| `shell` | ruin | [Modular Sci-Fi Hab Unit (Standard Scale)](https://www.thingiverse.com/thing:4114430) | BY-NC-SA | 1 | 5.9 x 2.5 x 4.5 in |
 | `container` | high | [Customizable shipping container](https://www.thingiverse.com/thing:3917567) by phrxmd | BY-SA | 5 | 4, 5, 6 or 7 x 2 x 1.5 in; 3 x 2 x 3 in |
 | `mine` | mines | [Generic Wargame - Mines](https://www.thingiverse.com/thing:2775127) by gametree3d | BY-NC | 3 | 15 x 5 x 16 mm; 14 x 3 x 14 mm; 14 x 2 x 14 mm |
 
 | File | What it is |
 | --- | --- |
 | `sources.json` | Page, licence, files, size and conversion settings of every model. The converter and the credits read it |
-| `scripts/models/convert.py` | STL to small OBJ: turns, slices off the base, stacks, scales, centres, simplifies, measures |
+| `scripts/models/convert.py` | STL to small OBJ: turns, slices off the base, stacks (`stack`), assembles kits (`join`), scales, centres, simplifies, measures |
 | `scripts/models/container.py` | Builds the containers from measurements, without an STL |
 | `scripts/models/render.py` | Draws STL or OBJ files to a PNG from four sides, to check them |
 
@@ -50,6 +84,10 @@ add a model, check its licence first: some dutchmogul designs are NoDerivatives 
 - Terrain: origin in the middle of the outline. The game turns pieces by quarter turns and mirrors ruins.
 - **Ruins:** doorways are 27 mm wide so that a 25 mm base fits. `ruin-b` is only the upper storey of its building: the opening in the
   ground floor is too narrow for a group or a 50 mm base.
+- **Chapel and shell:** the chapel is joined from three wall pieces, large enough for a medium base to pass its arch. The shell is half of a hab (the page's
+  `Split_SideB`, on purpose): groups could be put into the whole one but not get out.
+- **Landmarks:** solid, with their size and height in `LANDMARKS` (`src/engine/terrain.ts`). A round one has the average of its width and depth.
+- **Deck:** printed upside down, so it is turned over. The game fits as many as it needs onto a platform and stretches them a little.
 - **Containers:** `container-<length>x<width>.obj` in inches, doors at +X. The page's STL is an open show model with rooms inside, so `container.py`
   builds closed ones by the same plan. If `makeTerrain` gets new container sizes, add them to `SIZES` and run it; a test compares the two. The fourth
   number of each point is its shade, because walls, frame and grooves touch and can't be told apart by position.
@@ -60,7 +98,7 @@ add a model, check its licence first: some dutchmogul designs are NoDerivatives 
 ## Adding or changing a model
 
 1. **Download by hand**, in a browser: Thingiverse answers scripts with a 403 that says robots and scraping aren't allowed. "Download as a guest" works
-   without an account. Never commit an STL or a zip; `RAW/` and both file types are ignored by git. Skip `Split` files, they are cut in half for printing.
+   without an account. Never commit an STL or a zip; `RAW/` and both file types are ignored by git. Skip `Split` and `PreSupported` files, they are cut in half or stand on supports for printing.
 2. Set up Python once, outside the project (3.12 worked):
    `python -m venv venv`, then `venv/Scripts/python -m pip install --only-binary :all: numpy scipy pymeshlab fast-simplification`
 3. Draw the STLs with `render.py`, and fill in `sources.json`. Bases are about 2 mm thick; a thin disc left under the feet means `cut` is a little too low.

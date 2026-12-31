@@ -41,8 +41,10 @@ Choose one when you start or host a game. A rematch uses the same choice.
 - **Container yard**: open lanes between containers, with two towers in the middle.
 - **Overgrown quarter**: ruins and fungal woods, with few long shots.
 - **High terraces**: houses with roofs at 2", 4" and 6". Climb from storey to storey, or jump across the street.
+- **Pine ridge**: dark woods and tall rocks around an alien monolith.
+- **Crash site**: a crashed saucer between chemical tanks, empty housing and steel platforms.
 
-Units can climb on containers and platforms, shoot from them and jump between them. Only the walls of ruins are solid.
+Units can climb on containers and platforms, shoot from them and jump between them. Landmarks (rocks, wrecks, tanks and thick walls) and the walls of ruins are solid.
 
 ## The table
 

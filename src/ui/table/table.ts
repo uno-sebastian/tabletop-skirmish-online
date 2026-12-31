@@ -149,6 +149,19 @@ const GROUNDS: Record<string, Ground> = {
       }
     },
   },
+  ridge: { base: '#6a6f55', light: '148,152,108', dark: '44,50,34', grid: 'rgba(24,28,16,.22)' },
+  wreck: {
+    base: '#8f755c', light: '196,166,130', dark: '58,44,36', grid: 'rgba(34,24,16,.28)',
+    // The saucer burned the ground where it slid to a stop.
+    extra: (g, k) => {
+      const at = BOARD / 2 * k;
+      g.save(); g.translate(at, at); g.rotate(-0.6); g.scale(2.6, 1);
+      const f = g.createRadialGradient(0, 0, 0, 0, 0, 5.5 * k);
+      f.addColorStop(0, 'rgba(24,18,16,.75)'); f.addColorStop(0.5, 'rgba(34,24,20,.45)'); f.addColorStop(1, 'rgba(34,24,20,0)');
+      g.fillStyle = f; g.fillRect(-6 * k, -6 * k, 12 * k, 12 * k);
+      g.restore();
+    },
+  },
   quarter: {
     base: '#666b4e', light: '142,150,98', dark: '40,50,34', grid: 'rgba(24,28,16,.2)',
     // What is left of the paving.

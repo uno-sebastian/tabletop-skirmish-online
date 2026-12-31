@@ -65,6 +65,19 @@ def pile(parts, top):
     return np.c_[v[:, 0], np.minimum(v[:, 1], top), v[:, 2]], np.vstack(fs)
 
 
+def assemble(parts):
+    """Puts a kit together: turns each part around its `pivot` and moves that point to `at`. Angles in degrees, pitch first."""
+    vs, fs, n = [], [], 0
+    for v, f, how in parts:
+        p, y = np.radians(how.get('pitch', 0)), np.radians(how.get('yaw', 0))
+        q = v - how['pivot']
+        q = np.c_[q[:, 0], q[:, 1] * np.cos(p) + q[:, 2] * np.sin(p), q[:, 2] * np.cos(p) - q[:, 1] * np.sin(p)]
+        vs.append(np.c_[q[:, 0] * np.cos(y) + q[:, 2] * np.sin(y), q[:, 1], q[:, 2] * np.cos(y) - q[:, 0] * np.sin(y)] + how['at'])
+        fs.append(f + n)
+        n += len(v)
+    return np.vstack(vs), np.vstack(fs)
+
+
 def shrink(v, f, want, careful, flat):
     if len(f) <= want:
         return v, f
@@ -80,7 +93,8 @@ def shrink(v, f, want, careful, flat):
     for agg in (5, 6, 7, 7, 8, 8, 9):
         if len(g) > want * 1.03:
             w, g = fs.simplify(w, g, target_count=want, agg=agg)
-    return w.astype('f8'), g
+    # It gets stuck on pieces made of very many small parts, such as the needles of a tree.
+    return shrink(w.astype('f8'), tidy(g), want, True, flat) if len(g) > want * 1.1 else (w.astype('f8'), g)
 
 
 def sample(v, f, n):
@@ -110,6 +124,10 @@ def main():
         if 'stack' in m and len(ready) == len(m['files']):
             part = {name: (v, f) for name, v, f in ready}
             ready = [(m['stack']['name'], *pile([(*part[n], y) for n, y in m['stack']['parts']], m['stack']['top']))]
+        if 'join' in m:
+            if len(ready) < len(m['files']):
+                continue
+            ready = [(m['join']['name'], *assemble([(v, f, m['join']['parts'][name]) for name, v, f in ready]))]
         if 'split' in m and ready:
             _, v, f = ready[0]
             x = v[f][:, :, 0].mean(1)
@@ -122,7 +140,7 @@ def main():
             low = v[v[:, 1] < v[:, 1].min() + 1.5] if mini else v
             mid = (low.min(0) + low.max(0)) / 2
             v = v - [mid[0], v[:, 1].min(), mid[2]]
-            w, g = shrink(v, f, m['tris'], mini or m['kind'] in ('ruin', 'tower', 'mines'), not mini)
+            w, g = shrink(v, f, m['tris'], mini or m['kind'] in ('ruin', 'tower', 'mines', 'block', 'high'), not mini)
             w[:, 1] -= w[:, 1].min()
             u, inv = np.unique(tidy(g), return_inverse=True)
             w, g = w[u].round(3), inv.reshape(-1, 3)

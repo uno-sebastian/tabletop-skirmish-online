@@ -905,6 +905,21 @@ test('choose a map with the mouse or the keyboard, and keep it after a reload', 
   clean();
 });
 
+for (const [name, own] of [['Pine ridge', 'Pine woods'], ['Crash site', 'Container']]) test(`${name} is previewed in its place in the list, and opens with its landmarks`, async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  const card = page.locator('.maps label', { hasText: name }), outer = (await card.boundingBox())!, plan = (await card.locator('.plan').boundingBox())!;
+  expect(plan.x).toBeGreaterThan(outer.x); expect(plan.y).toBeGreaterThan(outer.y);
+  expect(plan.x + plan.width).toBeLessThan(outer.x + outer.width / 2); expect(plan.y + plan.height).toBeLessThan(outer.y + outer.height);
+  await card.click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await begin(page);
+  await expect(page.locator('.legend')).toContainText('Landmark');
+  await expect(page.locator('.legend')).toContainText(own);
+  await page.locator('.table[data-ready]').waitFor();
+  clean();
+});
 test('pointing at a spell explains the spell, not its tokens', async ({ page }) => {
   const clean = strict(page);
   await meet(page, { '0-0': [40, 44], '1-0': [24, 20, 3], '0-1': [24, 30] }, [], 1, 'hotseat');

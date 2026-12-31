@@ -8,7 +8,7 @@ import { BUILTIN } from '../../src/data/teams';
 import { containerOf } from '../../src/ui/table/assets';
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
 import { tops } from '../../src/ui/table/tops';
-import { RUINS, TOWERS, container, isContainer, makeTerrain, wallsOf } from '../../src/engine/terrain';
+import { DECK, LANDMARKS, PINES, RUINS, TOWERS, container, isContainer, makeTerrain, wallsOf } from '../../src/engine/terrain';
 import { WALLS } from '../../src/engine/walls';
 import { trace } from '../../scripts/trace';
 import type { GameState } from '../../src/engine/types';
@@ -112,6 +112,16 @@ describe('buildings', () => {
       expect(Math.abs(half(1) - hw), f).toBeLessThan(0.03);
       expect(Math.abs(half(3) - hh), f).toBeLessThan(0.03);
     }
+  });
+  test('landmarks are as large in the rules as their models', () => {
+    for (const [f, l] of Object.entries(LANDMARKS)) {
+      const v = readFileSync(file(f), 'utf8').split('\n').filter(k => k.startsWith('v ')).map(k => k.split(' ').map(Number));
+      const size = (i: number) => (Math.max(...v.map(p => p[i])) - Math.min(...v.map(p => p[i]))) / 25.4, x = size(1) / 2, z = size(3) / 2;
+      expect(Math.abs(size(2) - l.h), f).toBeLessThan(0.03);
+      if (l.round) expect(Math.abs((x + z) / 2 - l.hw), f).toBeLessThan(0.05);
+      else { expect(Math.abs(x - l.hw), f).toBeLessThan(0.03); expect(Math.abs(z - l.hh), f).toBeLessThan(0.03); }
+    }
+    for (const f of [DECK, PINES]) expect(existsSync(file(f)), f).toBe(true);
   });
   test('the walls in the rules are the walls of the models', () => {
     // If this fails, a model has changed: run `npm run walls`.

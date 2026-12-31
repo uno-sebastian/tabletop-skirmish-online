@@ -12,4 +12,4 @@
   screen, which took 22.8 to 23.8 s in 6 runs on 2026-12-30, even with fewer dice. Find out what takes so long, or start closer to the loss.
   Its twin without a scream has the same limit.
 
-Plans for the AIs are in `docs/ai-roadmap.md`.
+Plans for the AIs are in `docs/ai-roadmap.md`, and for a smaller download in `docs/next.md`.

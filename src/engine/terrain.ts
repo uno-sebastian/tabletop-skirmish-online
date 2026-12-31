@@ -7,9 +7,29 @@ const CONTAINER = 'container';
 export const container = (x: number, y: number, hw: number, hh: number): Terrain => ({ kind: 'high', x, y, hw, hh, h: 2, art: CONTAINER });
 export const isContainer = (t: Terrain) => t.kind === 'high' && t.art === CONTAINER;
 
-export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container', { name: string; text: string }> = {
+/** What platforms and woods look like if not the usual way. */
+export const DECK = 'deck', PINES = 'pine';
+
+/**
+ * Solid pieces that nobody can enter: half-sizes and height in inches, the real ones of the files in `src/models/terrain`. Round ones
+ * have a radius instead, about the middle between their widest and narrowest side.
+ */
+export const LANDMARKS: Record<string, { name: string; hw: number; hh: number; h: number; round?: boolean }> = {
+  'rock-a': { name: 'Rock pillar', hw: 0.9, hh: 0.9, h: 4.09, round: true }, 'rock-b': { name: 'Rock pillar', hw: 1.2, hh: 1.2, h: 4.29, round: true },
+  crag: { name: 'Crag', hw: 1.75, hh: 1.75, h: 3.54, round: true }, monolith: { name: 'Alien monolith', hw: 1.89, hh: 1.19, h: 3.83 },
+  robot: { name: 'Buried robot', hw: 1.7, hh: 1.7, h: 3.28, round: true }, saucer: { name: 'Crashed saucer', hw: 2.3, hh: 2.3, h: 1.83, round: true },
+  tanks: { name: 'Chemical tanks', hw: 1.96, hh: 0.68, h: 2.33 }, wall: { name: 'Gothic wall', hw: 2.17, hh: 0.48, h: 2.17 },
+};
+export const landmark = (art: string, x: number, y: number, turn = 0): Terrain => {
+  const { hw, hh, h, round } = LANDMARKS[art];
+  return { kind: 'block', x, y, ...(turn % 2 ? { hw: hh, hh: hw } : { hw, hh }), h, ...(round ? { round } : {}), art, turn };
+};
+
+export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container' | 'pines' | 'landmark', { name: string; text: string }> = {
   container: { name: 'Container', text: 'Climb on top for its height in movement. Stops line of sight between units on the ground' },
   woods: { name: 'Fungal woods', text: 'Cover, difficult; no sight through' },
+  pines: { name: 'Pine woods', text: 'Cover, difficult; no sight through' },
+  landmark: { name: 'Landmark', text: 'Solid: go around it. Stops line of sight, except from higher up' },
   ruin: { name: 'Ruins', text: 'Cover inside. Standing walls stop movement and line of sight' },
   rubble: { name: 'Rubble', text: 'Difficult ground' },
   mines: { name: 'Minefield', text: 'Dangerous ground' },
@@ -17,9 +37,12 @@ export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container', {
 };
 /** What to tell players about a piece. The kind may come from another player. */
 export const infoOf = (t: Terrain) => {
-  const k = isContainer(t) ? CONTAINER : t.kind;
+  const k = isContainer(t) ? CONTAINER : t.kind === 'block' ? 'landmark' : t.kind === 'woods' && t.art === PINES ? 'pines' : t.kind;
   return Object.hasOwn(TERRAIN_INFO, k) ? TERRAIN_INFO[k as keyof typeof TERRAIN_INFO] : null;
 };
+
+/** What this very piece is called. */
+export const nameOf = (t: Terrain) => (t.kind === 'block' && t.art && Object.hasOwn(LANDMARKS, t.art) ? LANDMARKS[t.art].name : infoOf(t)?.name ?? '');
 
 /**
  * The building models, as half-sizes in inches before turning. These are the real sizes of the files in
@@ -27,6 +50,7 @@ export const infoOf = (t: Terrain) => {
  */
 export const RUINS: Record<string, [number, number]> = {
   'ruin-a': [4.03, 2.85], 'ruin-b': [2.17, 2.15], 'ruin-c': [3.81, 2.18], 'ruin-d': [3.63, 2.18], 'ruin-e': [3.8, 2.17],
+  chapel: [2.36, 2.90], shell: [2.93, 2.25],
 };
 /** Whatever rises above this is a wall, in inches from the table: one inch above the floorboards, which are about 1/8" thick. */
 export const STEP = 1.13;
@@ -66,12 +90,12 @@ function split(t: Terrain): Terrain[] {
 }
 
 /**
- * Up to 26 pieces, mirrored through the board centre. A symmetric board makes choosing a
+ * Up to 28 pieces, mirrored through the board centre. A symmetric board makes choosing a
  * table edge meaningless, so the engine can fix player 1 to the bottom edge.
  */
 export function makeTerrain(s: { rng: number }): Terrain[] {
   const out: Terrain[] = [];
-  const plan: (Exclude<TerrainKind, 'block'> | 'twin' | 'container')[] = ['twin', 'ruin', 'ruin', 'high', 'container', 'container', 'container', 'container', 'woods', 'woods', 'rubble', 'mines'];
+  const plan: (TerrainKind | 'twin' | 'container')[] = ['twin', 'ruin', 'ruin', 'high', 'container', 'container', 'container', 'container', 'woods', 'woods', 'block', 'rubble', 'mines'];
   const r = (a: number, b: number) => Math.round((a + rand(s) * (b - a)) * 2) / 2;
   const apart = (a: Terrain, b: Terrain, g: number) =>
     Math.abs(a.x - b.x) > a.hw + b.hw + g || Math.abs(a.y - b.y) > a.hh + b.hh + g;
@@ -80,7 +104,9 @@ export function makeTerrain(s: { rng: number }): Terrain[] {
 
   for (const kind of plan) {
     // Chosen once per piece: picking again on every try would favour small ruins.
-    const art = kind === 'twin' ? pick(TOWERS) : kind === 'ruin' ? pick(Object.keys(RUINS)) : undefined;
+    const art = kind === 'twin' ? pick(TOWERS) : kind === 'ruin' ? pick(Object.keys(RUINS)) : kind === 'block' ? pick(Object.keys(LANDMARKS)) : undefined;
+    // These only look different.
+    const look = kind === 'high' && rand(s) < 0.5 ? DECK : kind === 'woods' && rand(s) < 0.5 ? PINES : undefined;
     for (let tries = 0; tries < 400; tries++) {
       let hw: number, hh: number, round = false;
       if (kind === 'container') {
@@ -95,12 +121,13 @@ export function makeTerrain(s: { rng: number }): Terrain[] {
       if (art) {
         turn = Math.floor(rand(s) * 4);
         // Two tall platforms with a gap to jump; placed as one piece and then split.
-        [hw, hh] = twin ? [2 * TOWER[0] + GAP / 2, TOWER[1]] : RUINS[art];
+        [hw, hh] = twin ? [2 * TOWER[0] + GAP / 2, TOWER[1]] : kind === 'block' ? [LANDMARKS[art].hw, LANDMARKS[art].hh] : RUINS[art];
+        round = kind === 'block' && !!LANDMARKS[art].round;
         if (turn % 2) [hw, hh] = [hh, hw];
       }
       const t: Terrain = {
-        kind: twin || kind === 'container' ? 'high' : kind, x: r(3, BOARD - 3), y: r(6, BOARD / 2), hw, hh, round, ...(kind === 'container' ? { h: 2, art: CONTAINER } : twin ? { h: 4 } : kind === 'high' ? { h: 2 } : {}),
-        ...(art ? { art, turn, ...(!twin && rand(s) < 0.5 ? { flip: true } : {}) } : {}),
+        kind: twin || kind === 'container' ? 'high' : kind, x: r(3, BOARD - 3), y: r(6, BOARD / 2), hw, hh, round, ...(kind === 'container' ? { h: 2, art: CONTAINER } : twin ? { h: 4 } : kind === 'high' ? { h: 2 } : kind === 'block' ? { h: LANDMARKS[art!].h } : {}), ...(look ? { art: look } : {}),
+        ...(art ? { art, turn, ...(kind === 'ruin' && rand(s) < 0.5 ? { flip: true } : {}) } : {}),
       };
       const m: Terrain = { ...t, x: BOARD - t.x, y: BOARD - t.y, ...(art ? { turn: (turn + 2) % 4 } : {}) };
       // Containers keep a gap wide enough for the largest base to pass.

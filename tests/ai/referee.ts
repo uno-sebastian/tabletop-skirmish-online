@@ -28,7 +28,7 @@ export function referee(before: GameState, a: Action, after: GameState) {
       ok(m.w >= 0 && m.w < u.def.tough, `${u.id} has impossible wounds`);
       ok(m.x > r - E && m.y > r - E && m.x < 48 - r + E && m.y < 48 - r + E, `${u.id} left the table`);
       for (const t of [...after.terrain, ...after.terrain.flatMap(wallsOf)]) if (t.kind === 'block')
-        ok(Math.hypot(Math.max(0, Math.abs(m.x - t.x) - t.hw), Math.max(0, Math.abs(m.y - t.y) - t.hh)) > r - E, `${u.id} is inside a wall`);
+        ok((t.round ? Math.hypot(m.x - t.x, m.y - t.y) - t.hw : Math.hypot(Math.max(0, Math.abs(m.x - t.x) - t.hw), Math.max(0, Math.abs(m.y - t.y) - t.hh))) > r - E, `${u.id} is inside a wall`);
       const others = u.models.filter(n => n !== m).map(n => Math.hypot(m.x - n.x, m.y - n.y) - 2 * r);
       if (others.length) ok(Math.min(...others) <= V('move.coherency').link + E && Math.max(...others) <= V('move.coherency').spread + E, `${u.id} is out of coherency`);
     }

@@ -2,8 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { newGame, reduce } from '../../src/engine/game';
 import { baseRadius, moveLimit } from '../../src/engine/rules';
 import { canSlide, canStand, chargePath, pathTo, reach, shift, type Path } from '../../src/engine/movement';
-import { dist, formation, visiblePoints } from '../../src/engine/geometry';
-import { RUINS, STEP, solids, wallsOf } from '../../src/engine/terrain';
+import { dist, formation, ptInside, visiblePoints } from '../../src/engine/geometry';
+import { LANDMARKS, RUINS, STEP, landmark, solids, wallsOf } from '../../src/engine/terrain';
 import { BUILTIN } from '../../src/data/teams';
 import { canShoot, targetsFrom } from '../../src/engine/combat';
 import { V, diceLeft, rig, rule, scene, slab, weapon, wounds, type Spec } from '../helpers';
@@ -49,7 +49,7 @@ function walk(s: GameState, u: Unit, path: Path, max: number): string | null {
         const inside = t.round ? Math.hypot(m.x - t.x, m.y - t.y) < t.hw - 0.01 : Math.abs(m.x - t.x) < t.hw - 0.01 && Math.abs(m.y - t.y) < t.hh - 0.01;
         if (t.kind === 'block' && (!flying || last)) {
           const dx = Math.max(0, Math.abs(m.x - t.x) - t.hw), dy = Math.max(0, Math.abs(m.y - t.y) - t.hh);
-          if (Math.hypot(dx, dy) < r - 0.01) return 'went through a wall';
+          if ((t.round ? Math.hypot(m.x - t.x, m.y - t.y) - t.hw : Math.hypot(dx, dy)) < r - 0.01) return 'went through a wall';
         }
         if (inside && (t.kind === 'woods' || t.kind === 'rubble')) difficult = true;
         if (inside && t.kind === 'mines') dangerous = true;
@@ -183,6 +183,15 @@ describe('terrain', () => {
     expect(walk(s, s.units[0], p, 12)).toBeNull();
     expect(can(s, { x: 10, y: 14 }, 12)).toBeNull();
     expect(can(s, { x: 10, y: 17 }, 8)).toBeNull();
+  });
+  rule('house.solid', 'nobody enters a landmark, and the way around every one is open', () => {
+    for (const art of Object.keys(LANDMARKS)) for (const turn of [0, 1]) {
+      const t = landmark(art, 10, 14, turn), s = one([t]);
+      for (const [x, y] of [[0, 0], [t.hw, 0], [0, -t.hh]]) { expect(can(s, { x: 10 + x, y: 14 + y }, 20), art).toBeNull(); expect(canStand(s, s.units[0], { x: 10 + x, y: 14 + y }), art).toBe(false); }
+      const p = can(s, { x: 10, y: 19 }, 20)!;
+      expect(p.len, art).toBeGreaterThan(9);
+      for (const q of p.pts) expect(ptInside(q, t), art).toBe(false);
+    }
   });
   for (const kind of ['rubble', 'woods'] as const) rule('terrain.difficult', `${kind} caps the whole move`, v => {
     const s = one([slab(kind, 10, 13, 40, 1)]);

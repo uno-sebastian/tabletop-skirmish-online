@@ -21,6 +21,7 @@ describe('what things sound like', () => {
     expect(on('yard')).toBe('stone');
     expect(on('random', { kind: 'high', h: 2, art: 'container' })).toBe('metal');
     expect(on('random', { kind: 'high', h: 2 })).toBe('wood');
+    expect(on('random', { kind: 'high', h: 2, art: 'deck' })).toBe('metal');
     expect(on('random', { kind: 'high', h: 4, art: 'hab' })).toBe('stone');
     expect(on('random', { kind: 'rubble' })).toBe('stone');
     expect(on('yard', { kind: 'woods', round: true })).toBe('ground');

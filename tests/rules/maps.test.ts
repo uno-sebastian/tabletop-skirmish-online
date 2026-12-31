@@ -32,7 +32,7 @@ describe.each(MAPS.filter(m => m.id !== 'random').map(m => [m.name, m] as const)
     });
   });
   test('every storey can be reached from the one below it', () => {
-    for (const t of all) if (t.h && t.h > 4) expect(all.some(o => o.kind === 'high' && t.h! - o.h! === 2 && o.h! >= 2
+    for (const t of all) if (t.kind === 'high' && t.h && t.h > 4) expect(all.some(o => o.kind === 'high' && t.h! - o.h! === 2 && o.h! >= 2
       && Math.abs(Math.max(Math.abs(t.x - o.x) - t.hw - o.hw, Math.abs(t.y - o.y) - t.hh - o.hh)) < 1e-9), JSON.stringify(t)).toBe(true);
   });
   test.each(AIS.map(a => [a.name, a] as const))('%s sets up differently every game, and favours neither side', (_, ai) => {

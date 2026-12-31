@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial } from 'three';
 import { MINIS, PAINTS, type Paint } from '../../data/minis';
-import { RUINS, STEP, TOWERS } from '../../engine/terrain';
+import { DECK, LANDMARKS, PINES, RUINS, STEP, TOWERS } from '../../engine/terrain';
 
 /**
  * Loads the OBJ files in `src/models` and paints them. They have no materials, UVs or normals, so colour is worked
@@ -76,9 +76,9 @@ const paintStone = (g: BufferGeometry) => coloured(g, (x, y, z, up) => {
   return new Color().copy(up > 0.8 ? FLOOR : STONE).lerp(GRIME, Math.max(0, Math.min(1, 0.75 - y * 0.35 + speckle)) * (up > 0.8 ? 0.35 : 1));
 }, 0.7);
 
-const PANEL = new Color('#a9b0ad'), DECK = new Color('#6d7678'), DUST = new Color('#5f574c');
+const PANEL = new Color('#a9b0ad'), ROOF = new Color('#6d7678'), DUST = new Color('#5f574c');
 const paintHab = (g: BufferGeometry) => coloured(g, (x, y, z, up) => {
-  if (up > 0.8 || y > 3.85) return DECK;
+  if (up > 0.8 || y > 3.85) return ROOF;
   // Dusty near the ground.
   return new Color().copy(PANEL).lerp(DUST, Math.max(0, 0.55 - y * 0.5));
 }, 0.7);
@@ -86,6 +86,30 @@ const paintHab = (g: BufferGeometry) => coloured(g, (x, y, z, up) => {
 const STALK = new Color('#9c9a78'), TIP = new Color('#ffffff');
 const paintPlant = (g: BufferGeometry) => { const top = g.boundingBox!.max.y; return coloured(g, (_x, y) => new Color().copy(STALK).lerp(TIP, Math.max(0, Math.min(1, (y / top - 0.35) * 2.5))), 0.8); };
 const paintRock = (g: BufferGeometry) => coloured(g, () => TIP, 0.7);
+
+/** Brown trunks on mossy ground, with the needles in white for the colour of each tree. */
+const BARK = new Color('#5f4632'), MOSS = new Color('#566241');
+const paintPine = (g: BufferGeometry) => coloured(g, (_x, y) => (y < 0.2 ? MOSS : y < 0.74 ? BARK : TIP), 0.8);
+
+const STEEL = new Color('#7b868a'), RUST = new Color('#8a5a3c');
+const paintDeck = (g: BufferGeometry) => coloured(g, (x, y, z, up) => new Color().copy(STEEL).lerp(RUST, Math.max(0, Math.sin(x * 5.3 + z * 4.1) * Math.sin(y * 6.7 + x) * (up > 0.8 ? 0.35 : 0.7))), 0.7);
+
+/** The colour of each landmark, and how high the ground it lies in reaches. The walls are stone like the ruins. */
+const LAND: Record<string, { color: string; ground: number; worn?: string }> = {
+  'rock-a': { color: '#857b8c', ground: 0 }, 'rock-b': { color: '#857b8c', ground: 0 }, crag: { color: '#8c8072', ground: 0.28 },
+  monolith: { color: '#39404e', ground: 0.42 }, robot: { color: '#b0673c', ground: 0.72, worn: '#6f8580' },
+  saucer: { color: '#4f8478', ground: 0.4, worn: '#a07a3e' }, tanks: { color: '#c7ad54', ground: 0.12, worn: '#8a5a3c' },
+};
+const SOIL = new Color('#8b7b66');
+const paintLand = (file: string) => (g: BufferGeometry) => {
+  const { color, ground, worn } = LAND[file], main = new Color(color), old = new Color(worn ?? color);
+  return coloured(g, (x, y, z, up) => {
+    if (y < ground) return SOIL;
+    const c = new Color().copy(main).lerp(old, Math.max(0, Math.sin(x * 3.1 + y * 2.3) * Math.sin(z * 3.7 - y * 1.9)) * 0.8);
+    // Dusty at the foot, and paler where the light and the dust fall.
+    return c.lerp(SOIL, Math.max(0, 0.45 - (y - ground) * 0.6)).lerp(LIGHT, up > 0.8 ? 0.16 : 0);
+  }, 0.8);
+};
 
 /** White for the colour of each container, with a darker frame, bare rods on the doors and dirt near the ground. */
 const DIRT = new Color('#8a7a66');
@@ -101,7 +125,7 @@ export const MINES = ['mine-1', 'mine-2', 'mine-3'];
 /** The container this long and wide, in inches. `scripts/models/container.py` makes them. */
 export const containerOf = (long: number, wide: number) => `container-${long}x${wide}`;
 const CONTAINERS = Object.keys(urls).flatMap(k => k.match(/(container-[\d.x]+)\.obj$/)?.[1] ?? []);
-export const PLANTS = ['flora-1', 'flora-2', 'flora-3', 'flora-4'], ROCKS = ['rubble-1', 'rubble-2', 'rubble-3', 'rubble-4'];
+export const PLANTS = ['flora-1', 'flora-2', 'flora-3', 'flora-4', 'flora-5'], ROCKS = ['rubble-1', 'rubble-2', 'rubble-3', 'rubble-4'];
 export const PAINTED = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.82, metalness: 0.05 });
 /** The same for units that have had their turn this round. */
 export const SPENT = PAINTED.clone();
@@ -120,7 +144,7 @@ export function miniGeometry(mini: string, paint: string, pose: number): BufferG
 export function sceneryGeometry(file: string): BufferGeometry | null {
   const g = raw.get(file);
   if (!g) return null;
-  if (!done.has(file)) done.set(file, (TOWERS.includes(file) ? paintHab : CONTAINERS.includes(file) ? paintContainer : MINES.includes(file) ? paintMine : PLANTS.includes(file) ? paintPlant : ROCKS.includes(file) ? paintRock : paintStone)(g));
+  if (!done.has(file)) done.set(file, (TOWERS.includes(file) || file === 'shell' ? paintHab : Object.hasOwn(LAND, file) ? paintLand(file) : file === PINES ? paintPine : file === DECK ? paintDeck : CONTAINERS.includes(file) ? paintContainer : MINES.includes(file) ? paintMine : PLANTS.includes(file) ? paintPlant : ROCKS.includes(file) ? paintRock : paintStone)(g));
   return done.get(file)!;
 }
 export const boxOf = (file: string) => raw.get(file)?.boundingBox ?? null;
@@ -160,7 +184,7 @@ export function heightMap(file: string): HeightMap | null {
 let loading: Promise<void> | null = null;
 /** Fetches every model once. Never rejects: a file that fails is left out. */
 export function loadModels(): Promise<void> {
-  const files = [...Object.values(MINIS).flatMap(m => m.files), ...Object.keys(RUINS), ...TOWERS, ...PLANTS, ...ROCKS, ...MINES, ...CONTAINERS];
+  const files = [...Object.values(MINIS).flatMap(m => m.files), ...Object.keys(RUINS), ...TOWERS, ...Object.keys(LANDMARKS), DECK, PINES, ...PLANTS, ...ROCKS, ...MINES, ...CONTAINERS];
   return loading ??= Promise.all(files.map(async f => {
     const url = urlOf(f);
     if (!url) return;

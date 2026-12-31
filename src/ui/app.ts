@@ -92,7 +92,7 @@ function menu() {
       <details class="credits" data-plain><summary>Miniatures and scenery by dutchmogul and others</summary>
         <p>By <a href="https://www.thingiverse.com/dutchmogul/designs" target="_blank" rel="noopener">dutchmogul</a> (Arian Croft, Ill Gotten Games) unless another maker is named. We changed them for this game:
         bases removed, turned, scaled, simplified and coloured, and the containers rebuilt in our sizes. Our versions are shared under the same licences, for non-commercial use.</p>
-        <ul>${SOURCES.models.map(m => `<li><a href="https://www.thingiverse.com/thing:${num(m.thing)}" target="_blank" rel="noopener">${esc(m.title)}</a>${m.maker ? ` by ${esc(m.maker)}` : ''},
+        <ul>${SOURCES.models.filter((m, i, all) => all.findIndex(o => o.thing === m.thing) === i).map(m => `<li><a href="https://www.thingiverse.com/thing:${num(m.thing)}" target="_blank" rel="noopener">${esc(m.title)}</a>${m.maker ? ` by ${esc(m.maker)}` : ''},
           ${licence(m.license, '4.0')}${m.based ? `, based on <a href="https://www.thingiverse.com/thing:${num(m.based.thing)}" target="_blank" rel="noopener">a design by ${esc(m.based.maker)}</a>, ${licence(m.based.license, m.based.version)}` : ''}</li>`).join('')}</ul></details></footer></main>`,
   act => {
     if (act === 'resume' && save) playLocal(save.mode, save.state, undefined, save.ai);

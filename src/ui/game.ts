@@ -4,7 +4,7 @@ import {
 } from '../engine/types';
 import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
 import { dist, gap, gapTo, inBoard, ptInside, visiblePoints } from '../engine/geometry';
-import { infoOf } from '../engine/terrain';
+import { infoOf, nameOf } from '../engine/terrain';
 import { canDeploy, canPlaceObjective, chargePath, depth, dropTo, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
 import { edge } from '../engine/challenge';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
@@ -1169,7 +1169,7 @@ export class GameView {
     }
     this.peekAt(null);
     const t = this.s.terrain.find(k => ptInside(p, k)), info = t && infoOf(t);
-    this.tip(info && !this.peek ? `<b>${info.name}${t!.kind === 'high' ? ` ${num(t!.h)}" high` : ''}</b> <span>${info.text}</span>` : null, x, y);
+    this.tip(info && !this.peek ? `<b>${nameOf(t!)}${t!.kind === 'high' || t!.kind === 'block' ? ` ${num(t!.h)}" high` : ''}</b> <span>${info.text}</span>` : null, x, y);
   }
   /** How far a unit is from the one that is selected. */
   private farOf(u: Unit): string {

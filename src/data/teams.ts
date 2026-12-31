@@ -22,12 +22,12 @@ const LOOKS: Record<string, [mini: string, paint: string]> = {
   captain: ['praetor', 'command'], 'line-a': ['enforcer', 'steel'], 'line-b': ['enforcer', 'steel'], lance: ['exoknight', 'steel'], breacher: ['peacekeeper', 'steel'],
   matriarch: ['slasher', 'venom'], 'skitter-a': ['slisk', 'moss'], 'skitter-b': ['slisk', 'moss'], lurker: ['krogg', 'moss'], spitter: ['mytoan', 'venom'],
   boss: ['engineer', 'brass'], 'scrap-a': ['goblin', 'ember'], 'scrap-b': ['goblin', 'ember'], longshot: ['scav', 'ember'], hauler: ['repairmech', 'ember'],
-  elder: ['mytoan', 'crimson'], 'thread-a': ['mytoan', 'bone'], 'thread-b': ['mytoan', 'bone'], rootbeast: ['slasher', 'bone'], thrall: ['krogg', 'bone'],
-  corsair: ['praetor', 'navy'], 'deck-a': ['slisk', 'teal'], 'deck-b': ['slisk', 'teal'], harpooner: ['krogg', 'teal'], bilge: ['goblin', 'navy'],
-  forgemaster: ['engineer', 'copper'], 'piston-a': ['exoknight', 'obsidian'], 'piston-b': ['exoknight', 'obsidian'], bulwark: ['peacekeeper', 'copper'], crucible: ['repairmech', 'obsidian'],
-  packlord: ['krogg', 'warpaint'], 'mane-a': ['slisk', 'hide'], 'mane-b': ['slisk', 'hide'], bonecaller: ['engineer', 'warpaint'], mauler: ['slasher', 'hide'],
-  prior: ['praetor', 'iron'], 'rusted-a': ['enforcer', 'verdigris'], 'rusted-b': ['enforcer', 'verdigris'], chanter: ['engineer', 'iron'], acid: ['exoknight', 'verdigris'],
-  marshal: ['praetor', 'sunlit'], storm: ['exoknight', 'dawn'], rifle: ['enforcer', 'dawn'], far: ['scav', 'dawn'], siege: ['peacekeeper', 'sunlit'],
+  elder: ['pontiff', 'crimson'], 'thread-a': ['mytoan', 'bone'], 'thread-b': ['mytoan', 'bone'], rootbeast: ['understrider', 'bone'], thrall: ['krogg', 'bone'],
+  corsair: ['witch', 'navy'], 'deck-a': ['colonist', 'teal'], 'deck-b': ['colonist', 'teal'], harpooner: ['krogg', 'teal'], bilge: ['goblin', 'navy'],
+  forgemaster: ['trader', 'copper'], 'piston-a': ['warbot', 'obsidian'], 'piston-b': ['warbot', 'obsidian'], bulwark: ['peacekeeper', 'copper'], crucible: ['cipher', 'obsidian'],
+  packlord: ['tikbalang', 'warpaint'], 'mane-a': ['darkwood', 'hide'], 'mane-b': ['darkwood', 'hide'], bonecaller: ['juggernaut', 'warpaint'], mauler: ['minotaur', 'hide'],
+  prior: ['draugr', 'iron'], 'rusted-a': ['bonesuit', 'verdigris'], 'rusted-b': ['bonesuit', 'verdigris'], chanter: ['arcanist', 'iron'], acid: ['exoknight', 'verdigris'],
+  marshal: ['commander', 'sunlit'], storm: ['blade', 'dawn'], rifle: ['spacer', 'dawn'], far: ['kneeler', 'dawn'], siege: ['hardsuit', 'sunlit'],
 };
 
 /** Prices each unit with the team's army-wide rule included. */

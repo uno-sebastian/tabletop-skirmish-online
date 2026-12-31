@@ -82,10 +82,10 @@ export interface Unit {
   boons: { n: string; used?: boolean }[];
 }
 
-/** `block` is anything solid. The board has none of its own: they are the walls of ruins, see `wallsOf`. */
+/** `block` is anything solid: landmarks such as rocks, and the walls of ruins, see `wallsOf`. */
 export type TerrainKind = 'block' | 'woods' | 'ruin' | 'rubble' | 'mines' | 'high';
 /** Rectangle by centre and half-size; `round` makes it an ellipse-free circle of radius hw. */
-export interface Terrain { kind: TerrainKind; x: number; y: number; hw: number; hh: number; round?: boolean; /** Height of `high` pieces, in inches. */ h?: number;
+export interface Terrain { kind: TerrainKind; x: number; y: number; hw: number; hh: number; round?: boolean; /** Height of `high` pieces and landmarks, in inches. */ h?: number;
   /** Which model stands here, its quarter turns, and whether it is mirrored first. The walls of a ruin follow from these. */
   art?: string; turn?: number; flip?: boolean }
 
@@ -192,6 +192,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 11;
+export const STATE_VERSION = 12;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

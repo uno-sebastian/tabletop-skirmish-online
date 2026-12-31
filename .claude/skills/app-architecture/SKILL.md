@@ -124,12 +124,13 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Players always throw their own dice: there is no setting, on purpose. The browser tests set `wargame.test.dice` to `auto` or `off` to save time, which only works in development. The game also acts as with dice off when 3D can't start.
 - Maps are in `engine/maps.ts`. `GameState.map` holds the id, and `newGame` falls back to `random` for one it doesn't know. To add one, list
   one half of the pieces and let `whole` mirror it. `tests/rules/maps.test.ts` checks spacing, routes and room for objectives, and plays whole games.
-  The picker with its previews is `src/ui/maps.ts`; ground colours are `GROUNDS` in `table/table.ts`.
-- Containers are `high` pieces made by `container()`, 2" high. Nothing on the board has kind `block`: only the walls that `wallsOf` works out do.
+  The picker with its previews is `src/ui/maps.ts`; ground colours are `GROUNDS` in `table/table.ts`. The id is also a CSS class on the preview, so don't pick one that `style.css` already uses.
+- Containers are `high` pieces made by `container()`, 2" high. `block` pieces are landmarks (`LANDMARKS`, made by `landmark()`): solid, often round, and
+  seen over from their height `h`. The walls that `wallsOf` works out are `block` too, but without `h`, so they always stop sight.
 - A unit can't end a move with its base in the side of a platform (`restOk`), but it can pass by (`segOk`).
 - `high` pieces that touch are storeys of one building: only the height difference costs movement. Each spot has one height, so there are no
   rooms under a roof. Keep their edges off the half-inch grid that routes use.
-- Buildings in `engine/terrain.ts` (`RUINS`, `TOWERS`) use the real size of their models in `src/models/terrain`. `tests/builder/table.test.ts` checks this.
+- Buildings in `engine/terrain.ts` (`RUINS`, `TOWERS`, `LANDMARKS`) use the real size of their models in `src/models/terrain`. `tests/builder/table.test.ts` checks this.
 - The walls of ruins come from the models: `npm run walls` writes `engine/walls.ts`, and `wallsOf(piece)` places them. They are never stored in
   the state. Use `solids(terrain)` for everything that can't be walked through.
 - A miniature can have several poses (`files` in `data/minis.ts`). A model's place in its unit decides which one it gets. Losses come off the end, so nobody changes pose.

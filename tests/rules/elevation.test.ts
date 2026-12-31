@@ -1,7 +1,7 @@
 import { describe, expect } from 'vitest';
 import { reduce } from '../../src/engine/game';
 import { FLAG, canPlaceObjective, canStand, chargePath, pathTo, reach } from '../../src/engine/movement';
-import { container } from '../../src/engine/terrain';
+import { container, landmark } from '../../src/engine/terrain';
 import { levelAt } from '../../src/engine/geometry';
 import { baseRadius } from '../../src/engine/rules';
 import { V, diceLeft, rig, rule, scene, shoot, slab, wounds, type Spec } from '../helpers';
@@ -212,7 +212,7 @@ describe('falling', () => {
 });
 
 describe('sight', () => {
-  const sees = (decks: ReturnType<typeof deck>[]) => { try { shoot({}, {}, [1], s => { s.terrain = decks; }); return true; } catch { return false; } };
+  const sees = (decks: Terrain[]) => { try { shoot({}, {}, [1], s => { s.terrain = decks; }); return true; } catch { return false; } };
   rule('house.high-sight', 'from the ground and from above', () => {
     const wall = (h: number) => deck(10, 14, 4, 1, h), under = deck(10, 10, 2, 2, tall), there = deck(10, 18, 2, 2, tall);
     expect(sees([wall(low)])).toBe(false);
@@ -221,5 +221,9 @@ describe('sight', () => {
     expect(sees([wall(tall), under])).toBe(true);
     expect(sees([wall(tall), deck(10, 10, 2, 2, low)])).toBe(false);
     expect(sees([there])).toBe(true);
+    const rock = landmark('saucer', 10, 14);
+    expect(sees([rock])).toBe(false);
+    expect(sees([rock, deck(10, 10, 2, 2, low)])).toBe(true);
+    expect(sees([landmark('crag', 10, 14), deck(10, 10, 2, 2, low)])).toBe(false);
   });
 });

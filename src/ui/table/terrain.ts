@@ -3,7 +3,7 @@ import {
   Matrix4, MeshStandardMaterial, Object3D, Quaternion, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import type { Pt, Terrain } from '../../engine/types';
-import { RUINS, TOWERS, isContainer } from '../../engine/terrain';
+import { DECK, LANDMARKS, PINES, RUINS, TOWERS, isContainer } from '../../engine/terrain';
 import { levelAt, ptInside } from '../../engine/geometry';
 import { num } from '../dom';
 import type { Prop, Solid } from './throw';
@@ -78,7 +78,7 @@ export class Scenery {
   private mats = {
     brick: new MeshStandardMaterial({ map: bricks(), roughness: 0.95 }), plank: mat('#ffffff'), metal: mat('#ffffff', { roughness: 0.6, metalness: 0.25 }),
     stone: mat('#ffffff', { flatShading: true }), stem: mat('#d8cfae'), cap: mat('#ffffff', { roughness: 0.65 }),
-    moss: mat('#4f6040'), button: mat('#c5301c', { roughness: 0.45 }),
+    moss: mat('#4f6040'), soil: mat('#7d6e5a'), needles: mat('#6b5c40'), button: mat('#c5301c', { roughness: 0.45 }),
     // Clear orange plastic. The bevel catches the light, as cut acrylic does.
     acrylic: new MeshStandardMaterial({ color: '#ff6a1f', emissive: '#ff5a10', emissiveIntensity: 0.12, roughness: 0.12, transparent: true, opacity: 0.36, depthWrite: false }),
     bevel: new MeshStandardMaterial({ color: '#ff8a3c', emissive: '#ff6a1c', emissiveIntensity: 0.45, roughness: 0.15, transparent: true, opacity: 0.72, depthWrite: false }),
@@ -107,6 +107,7 @@ export class Scenery {
       else if (t.kind === 'ruin') this.ruin(g, t);
       else if (t.kind === 'rubble') this.rubble(g, t, 1);
       else if (t.kind === 'mines') this.mines(g, t);
+      else if (t.kind === 'block') this.land(g, t);
       g.traverse(o => { if (o instanceof Mesh && !o.userData.flat) { o.castShadow = o.receiveShadow = true; } });
       this.group.add(g);
     }
@@ -138,10 +139,10 @@ export class Scenery {
       };
     })));
   }
-  private ladder(g: Group, x: number, h: number) {
+  private ladder(g: Group, x: number, h: number, color = '#6b4d30') {
     const wood: Item[] = [-0.35, 0.35].map(z => ({ at: [x, h / 2 + 0.15, z], size: [0.12, h + 0.3, 0.1] }));
     for (let y = 0.4; y < h; y += 0.42) wood.push({ at: [x, y, 0], size: [0.08, 0.08, 0.7] });
-    g.add(many(this.geos.box, this.mats.plank, wood.map(w => ({ ...w, color: new Color('#6b4d30') }))));
+    g.add(many(this.geos.box, this.mats.plank, wood.map(w => ({ ...w, color: new Color(color) }))));
   }
 
   /** One step of a terraced house. The steps touch, so whatever faces a neighbour is hidden inside it. */
@@ -185,6 +186,35 @@ export class Scenery {
     g.add(many(box, this.mats.metal, items));
   }
 
+  /** A steel platform: as many pieces as fit best, slightly stretched. Its inside is closed, because the rules let nobody walk or see through. */
+  private steel(g: Group, w: number, d: number, h: number, r: () => number): boolean {
+    const b = boxOf(DECK);
+    if (!b) return false;
+    const [long, wide] = [b.max.x - b.min.x, b.max.z - b.min.z];
+    const fit = (a: number, c: number) => { const nx = Math.max(1, Math.min(9, Math.round(a / long))), nz = Math.max(1, Math.min(9, Math.round(c / wide))), sx = a / nx / long, sz = c / nz / wide; return { nx, nz, sx, sz, off: Math.abs(Math.log(sx)) + Math.abs(Math.log(sz)) }; };
+    const straight = fit(w, d), turned = fit(d, w), side = turned.off < straight.off, { nx, nz, sx, sz } = side ? turned : straight, spin = new Group();
+    spin.rotation.y = side ? Math.PI / 2 : 0;
+    const items = Array.from({ length: nx * nz }, (_, i) => ({
+      kind: 0, at: [((i % nx) + 0.5 - nx / 2) * long * sx, 0, (Math.floor(i / nx) + 0.5 - nz / 2) * wide * sz], size: [sx, h / b.max.y, sz], color: shade('#ffffff', -r() * 0.12),
+    }) satisfies Item & { kind: number });
+    if (!this.scatter(spin, [DECK], items)) return false;
+    const dark = new Color('#4b5357'), core: Item[] = [{ at: [0, h / 2 - 0.12, 0], size: [w - 0.7, h - 0.24, d - 0.7], color: dark }];
+    for (const [len, out, x] of [[w - 0.7, d / 2 - 0.35, true], [d - 0.7, w / 2 - 0.35, false]] as const) for (const s of [-1, 1])
+      for (let i = 0, n = Math.max(1, Math.min(40, Math.round(len / 0.4))); i < n; i++) { const o = ((i + 0.5) / n - 0.5) * len; core.push({ at: x ? [o, h / 2 - 0.12, s * out] : [s * out, h / 2 - 0.12, o], size: x ? [0.16, h - 0.3, 0.08] : [0.08, h - 0.3, 0.16], color: shade('#4b5357', 0.07) }); }
+    g.add(spin, many(this.geos.box, this.mats.metal, core));
+    this.ladder(g, -w / 2 - 0.06, h, '#8b969a');
+    return true;
+  }
+
+  /** Something solid. The patch of earth around a round one shows where the rules say it ends. */
+  private land(g: Group, t: Terrain) {
+    if (t.round) this.pad(g, this.mats.soil, num(t.hw));
+    if (has(LANDMARKS, t.art) && this.building(g, t, t.art, true)) return;
+    const h = num(t.h) || 2, m = new Mesh(wallBox(num(t.hw) * (t.round ? 1.4 : 2), h, num(t.hh) * (t.round ? 1.4 : 2)), this.mats.brick);
+    m.position.y = h / 2;
+    g.add(m);
+  }
+
   private high(g: Group, t: Terrain) {
     const w = 2 * num(t.hw), d = 2 * num(t.hh), h = num(t.h), r = dice(t);
     if (has(TOWERS, t.art) && this.building(g, t, t.art, false)) {
@@ -201,7 +231,7 @@ export class Scenery {
       this.ladder(side, -((num(t.turn) % 2 ? d : w) / 2 + 0.2), h);
       g.add(side);
     } else if (t.art === 'storey') this.house(g, t);
-    else {
+    else if (t.art !== DECK || !this.steel(g, w, d, h, r)) {
       const base = new Mesh(wallBox(w - 0.2, h - 0.1, d - 0.2), this.mats.brick);
       base.position.y = (h - 0.1) / 2;
       g.add(base);
@@ -263,13 +293,22 @@ export class Scenery {
     return true;
   }
 
+  private pines(g: Group, w: number, r: () => number): boolean {
+    const n = Math.min(40, Math.round(w * w * 0.95) + 1);
+    return this.scatter(g, [PINES], Array.from({ length: n }, (_, i) => {
+      const s = 0.72 + r() * 0.42, a = i * 2.4 + r() * 0.4, q = Math.sqrt((i + 0.4) / n) * Math.max(0.2, w - 0.8 * s);
+      return { kind: 0, at: [Math.cos(a) * q, 0, Math.sin(a) * q], size: [s, s * (0.9 + r() * 0.25), s], turn: [0, r() * 6.28, 0], color: shade(['#4f7d4a', '#3f6f4c', '#5d8048'][Math.floor(r() * 3)], (r() - 0.5) * 0.08) } satisfies Item & { kind: number };
+    }));
+  }
+
   private woods(g: Group, t: Terrain) {
-    const w = num(t.hw), r = dice(t), stems: Item[] = [], caps: Item[] = [];
-    this.pad(g, this.mats.moss, w);
+    const w = num(t.hw), r = dice(t), stems: Item[] = [], caps: Item[] = [], pine = t.art === PINES;
+    this.pad(g, pine ? this.mats.needles : this.mats.moss, w);
+    if (pine && this.pines(g, w, r)) return;
     const plants = Array.from({ length: Math.round(w * 4) }, (_, i) => {
       // The same sunflower pattern as the drawn ones below. Two in five are tall.
-      const n = Math.round(w * 4), big = i % 5 < 2, kind = big ? [0, 2, 3][Math.floor(r() * 3)] : [1, 1, 2][Math.floor(r() * 3)];
-      const s = big ? [0.75, 0, 1.25, 1.1][kind] * (0.9 + r() * 0.3) : 0.4 + r() * 0.35, wide = [1.1, 0.8, 0.45, 0.75][kind] * s;
+      const n = Math.round(w * 4), big = i % 5 < 2, kind = big ? [0, 2, 3, 4][Math.floor(r() * 4)] : [1, 1, 2][Math.floor(r() * 3)];
+      const s = big ? [0.75, 0, 1.25, 1.1, 0.95][kind] * (0.9 + r() * 0.3) : 0.4 + r() * 0.35, wide = [1.1, 0.8, 0.45, 0.75, 0.85][kind] * s;
       const a = i * 2.4 + r() * 0.5, q = Math.sqrt((i + 0.6) / n) * Math.max(0.2, w - wide), x = Math.cos(a) * q, z = Math.sin(a) * q;
       return { kind, at: [x, 0, z], size: [s, s, s], turn: [0, r() * 6.28, 0], color: shade(['#a8563f', '#8a5f9a', '#b58a3c', '#8f9a4e'][Math.floor(r() * 4)], (r() - 0.5) * 0.12) } satisfies Item & { kind: number };
     });
@@ -353,7 +392,7 @@ export class Scenery {
   /** How high something must be lifted to pass over a point without hitting anything. */
   clearance(p: Pt): number {
     let h = 0;
-    for (const t of this.pieces) if (ptInside(p, t)) h = Math.max(h, { high: num(t.h), block: 0, woods: 3, ruin: 4, rubble: 0.4, mines: 0.5 }[t.kind] ?? 0);
+    for (const t of this.pieces) if (ptInside(p, t)) h = Math.max(h, { high: num(t.h), block: num(t.h), woods: 3, ruin: 4, rubble: 0.4, mines: 0.5 }[t.kind] ?? 0);
     return h;
   }
 
@@ -371,7 +410,7 @@ export class Scenery {
       };
       if (t.kind === 'high') out.push({ key, x, y: h * 0.4, z, mass: weight(4 * hx * hz * h), parts: [{ x: 0, y: h * 0.1, z: 0, hx, hy: h / 2, hz }], show: whole(h * 0.4) });
       else if (t.kind === 'woods') this.plants(g, key, x, z, out);
-      else if (t.kind === 'ruin') {
+      else if (t.kind === 'ruin' || t.kind === 'block') {
         const walls: Solid[] = [];
         this.walls(g, x, z, hx, hz, walls);
         if (!walls.length) return;

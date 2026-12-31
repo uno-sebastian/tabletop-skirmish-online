@@ -1,7 +1,7 @@
 import type { GameState, LogEntry, Pt, Spell, Terrain, Weapon } from '../../engine/types';
 import { ptInside } from '../../engine/geometry';
 import { has, val } from '../../engine/rules';
-import { isContainer } from '../../engine/terrain';
+import { DECK, isContainer } from '../../engine/terrain';
 import type { Sound } from './recipes';
 
 /** Works out which sounds belong to what happened. Nothing here makes any noise. */
@@ -17,8 +17,8 @@ const PAVED = ['yard'];
 export function surfaceAt(terrain: Terrain[], map: string, p: Pt, size: number): Surface {
   if (p.x < 0 || p.y < 0 || p.x > size || p.y > size) return 'wood';
   const here = terrain.filter(t => ptInside(p, t)), top = here.filter(t => t.kind === 'high').sort((a, b) => (b.h ?? 0) - (a.h ?? 0))[0];
-  // Platforms have a deck of planks. Houses and towers have tiled roofs.
-  if (top) return isContainer(top) ? 'metal' : top.art ? 'stone' : 'wood';
+  // Platforms have a deck of planks or steel. Houses and towers have tiled roofs.
+  if (top) return isContainer(top) || top.art === DECK ? 'metal' : top.art ? 'stone' : 'wood';
   if (here.some(t => t.kind === 'ruin')) return 'wood';
   if (here.some(t => t.kind === 'rubble')) return 'stone';
   return here.length || !PAVED.includes(map) ? 'ground' : 'stone';

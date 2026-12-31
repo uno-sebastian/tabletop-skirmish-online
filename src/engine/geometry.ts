@@ -86,7 +86,7 @@ export const gapTo = (u: Unit, p: Pt) =>
 
 /**
  * Can `from` see `to`? Solid blocks and the walls of ruins stop sight; woods can be seen into and out of, not through.
- * Platforms stop sight between models that both stand lower than the platform.
+ * Platforms and landmarks stop sight between models that both stand lower than their top.
  */
 export function clearRay(from: Pt, to: Pt, terrain: Terrain[]): boolean {
   let eye = -1;
@@ -96,7 +96,10 @@ export function clearRay(from: Pt, to: Pt, terrain: Terrain[]): boolean {
       if (eye < 0) eye = Math.max(levelAt(from, terrain), levelAt(to, terrain));
       if (eye < (t.h ?? 0)) return false;
     } else if (t.kind === 'block') {
-      if (segCrosses(from, to, t)) return false;
+      if (!segCrosses(from, to, t)) continue;
+      if (t.h === undefined) return false;
+      if (eye < 0) eye = Math.max(levelAt(from, terrain), levelAt(to, terrain));
+      if (eye < t.h) return false;
     } else if (t.kind === 'ruin') {
       if (segCrosses(from, to, t)) for (const w of wallsOf(t)) if (segCrosses(from, to, w)) return false;
     } else if (t.kind === 'woods') {
