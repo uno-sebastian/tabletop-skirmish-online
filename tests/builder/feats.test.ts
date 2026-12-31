@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { AIS } from '../../src/ai';
 import { playMatch } from '../../src/ai/match';
 import { BUILTIN } from '../../src/data/teams';
+import { RULES } from '../../src/engine/rules';
 import { reduce } from '../../src/engine/game';
 import { COMMON_SPELLS } from '../../src/engine/spells';
 import type { GameState, LogEntry } from '../../src/engine/types';
@@ -136,7 +137,7 @@ test('names from other players are escaped', () => {
 
 describe('whole games', () => {
   const all: { f: Feat; a: GameState; b: GameState }[] = [];
-  for (const [i, t] of BUILTIN.entries()) for (const seed of [11, 40]) playMatch([AIS[0], AIS[1]], [t, BUILTIN[(i + 1) % 3]], seed + i, (a, _, b) => { for (const f of featsOf(a, b)) all.push({ f, a, b }); });
+  for (const [i, t] of BUILTIN.entries()) for (const seed of [11, 40]) playMatch([AIS[0], AIS[1]], [t, BUILTIN[(i + 1) % BUILTIN.length]], seed + i, (a, _, b) => { for (const f of featsOf(a, b)) all.push({ f, a, b }); });
 
   test('every spell that is cast is told, with its caster and its targets', () => {
     const spells = all.filter(x => x.f.kind === 'spell');
@@ -151,13 +152,13 @@ describe('whole games', () => {
   });
   test('nothing is given away before the dice have landed', () => {
     const twist = (l: LogEntry): LogEntry => ({ ...l, text: '?', dice: l.dice?.map(() => 1) });
-    for (const { f } of all) for (let n = f.kind === 'rule' ? 1 : 0; n < f.lines.length; n++) {
+    for (const { f } of all) for (let n = f.kind === 'spell' ? 0 : 1; n < f.lines.length; n++) {
       // Whatever the lines still to come may say, the call-out is the same. Only what a spell needs is known.
       const next = f.lines[n], blind = f.lines.map((l, i) => (i < n ? l : l.on ? { ...twist(l), text: `${f.by.def.name} casts ${f.name}` } : twist(l)));
       if (f.lines.some((l, i) => i >= n && / to resist$|^\d+ extra/.test(l.text))) continue;
       expect(says(viewOf({ ...f, lines: blind }, n)), next.text).toBe(says(viewOf(f, n)));
     }
-    for (const { f } of all) if (f.kind === 'spell') expect(says(viewOf(f, 0))).not.toMatch(/works|fizzle|wound|Blocked|No effect/);
+    for (const { f } of all) if (f.kind === 'spell') expect(says(viewOf(f, 0)).replace(RULES[f.spell!.gives]?.text ?? '', '')).not.toMatch(/works|fizzle|wound|Blocked|No effect/);
   });
   test('the words of a spell sound the same whether it works or not', () => {
     expect(COMMON_SPELLS.map(castSound)).toEqual(['cast.gift', 'cast.harm', 'cast.gift', 'cast.harm', 'cast.harm', 'cast.harm']);

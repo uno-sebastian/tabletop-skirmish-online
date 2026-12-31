@@ -2,7 +2,7 @@ import type { Spell, Team, UnitDef, Weapon } from '../engine/types';
 import { RULES, withArmyRule } from '../engine/rules';
 import { parseRules, suggestPoints } from './points';
 
-/** The three built-in teams are original to this project, not copied from OPR army books. */
+/** The built-in teams are original to this project, not copied from OPR army books. */
 
 const w = (name: string, range: number, attacks: number, rules = '', count?: number): Weapon =>
   ({ name, range, attacks, rules: parseRules(rules, RULES, 'weapon').rules, ...(count ? { count } : {}) });
@@ -22,6 +22,9 @@ const LOOKS: Record<string, [mini: string, paint: string]> = {
   captain: ['praetor', 'command'], 'line-a': ['enforcer', 'steel'], 'line-b': ['enforcer', 'steel'], lance: ['exoknight', 'steel'], breacher: ['peacekeeper', 'steel'],
   matriarch: ['slasher', 'venom'], 'skitter-a': ['slisk', 'moss'], 'skitter-b': ['slisk', 'moss'], lurker: ['krogg', 'moss'], spitter: ['mytoan', 'venom'],
   boss: ['engineer', 'brass'], 'scrap-a': ['goblin', 'ember'], 'scrap-b': ['goblin', 'ember'], longshot: ['scav', 'ember'], hauler: ['repairmech', 'ember'],
+  elder: ['mytoan', 'crimson'], 'thread-a': ['mytoan', 'bone'], 'thread-b': ['mytoan', 'bone'], rootbeast: ['slasher', 'bone'], thrall: ['krogg', 'bone'],
+  corsair: ['praetor', 'navy'], 'deck-a': ['slisk', 'teal'], 'deck-b': ['slisk', 'teal'], harpooner: ['krogg', 'teal'], bilge: ['goblin', 'navy'],
+  forgemaster: ['engineer', 'copper'], 'piston-a': ['exoknight', 'obsidian'], 'piston-b': ['exoknight', 'obsidian'], bulwark: ['peacekeeper', 'copper'], crucible: ['repairmech', 'obsidian'],
 };
 
 /** Prices each unit with the team's army-wide rule included. */
@@ -80,6 +83,58 @@ const TEAMS: Team[] = [
       u('scrap-b', 'Scrap Gang', 5, 4, 5, 1, '', w('Slug Gun', 18, 1), w('Crowbar', 0, 1), w('Flame Jet', 12, 1, 'Reliable, Blast(3)', 1)),
       u('longshot', 'Longshot', 1, 3, 5, 3, 'Scout, Stealth', w('Rail Rifle', 36, 1, 'AP(2), Bane, Deadly(3)'), w('Knife', 0, 1)),
       u('hauler', 'Ember Hauler', 1, 4, 3, 6, 'Impact(3)', w('Rivet Cannon', 24, 3, 'AP(1)'), w('Crusher Claw', 0, 2, 'AP(1)')),
+    ],
+  },
+  {
+    id: 'canopy', name: 'Pale Canopy', builtin: true,
+    blurb: 'A creeping fungus and its thralls. Slow to kill, and it wins by staying put.',
+    armyRule: { n: 'Protected' },
+    spells: [
+      gift('bless', 'Knitting Threads', 1, 12, 'Regeneration'),
+      hits('Choking Spores', 1, 18, 3),
+      gift('bless', 'Hardened Bark', 2, 12, 'Shielded', 2),
+      hits('Bursting Sporepods', 2, 18, 2, 'Blast(3)'),
+      gift('curse', 'Dreaming Haze', 3, 18, 'Imprecise', 2),
+      hits('Dark Bloom', 3, 12, 3, 'AP(2), Deadly(2)'),
+    ],
+    units: [
+      u('elder', 'Elder Cap', 1, 4, 4, 6, 'Hero, Caster(2)', w('Spore Cloud', 12, 3, 'AP(1)'), w('Club Stalks', 0, 3, 'AP(1)')),
+      u('thread-a', 'Threadlings', 5, 5, 5, 1, 'Fearless', w('Spore Pipe', 18, 1), w('Stinging Threads', 0, 1, 'Surge')),
+      u('thread-b', 'Threadlings', 5, 5, 5, 1, 'Fearless', w('Spore Pipe', 18, 1), w('Stinging Threads', 0, 1, 'Surge')),
+      u('rootbeast', 'Rootbound Beast', 1, 4, 4, 6, 'Fear(2)', w('Root Claws', 0, 5, 'AP(1), Shred')),
+      u('thrall', 'Marsh Thralls', 3, 4, 5, 1, 'Strider', w('Spore Pots', 18, 1, 'Blast(3)'), w('Bone Spear', 0, 1, 'Thrust')),
+    ],
+  },
+  {
+    id: 'corsair', name: 'Saltwind Corsairs', builtin: true,
+    blurb: 'Raiders with a weather-witch for a captain. They shoot, then slip away.',
+    armyRule: { n: 'Hit & Run Shooter' },
+    spells: [
+      gift('bless', 'Following Wind', 1, 12, 'Fast'),
+      hits('Mast Lightning', 1, 18, 2, 'Surge'),
+      gift('bless', 'Sea Fog', 2, 12, 'Evasive', 2),
+      hits('Thunderclap', 2, 18, 4, 'Shatter'),
+      gift('curse', 'Undertow', 3, 24, 'Slow', 2),
+      hits('Maelstrom', 3, 12, 3, 'AP(1), Blast(3)'),
+    ],
+    units: [
+      u('corsair', 'Corsair Captain', 1, 3, 4, 3, 'Hero, Quick Shot, Caster(1)', w('Brace of Pistols', 12, 4, 'AP(1)'), w('Boarding Sabre', 0, 3, 'AP(1), Rending')),
+      u('deck-a', 'Deckhands', 5, 4, 5, 1, 'Strider', w('Salt Carbine', 18, 1, 'AP(1)'), w('Hatchet', 0, 1, 'AP(1)')),
+      u('deck-b', 'Deckhands', 5, 4, 5, 1, 'Strider', w('Salt Carbine', 18, 1, 'AP(1)'), w('Hatchet', 0, 1, 'AP(1)')),
+      u('harpooner', 'Harpooner', 1, 3, 4, 3, 'Relentless', w('Harpoon Gun', 24, 2, 'AP(2), Deadly(3)'), w('Gaff Hook', 0, 2)),
+      u('bilge', 'Bilge Runners', 4, 4, 5, 1, 'Infiltrate', w('Scatter Pistol', 12, 2), w('Gutting Knife', 0, 2, 'Rending')),
+    ],
+  },
+  {
+    id: 'foundry', name: 'Obsidian Foundry', builtin: true,
+    blurb: 'Walking engines and their keeper. Few, thick-skinned and brutal up close.',
+    armyRule: { n: 'Fortified' },
+    units: [
+      u('forgemaster', 'Forgemaster', 1, 3, 4, 3, 'Hero, Mend', w('Rivet Gun', 18, 2), w('Forge Hammer', 0, 3, 'AP(2)')),
+      u('piston-a', 'Piston Guard', 1, 4, 3, 3, 'Furious', w('Bolt Thrower', 18, 1, 'AP(1)'), w('Piston Fists', 0, 3, 'AP(2)')),
+      u('piston-b', 'Piston Guard', 1, 4, 3, 3, 'Furious', w('Bolt Thrower', 18, 1, 'AP(1)'), w('Piston Fists', 0, 3, 'AP(2)')),
+      u('bulwark', 'Bulwark', 1, 5, 2, 3, 'Repel Ambushers', w('Slag Burner', 12, 1, 'Reliable, Blast(3)'), w('Shield Slam', 0, 2, 'AP(1), Counter')),
+      u('crucible', 'Crucible Engine', 1, 4, 3, 6, 'Slow, Impact(3)', w('Molten Mortar', 24, 1, 'Blast(3), Indirect'), w('Grinding Wheels', 0, 3, 'AP(1)')),
     ],
   },
 ];

@@ -44,7 +44,7 @@ describe('destroying a miniature', () => {
   test('losses in a melee are cut, shots break, and those who ran are left alone', () => {
     const seen = new Set<string | null>();
     let ran = 0;
-    for (const [i, t] of BUILTIN.entries()) for (const seed of [3, 60]) playMatch([AIS[0], AIS[0]], [t, BUILTIN[(i + 1) % 3]], seed + i, (a, _, b) => {
+    for (const [i, t] of BUILTIN.entries()) for (const seed of [3, 60]) playMatch([AIS[0], AIS[0]], [t, BUILTIN[(i + 1) % BUILTIN.length]], seed + i, (a, _, b) => {
       for (const f of fallen(a, b)) {
         const how = fate(a, b, f), d = duel(a, b);
         seen.add(how);

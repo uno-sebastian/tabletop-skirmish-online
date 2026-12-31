@@ -35,4 +35,10 @@ export const PAINTS: Record<string, Paint> = {
   venom: { name: 'Violet', main: '#8a5fae', legs: '#4f3f6e', trim: '#b7e07a', gear: '#3f5a48' },
   ember: { name: 'Burnt orange', main: '#cf7a35', legs: '#5a4a40', trim: '#e9c98f', gear: '#45413f' },
   brass: { name: 'Black and brass', main: '#4a4644', legs: '#7a3b2a', trim: '#d8a848', gear: '#8f7a4a' },
+  bone: { name: 'Bone white', main: '#d8ceb4', legs: '#8d8168', trim: '#b5524a', gear: '#5c5140' },
+  crimson: { name: 'Crimson', main: '#a83a3a', legs: '#c9bd9f', trim: '#f0e4c8', gear: '#4d3a34' },
+  teal: { name: 'Sea teal', main: '#3f9a94', legs: '#2b5a66', trim: '#e8c78a', gear: '#5a4634' },
+  navy: { name: 'Navy and brass', main: '#2f4a78', legs: '#2a2f3d', trim: '#dcb45a', gear: '#6b5640' },
+  obsidian: { name: 'Obsidian', main: '#3a3d4a', legs: '#23252e', trim: '#e2703a', gear: '#6d7280' },
+  copper: { name: 'Copper', main: '#b0683f', legs: '#383a44', trim: '#7fb8a4', gear: '#5b5f6b' },
 };

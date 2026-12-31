@@ -36,7 +36,7 @@ describe('dice that fight each other', () => {
   test('who fights whom and who falls are known at every step', () => {
     let back = 0, more = 0, fled = 0, slain = 0, some = 0;
     for (let seed = 1; seed < 13; seed++) {
-      let s = newGame([BUILTIN[seed % 3], BUILTIN[(seed + 1) % 3]], ['A', 'B'], seed);
+      let s = newGame([BUILTIN[seed % BUILTIN.length], BUILTIN[(seed + 1) % BUILTIN.length]], ['A', 'B'], seed);
       for (let i = 0; i < 900 && s.phase !== 'over'; i++) {
         const next = reduce(s, official.choose(s), actor(s)), d = duel(s, next);
         if (d) {

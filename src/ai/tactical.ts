@@ -3,7 +3,7 @@ import { BOONS, ambusher, has, isRanged, moveOf, totalWounds, unitHas, woundsLef
 import { dist, gap, gapTo, ptInside } from '../engine/geometry';
 import { canDeploy, canPlaceObjective, chargePath, depth, foesOf, inMines, reach, type Node } from '../engine/movement';
 import { canShoot, carriers, expected, shooters, spellWounds } from '../engine/combat';
-import { actor, placeable, ready, unitOf } from '../engine/game';
+import { NUDGE, actor, canNudge, placeable, ready, unitOf } from '../engine/game';
 import { canCast, mendable, spare, spellTargets } from '../engine/spells';
 import { at, meleeOut, nudge, type AI } from './shared';
 
@@ -23,6 +23,8 @@ export const WEIGHTS = {
   cover: 4, mines: -15,
   /** How much a shooter fears being charged. */
   fear: 0.25,
+  /** A healer near a wounded friend, and a caster with something in range of its spells. */
+  mend: 0.8, magic: 0.5,
   chargeDealt: 1.25, chargeTaken: 0.8,
 };
 export type Weights = typeof WEIGHTS;
@@ -57,6 +59,26 @@ const shooty = (s: GameState, u: Unit) => {
   return r > meleeOut(s, u, foe, true) * 0.6;
 };
 
+/** Average of the D3 wounds that Mend heals. */
+const HEALED = 2;
+
+/** What a healer standing here could restore. Friends a little out of reach still draw it closer. */
+function mendValue(s: GameState, u: Unit): number {
+  let v = 0;
+  for (const t of s.units) {
+    if (t.owner !== u.owner || t.status !== 'board' || t.def.tough < 2) continue;
+    const lost = Math.max(...t.models.map(m => m.w)), d = gap(t, u);
+    if (lost) v = Math.max(v, (t.def.points || 40) * Math.min(HEALED, lost) / totalWounds(t.def) * (d <= 3 ? 1 : Math.max(0, 0.6 - d / 40)));
+  }
+  return v;
+}
+
+/** The best spell `u` could cast from where it stands. */
+function magicValue(s: GameState, u: Unit): number {
+  return Math.max(0, ...s.spells[u.owner].map(x => (u.tokens < x.cost ? 0 : spellTargets(s, u, x)
+    .map(t => spellValue(s, x, t)).sort((a, b) => b - a).slice(0, x.targets).reduce((a, b) => a + b, 0))));
+}
+
 /** How good it is for `u` to end its activation standing where it is now. */
 function standValue(s: GameState, u: Unit, gun: boolean, k: Weights): number {
   let v = 0;
@@ -77,6 +99,7 @@ function standValue(s: GameState, u: Unit, gun: boolean, k: Weights): number {
   const p = u.models[0];
   if (s.terrain.some(t => (t.kind === 'ruin' || t.kind === 'woods') && ptInside(p, t))) v += k.cover;
   if (inMines(s, u)) v += k.mines;
+  if (unitHas(u, 'Mend')) v += mendValue(s, u) * k.mend;
   for (const f of foesOf(s, u)) {
     const g = gap(u, f);
     if (!gun) v += Math.max(0, 6 - g / 5);
@@ -92,7 +115,9 @@ function bestActivation(s: GameState, u: Unit, k: Weights, floor: number): Optio
   if (u.shaken) return { score: 6, action: { t: 'activate', unit: u.id, action: 'hold' } };
   const gun = shooty(s, u), hasGun = reachOf(u) > 0;
   const here = standValue(s, u, gun, k);
-  let best: Option = { score: shotValue(s, u, true), action: { t: 'activate', unit: u.id, action: 'hold' } };
+  const caster = unitHas(u, 'Caster') && u.tokens > 0;
+  const magic = () => (caster ? magicValue(s, u) * k.magic : 0);
+  let best: Option = { score: shotValue(s, u, true) + magic(), action: { t: 'activate', unit: u.id, action: 'hold' } };
   const consider = (score: number, action: Action) => { if (score > best.score) best = { score, action }; };
   if (unitHas(u, 'Immobile')) return best;
 
@@ -102,11 +127,13 @@ function bestActivation(s: GameState, u: Unit, k: Weights, floor: number): Optio
     .sort((a, b) => b.v - a.v);
   const adv = rank(reach(s, u, moveOf(u, 'advance'), 'noMines', 1));
   // Shooting is costly to evaluate, so only try the best standing spots plus an even spread.
-  const pick = hasGun ? adv.filter((_, i) => i < 14 || i % Math.ceil(adv.length / 14) === 0) : adv.slice(0, 1);
+  const spread = (ns: typeof adv) => ns.filter((_, i) => i < 14 || i % Math.ceil(ns.length / 14) === 0);
+  const pick = hasGun || caster ? spread(adv) : adv.slice(0, 1);
   for (const { n, v } of pick)
-    consider(v + (hasGun ? at(u, n, () => shotValue(s, u, false)) : 0), { t: 'activate', unit: u.id, action: 'advance', to: { x: n.x, y: n.y } });
-  const rush = rank(reach(s, u, moveOf(u, 'rush'), 'noMines', 1))[0];
-  if (rush) consider(rush.v, { t: 'activate', unit: u.id, action: 'rush', to: { x: rush.n.x, y: rush.n.y } });
+    consider(v + (hasGun ? at(u, n, () => shotValue(s, u, false)) : 0) + at(u, n, magic), { t: 'activate', unit: u.id, action: 'advance', to: { x: n.x, y: n.y } });
+  const far = rank(reach(s, u, moveOf(u, 'rush'), 'noMines', 1)), quick = hasGun && unitHas(u, 'Quick Shot');
+  for (const rush of quick || caster ? spread(far) : far.slice(0, 1))
+    consider(rush.v + at(u, rush.n, () => (quick ? shotValue(s, u, false) : 0) + magic()), { t: 'activate', unit: u.id, action: 'rush', to: { x: rush.n.x, y: rush.n.y } });
 
   const max = moveOf(u, 'charge');
   const charges: { t: Unit; score: number }[] = [];
@@ -224,11 +251,25 @@ function dispel(s: GameState, p: { unit: string; spell: number; targets: string[
   return { t: 'dispel', n: v / 6 > TOKEN ? Math.min(2, spare(s, unitOf(s, p.unit), me)) : 0 };
 }
 
+/** Where to go after Hit & Run: whichever spot in reach is best to be left standing on. */
+function slip(s: GameState, u: Unit, k: Weights): Action {
+  const gun = shooty(s, u), here = u.models[0], value = (p: Pt) => at(u, p, () => standValue(s, u, gun, k));
+  let best: Pt | null = null, top = value(here) + 0.1;
+  for (let i = 0; i < 16; i++) for (const r of [NUDGE.skirmish / 2, NUDGE.skirmish - 0.01]) {
+    const p = { x: here.x + Math.cos((i * Math.PI) / 8) * r, y: here.y + Math.sin((i * Math.PI) / 8) * r };
+    if (!canNudge(s, u, p, NUDGE.skirmish)) continue;
+    const v = value(p);
+    if (v > top) { top = v; best = p; }
+  }
+  return { t: 'move', to: best };
+}
+
 function choose(state: GameState, k: Weights): Action {
   const s = structuredClone(state);
   const me = actor(s), p = s.pending[0];
   if (p?.t === 'strikeBack') return { t: 'strikeBack', yes: true };
   if (p?.t === 'dispel') return dispel(s, p, me);
+  if (p?.t === 'skirmish') return slip(s, unitOf(s, p.unit), k);
   if (p) return nudge(s);
   if (s.phase === 'objectives') return placeObjective(s, me);
   if (s.phase !== 'play') return place(s, me);

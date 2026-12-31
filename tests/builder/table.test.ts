@@ -17,7 +17,7 @@ import { clash, journey, moved, newLines, part, why } from '../../src/ui/rolls';
 
 describe('dice on the table', () => {
   const steps: [GameState, GameState][] = [];
-  for (const [i, t] of BUILTIN.entries()) playMatch([AIS[0], AIS[1]], [t, BUILTIN[(i + 1) % 3]], 11 + i, (a, _, b) => { steps.push([a, b]); });
+  for (const [i, t] of BUILTIN.entries()) playMatch([AIS[0], AIS[1]], [t, BUILTIN[(i + 1) % BUILTIN.length]], 11 + i, (a, _, b) => { steps.push([a, b]); });
 
   test('new log lines are found, even after the log is cut short', () => {
     for (const [a, b] of steps) expect(a.log.concat(newLines(a, b)).slice(-b.log.length)).toEqual(b.log);

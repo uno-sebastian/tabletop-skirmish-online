@@ -41,7 +41,7 @@ describe.each(MAPS.filter(m => m.id !== 'random').map(m => [m.name, m] as const)
     const seen = new Set<string>();
     let lean = 0;
     for (let seed = 1; seed <= 60; seed++) {
-      let s = newGame([BUILTIN[seed % 3], BUILTIN[1]], ['A', 'B'], seed * 7919, null, m.id);
+      let s = newGame([BUILTIN[seed % BUILTIN.length], BUILTIN[1]], ['A', 'B'], seed * 7919, null, m.id);
       while (s.phase === 'objectives') s = reduce(s, ai.choose(s), actor(s));
       seen.add(JSON.stringify(s.objectives));
       lean += s.objectives.reduce((n, o) => n + o.y - BOARD / 2, 0) / s.objectives.length / 60;

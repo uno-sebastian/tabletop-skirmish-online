@@ -38,7 +38,7 @@ export function bladeOf(w: Weapon): Blade {
 }
 export function elementOf(x: Spell): Element {
   if (/fire|flam|burn|cinder|inferno|blaze/i.test(x.name)) return 'fire';
-  if (/static|\barc\b|discharge|lightning|thunder|shock|volt/i.test(x.name)) return 'storm';
+  if (/static|\barc\b|discharge|lightning|thunder|shock|volt|maelstrom|tempest/i.test(x.name)) return 'storm';
   if (/swarm|insect|locust|stinging|brood/i.test(x.name)) return 'swarm';
   if (/acid|caustic|rain|drown|venom|poison|toxi|rot|bile|spore/i.test(x.name)) return 'venom';
   if (/void|beam|dark|shadow|gravit|lance|doom/i.test(x.name)) return 'void';
