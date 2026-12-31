@@ -56,7 +56,7 @@ Units can climb on containers and platforms, shoot from them and jump between th
   puts them back. Space or "Throw for me" also throws.
 - Online, you see what the other player does as they do it: the unit in their hand, the move they think better of, and their dice, also when they throw them over
   the battlefield. A chime and "Your turn" tell you when it is up to you again, and there is a reminder after 10 seconds.
-- Online, type below the battle log to send the other player a message. It pops up on their screen with a button to reply, and isn't kept.
+- Online, type below the battle log to send the other player a message. It pops up on their screen with a button to reply. Both of you find it in the battle log until the page is closed or reloaded.
 - When units fight, the camera turns to show both above the dice tray, then goes back to your view. Hits and block dice then fight
   it out in the tray.
 - Every miniature that is removed gets a slide of its own, and so does the end of the match. Click to close a slide early.

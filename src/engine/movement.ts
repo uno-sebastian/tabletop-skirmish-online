@@ -428,14 +428,16 @@ export function separate(s: GameState, u: Unit, from: Unit) {
 
 export const depth = (p: Player, y: number) => (p === 0 ? BOARD - y : y);
 
+/** Could a base be set down here, going by the board and its terrain? The same for miniatures and objectives. */
+const fits = (p: Pt, r: number, solid: Terrain[], high: Terrain[]) =>
+  inBoard(p, r) && solid.every(t => segTerrain(p, p, t) >= r) && !pressed(p, r, high);
+
 export function canDeploy(s: GameState, u: Unit, to: Pt): boolean {
   const r = baseRadius(u.def);
   const models = formation(to, u.def.models, r).map(m => ({ ...m, w: 0 }));
   const ghost: Unit = { ...u, models };
   const solid = solids(s.terrain), high = s.terrain.filter(t => t.kind === 'high');
-  const legal = models.every(m =>
-    inBoard(m, r) && solid.every(t => segTerrain(m, m, t) >= r) && !pressed(m, r, high));
-  if (!legal) return false;
+  if (!models.every(m => fits(m, r, solid, high))) return false;
   const near = (o: Unit) => gap(ghost, o);
   // A unit that is already down may be moved while its side arranges its army.
   if (onBoard(s).some(o => o.id !== u.id && near(o) < 1)) return false;
@@ -448,11 +450,11 @@ export function canDeploy(s: GameState, u: Unit, to: Pt): boolean {
   return true;
 }
 
+/** Half the width of an objective's base, in inches. */
+export const FLAG = 0.85;
 export function canPlaceObjective(s: GameState, to: Pt): boolean {
-  return to.x >= 1 && to.x <= BOARD - 1 && to.y > ZONE && to.y < BOARD - ZONE
-    && s.objectives.every(o => dist(o, to) > 9)
-    && solids(s.terrain).every(t => !ptInside(to, { ...t, hw: t.hw + 0.8, hh: t.hh + 0.8 }))
-    && !pressed(to, 0.8, s.terrain.filter(t => t.kind === 'high'));
+  return to.y > ZONE && to.y < BOARD - ZONE && s.objectives.every(o => dist(o, to) > 9)
+    && fits(to, FLAG, solids(s.terrain), s.terrain.filter(t => t.kind === 'high'));
 }
 
 export const inMines = (s: GameState, u: Unit) =>

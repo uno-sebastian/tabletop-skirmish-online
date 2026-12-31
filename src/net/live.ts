@@ -36,7 +36,7 @@ export type DiceNews = Hand | Cast | { k: 'skip'; key: RollKey };
 /** The longest message, in characters. */
 export const MOST_WORDS = 200;
 /** `done` means that this player has seen everything up to that state, so no more throws for it will come. */
-/** A few words from the other player. They are shown once and kept nowhere. */
+/** A few words from the other player. They stay in the battle log on both screens, but never in the game. */
 export interface Say { k: 'say'; text: string }
 export type Live = Plan | DiceNews | Say | { k: 'done'; seq: number };
 

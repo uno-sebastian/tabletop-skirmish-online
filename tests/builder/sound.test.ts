@@ -38,7 +38,7 @@ describe('what things sound like', () => {
   test('whole games only ask for sounds that exist, and every kind of roll in a fight is heard', () => {
     const heard = new Set<string>();
     let blocks = 0;
-    for (const [i, t] of BUILTIN.entries()) for (const seed of [11, 40]) playMatch([AIS[0], AIS[1]], [t, BUILTIN[(i + 1) % 3]], seed + i, (a, _, b) => {
+    for (const [i, t] of BUILTIN.entries()) for (const seed of [11, 12]) playMatch([AIS[0], AIS[1]], [t, BUILTIN[(i + 1) % 3]], seed + i, (a, _, b) => {
       let attack: Attack | null = null;
       for (const l of newLines(a, b)) {
         attack = attackOf(l, a) ?? attack;

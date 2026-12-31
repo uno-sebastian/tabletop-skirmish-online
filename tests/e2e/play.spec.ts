@@ -91,6 +91,13 @@ test('pick a unit up to move, charge and measure', async ({ page }) => {
 
   await drag(page, [24, 30], [30, 22]);
   await expect(page.locator('.note')).toContainText('Charge Brood Matriarch');
+  // Nothing else is asked, and Cancel brings back all the options.
+  await expect(page.locator('.prompt button')).toHaveText(['Confirm', 'Cancel']);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  // With one enemy within reach the button picks it.
+  await page.getByRole('button', { name: /^Charge/ }).click();
+  await expect(page.locator('.note')).toContainText('Charge Brood Matriarch');
+  await expect(page.locator('.prompt button')).toHaveText(['Confirm', 'Cancel']);
   expect((await state(page)).units[0].models[0]).toMatchObject({ x: 24, y: 30 });
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.locator('.log')).toContainText('charges Brood Matriarch');
@@ -157,8 +164,42 @@ test('against the AI, deploy everything freely and then confirm', async ({ page 
   await drag(page, await home(last), [24, 24]);
   await expect(page.locator('.error')).toContainText('Deploy within 12"');
   expect((await unit(last)).status).toBe('waiting');
+  // It stays there, marked, until it is moved to a better place.
+  const lies = async (id: string) => { const [x, y] = await home(id); return [Math.round(x), Math.round(y)]; }, note = prompt.locator('.note');
+  expect(await lies(last)).toEqual([24, 24]);
+  await expect(note).toHaveText(`${all.length - 1} units left to place, 1 unit in improper place`);
+  await expect(page.locator('.badge')).toHaveText('Not here');
   await drag(page, await home(last), [24, 42]);
   expect((await unit(last)).status).toBe('board');
+  await expect(note).toHaveText(`${all.length - 1} units left to place`);
+  // One dropped on top of another is put right once that has moved away, and stepping back undoes both.
+  const [other] = others;
+  // As far away as it is still too close, so that the mouse can tell them apart.
+  const near = await page.evaluate(async id => {
+    const load = (p: string) => import(/* @vite-ignore */ p), { canDeploy } = await load('/src/engine/movement.ts'), s = (window as any).game.state, u = s.units.find((u: any) => u.id === id);
+    let x = 24;
+    while (!canDeploy(s, u, { x: x + 0.5, y: 42 })) x += 0.5;
+    return x;
+  }, other);
+  await drag(page, await home(other), [near, 42]);
+  await expect(note).toHaveText(`${all.length - 2} units left to place, 1 unit in improper place`);
+  expect((await unit(other)).status).toBe('waiting');
+  await drag(page, await home(last), [36, 42]);
+  await expect(note).toHaveText(`${all.length - 2} units left to place`);
+  expect((await unit(other)).status).toBe('board');
+  await page.locator('[data-act=practice]').click();
+  await page.getByRole('button', { name: 'Take back' }).click();
+  await expect(note).toHaveText(`${all.length - 2} units left to place, 1 unit in improper place`);
+  expect((await unit(last)).models[0].x).toBeCloseTo(24, 0);
+  // From a good place to a bad one: its old place is free again.
+  await drag(page, await home(last), [24, 20]);
+  expect((await unit(last)).status).toBe('waiting');
+  expect(await lies(last)).toEqual([24, 20]);
+  expect((await unit(other)).status).toBe('board');
+  await drag(page, await home(other), [24, 52]);
+  await expect(note).toHaveText(`${all.length - 1} units left to place, 1 unit in improper place`);
+  await drag(page, await home(last), [24, 42]);
+  await expect(note).toHaveText(`${all.length - 1} units left to place`);
   // Move it, by dragging and by clicking, then put it back on the shelf.
   await drag(page, await home(last), [30, 40]);
   expect((await unit(last)).models[0].x).toBeCloseTo(30, 0);
@@ -316,6 +357,17 @@ test('objectives: slow clicks only try spots, dragging adjusts, a double click p
   const placed = async () => (await state(page)).objectives.length;
   const shown = () => page.evaluate(() => (window as any).table.view.marks.objective as { x: number; y: number } | null);
   await expect(page.locator('.prompt')).toContainText('double-click');
+  // Any flag from beside the board can be dragged on. Dropped where it can't go, it returns.
+  const flags = () => page.evaluate(() => (window as any).table.flags.map((f: any) => [f.goal.x, f.goal.z]) as [number, number][]), total = (await state(page)).objectivesTotal;
+  expect((await flags()).map(f => f[0] < 0)).toEqual(Array(total).fill(true));
+  await drag(page, (await flags())[1], [24, 42]);
+  expect(await shown()).toBeNull();
+  expect((await flags()).every(f => f[0] < 0)).toBe(true);
+  await drag(page, (await flags())[2], [20, 30]);
+  expect((await shown())!.x).toBeCloseTo(20, 0);
+  expect((await flags()).filter(f => f[0] < 0)).toHaveLength(total - 1);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  expect(await shown()).toBeNull();
   await tap(page, 24, 24);
   await page.waitForTimeout(600);
   await tap(page, 24, 24);

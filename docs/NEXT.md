@@ -1,52 +1,36 @@
-# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, simpler charges, flags on firm ground that move smoothly, messages in the log, then CI timings
+# Next: smooth dice, a scream, whose roll it is, a banner after each round, saving online games, windows for what is out of view, then CI timings
 
 Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
 
-## The user's requests (nothing started)
+## Where things stand
 
-The pointers come from a quick search, not from working on it. Line numbers may have moved.
+Requests 1, 2, 6, 7, 8 and 9 are done on the branch `next-requests`: flags start beside the board, glide, and stand only where a miniature could; misplaced
+units stay where they are dropped; a charge with a target only asks to confirm; messages are in the battle log. The branch is neither pushed nor merged.
+All 419 unit tests passed. All 67 browser tests passed, one of them (deploying against the AI) only after its own steps were corrected, in a run of its own.
 
-### 1. Objective flags start beside the board
+**Open question about flags (from request 7):** may a flag stand in woods? Units can, but a flag in the forest was the user's example of what looks wrong.
+Today it may. Ask, then either refuse woods in `canPlaceObjective` (with `house.edge` in `rules/house.json` and its test) or change how it is drawn.
 
-Against the AI and against another player, the match opens with all of its flags standing beside the board. Players drag them on, or place them, and
-the AI's are seen to move from the side to their spot.
-
-**Why:** it shows from the start how many objectives there are. It feels like a tabletop and not just an online game. And players follow what the
-other side does: "I just saw them move a token from the side onto the board, that's why there is a flag there."
-
-- The number is already in the state (`objectivesTotal`, rolled in `newGame`), so the flags still beside the board are that minus `objectives.length`.
-  The state shouldn't need a new shape.
-- `table/table.ts`: units not on the board stand on `shelf()`. Flags are drawn by `objective()`, and the one being placed is `Marks.objective`, dragged
-  as `OBJECTIVE`. Leave room for them in `home()` and `cover()`.
-- `game.ts`: `promptHtml` for the `objectives` phase, `onDrag`, `NOT_THERE`. Clicking the glowing area, adjusting and the double click work today and
-  have a test ("objectives: slow clicks only try spots..."). The user said "drag them or place them", so keep them.
-- Online, the plan sent in `net/live.ts` already says where the next objective is held. The AIs place through `official.ts`, with no movement shown.
-- The welcome covers the table at the start, so the flags must be seen once it closes.
-
-### 2. A unit dropped in a wrong place stays there
-
-While arranging an army at the start, a unit put in an improper place slowly goes back to where it was. Instead it should stay where it was dropped,
-with Confirm disabled and "1 unit in improper place" added to the "X units left to place" line.
-
-- `game.ts`: the arranging branch below `onDrag` (about line 1015) only sends `deploy` if `canDeploy` agrees. `arrangeHtml` has the line and the button.
-- The engine must go on refusing such places, also from a guest. So the misplaced units are probably best kept in the view only, not in the state.
-  Then decide what a reload, Undo and "Hold in reserve" do with them, and how to mark them on the table.
-- Moving one unit can make another right or wrong, so check them all again after each move. Word it for several units too.
+## The user's requests (not started, except for measuring 3)
 
 ### 3. A slight lag when dice are first dragged out of the tray
 
-To look into: measure before changing anything. Not investigated yet. Places to look, as guesses only:
+**Measured on 2026-12-30, not fixed yet.** With a real graphics card, the first time dice leave the tray in a match one frame takes about 217 ms. Of that,
+219 ms is `Table.props()`, and later drags take 2 ms, since `Scenery.props()` keeps its answer (`things`). Drawing is not the cause: no frame took over
+3 ms to draw.
 
-- `takeOut` in `table/dice.ts` hands the dice to `table/boarddice.ts`, which then builds the physics (`new Dice(...)`) with every miniature and piece
-  of scenery from `Table.props()`.
-- The tray and the table have a renderer each, so the first dice on the table may need their shaders and textures made there. If it only happens the
-  first time, that points here, and warming it up beforehand may help.
+- The slow part must be `Scenery.walls` in `table/terrain.ts`, going by the code: it feels out every ruin with a ray each half inch, against the whole model. That part
+  was not timed on its own.
+- Likely fixes: work it out ahead, in small pieces while nothing happens after the models have loaded, or keep the walls of each ruin model once, as
+  `engine/walls.ts` does for the rules. Check with the same measurement that no frame is long any more.
 
 ### 4. The Wilhelm scream, as a rare Easter egg
 
 The user wants it to happen rarely. When and how often is not decided. A suggestion: about 1 in 50 times that a miniature is lost, falls or runs away,
 and at most once a match.
 
+- Looked up on 2026-12-30: several articles, Wikipedia among them, say that Craig Smith put the whole original session on Freesound for the USC as CC0.
+  The Freesound page itself has not been opened, so check the licence there. Downloading the file needs the user's yes.
 - It is a real recording, while every sound so far is synthesised (`src/ui/sound/recipes.ts`), so the game would get its first sound file. Check the
   licence at the source first: the original is believed to be on Freesound as CC0, from the USC archive, but that is from memory. Credit it like the
   models. If the licence isn't clear, make a scream like it in `recipes.ts` instead, and tell the user.
@@ -67,60 +51,6 @@ to roll in the dice box".
 - Players choose their colours, so don't rely on colour alone. With two players on one device there is no enemy: say whose roll it is by name.
 - It stays at the bottom centre, like everything a player is told or asked. "Separate" is about its look, not its place.
 - A block roll follows a hit roll at once, so the change from one side to the other must be easy to see within a fight too.
-
-### 6. Once a charge has a target, only ask to confirm it
-
-The user asked why charging offers other enemies to attack, when the charge itself already says who is attacked. They are right: a charge is made at
-one enemy, and its `activate` action already holds the `target`. The engine and the rules need no change, only the prompt.
-
-- Cause, from reading the code: `promptHtml` in `game.ts` lists every enemy within reach whenever `mode` is `charge`, also once one has been picked
-  (`ghost` is set), right above Confirm. Dragging the unit onto an enemy sets the same mode, so the list shows up there too.
-- With a target picked: no list and no "Choose who to charge", only who is charged, Confirm and Cancel. Cancel, or clicking or dragging to another
-  enemy, still changes the target.
-- With the Charge button and no target yet, the list is needed if several enemies are within reach. If there is only one, pick it at once and go
-  straight to Confirm. That last part is a suggestion.
-- Keep Confirm: the first click previews, and it prevents misclicks on phones.
-
-### 7. Objective flags stand only where a miniature could
-
-Flags should follow the same physical limits as miniatures, as on a real table. The user saw one in the forest. Nobody puts a marker half on a crate or
-on a raised edge, but it may stand on anything a unit can move to, such as the flat top of a platform or a container.
-
-- Best done together with request 1, as both change how flags are placed.
-- `canPlaceObjective` in `src/engine/` decides where a flag may go. For miniatures it is `restOk`, which refuses a base in the side of a platform. Use the
-  same check with the size of the flag's base, so that the two can't drift apart.
-- Not clear, so ask the user: may a flag stand in woods? Units can move into them, but the forest was their example of what looks wrong. Perhaps the flag
-  only cuts through the plants of the model there, which could also be solved by how it is drawn.
-- It is a rules change: `rules/*.json` (a house rule if OPR says nothing), the engine and a `rule(...)` test together. Both AIs, the glowing area, the
-  text of `NOT_THERE` and guests' actions must all follow it. `tests/rules/maps.test.ts` checks that every map still has room for all objectives.
-- Saved games may hold flags in places that are no longer allowed. They should stay playable.
-
-### 8. The other player's flag moves smoothly
-
-While the other player tries out spots for an objective, the flag just appears in each new place. It should move there smoothly, as if they moved it by
-hand, like their units already do.
-
-- Build it together with request 1 (the flag comes from beside the board) and 7. The same movement should serve the other player, the AI and the way
-  from the side onto the board.
-- The plan from the other browser (`net/live.ts`) comes about 15 times a second at most while dragging, and as single jumps when they click from spot to
-  spot. Glide between both. When they place it, it settles where it is, without jumping or being drawn twice.
-- From a quick look, not checked: `table/table.ts` draws the flag from `Marks.objective` anew with each change, so it has nothing to move. Units keep
-  their model and move towards their place. The flag probably needs the same.
-- The player's own flag must still follow the pointer at once. With reduced motion (`calm()`), it may jump.
-
-### 9. The conversation is in the battle log too
-
-What players write to each other online should also be in the battle log, both what was sent and what came in, in between what happened in the game.
-Today a message only pops up for a while, and the sender just sees "Sent".
-
-- Taken to mean the messages between players. What the computer calls out ("Ah-ha!") was not mentioned: ask before adding that.
-- `GameView.say` sends and `GameView.note` shows what comes in; `logHtml` draws the log from `state.log`. Messages are never part of the state, on
-  purpose: the host's state is what counts, and `rolls.ts`, `feats.ts` and `sound/cues.ts` read the log's wording. So keep them in the view, each with
-  the place in the log where it came, and mix them in when drawing. Undo doesn't matter here, as it is only for games against the AI.
-- They are gone after a reload. Decide whether that is fine, and say so to the user. Today nothing is stored.
-- Text from another player: `cleanWords`, then `esc()`, and `data-plain` so that no game words are marked in it. Show who said it, in their colour, and
-  make it look different from what the game says. Limit how many are kept.
-- The pop-up stays. Update the README, which says that a message "isn't kept", and the `app-architecture` skill.
 
 ### 10. A banner when a round is over
 

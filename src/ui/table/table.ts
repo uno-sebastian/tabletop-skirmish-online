@@ -1,12 +1,13 @@
 import {
   ACESFilmicToneMapping, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Euler,
   Fog, Group, HemisphereLight, LatheGeometry, MOUSE, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
-  Quaternion, Raycaster, SRGBColorSpace, Scene, Spherical, TOUCH, Vector2, Vector3, WebGLRenderer,
+  Quaternion, Raycaster, RingGeometry, SRGBColorSpace, Scene, Spherical, TOUCH, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BOARD, ZONE, type GameState, type Player, type Pt, type Terrain, type Unit } from '../../engine/types';
 import { baseRadius, unitHas } from '../../engine/rules';
 import { dist, formation } from '../../engine/geometry';
+import { FLAG } from '../../engine/movement';
 import { isContainer } from '../../engine/terrain';
 import { esc, num } from '../dom';
 import { PAINTED, SPENT, loadModels } from './assets';
@@ -47,6 +48,10 @@ export interface Marks {
   zones: boolean;
   /** An objective about to be placed. */
   objective: Pt | null;
+  /** Whose hand holds that objective, if any: this player's, or the other one's. */
+  carried: 'here' | 'there' | null;
+  /** The player may take the next objective from beside the board. */
+  offer: boolean;
   /** Spots where something may be placed, half an inch apart. They are only looked at again when `key` changes. */
   glow: { key: string; at: () => Pt[]; pulse: boolean } | null;
   /** Enemies that the chosen unit could reach, from where it stands or where its planned move ends. */
@@ -57,6 +62,8 @@ export interface Marks {
   signs: Map<string, Sign> | null;
   /** Units that have just run away, by id. They leave the table on foot instead of falling over. */
   fled: Set<string> | null;
+  /** Units that stand where they may not, and the spot. */
+  astray: Map<string, Pt>;
   /** A unit and what it should look at. */
   aim: { unit: string; at: Pt } | null;
 }
@@ -84,6 +91,16 @@ interface Mini {
   /** How it stood before dice knocked it over. */
   stood: { p: Vector3; q: Quaternion; /** Its turn is only ever read from these angles, which can't be worked out again from `q`. */ r: Euler } | null;
 }
+
+/** An objective's marker. It stands beside the board until it is placed. */
+interface Flag {
+  group: Group; goal: Vector3; /** What it looks like: its number and whose it is. */ look: string;
+  move: { from: Vector3; t: number; dur: number; lift: number } | null;
+  /** Follows the other player's hand. */ chase: boolean;
+  /** It has just been placed, which is heard once it is there. */ placed: boolean;
+}
+/** Objectives beside the board: how far apart they stand, in inches, and the most there can be. */
+const APART = 3.4, FLAGS = 9;
 
 /** The signs above enemies that can be charged or shot. */
 export const MARK = {
@@ -184,7 +201,7 @@ function numberDisc(n: number, color: string): CanvasTexture {
   const g = c.getContext('2d')!;
   g.fillStyle = color; g.fillRect(0, 0, 128, 128);
   g.fillStyle = '#1a1e25'; g.font = '700 88px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(String(n), 64, 70);
+  if (n) g.fillText(String(n), 64, 70);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   return t;
@@ -220,7 +237,9 @@ export class Table {
   private dirty = true;
   private waiting: (() => void)[] = [];
   private view: { state: GameState; marks: Marks } | null = null;
-  private objKey = '';
+  private flags: Flag[] = [];
+  private ledge: Mesh;
+  private ringKey = '';
   /** The unit in the player's hand. */
   private lifted: string | null = null;
   private keys = new Set<string>();
@@ -248,7 +267,7 @@ export class Table {
     hit: new CylinderGeometry(1, 1, 1, 10).translate(0, 0.5, 0),
     pawn: new LatheGeometry([[0, 1.25], [0.2, 1.2], [0.24, 1], [0.12, 0.85], [0.2, 0.7], [0.38, 0.1], [0.4, 0]].map(([x, y]) => new Vector2(x, y)).reverse(), 14),
     pole: new CylinderGeometry(0.045, 0.045, 2.6, 8).translate(0, 1.3, 0), flag: new PlaneGeometry(1.1, 0.7, 6, 1),
-    puck: new CylinderGeometry(0.8, 0.85, 0.14, 32).translate(0, 0.07, 0), disc: new CircleGeometry(0.72, 32).rotateX(-Math.PI / 2).translate(0, 0.145, 0),
+    puck: new CylinderGeometry(FLAG - 0.05, FLAG, 0.14, 32).translate(0, 0.07, 0), disc: new CircleGeometry(0.72, 32).rotateX(-Math.PI / 2).translate(0, 0.145, 0),
   };
   private rim = SIDES.map(c => new MeshStandardMaterial({ color: c.rim, roughness: 0.5 }));
   private earth = new MeshStandardMaterial({ color: '#3d362c', roughness: 1 });
@@ -308,6 +327,12 @@ export class Table {
       f.castShadow = f.receiveShadow = true;
       scene.add(f);
     }
+    // Another one beside the board, for the objectives.
+    this.ledge = new Mesh(new BoxGeometry(SIDE, 1.5, 6 * APART), new MeshStandardMaterial({ color: '#33363d', roughness: 0.9 }));
+    this.ledge.position.set(this.beside(0).x, -0.85, BOARD / 2);
+    this.ledge.castShadow = this.ledge.receiveShadow = true;
+    this.ledge.visible = false;
+    scene.add(this.ledge);
     this.scenery = new Scenery(state.terrain);
     scene.add(this.scenery.group, this.tokens, this.marks);
     this.dice = new BoardDice({
@@ -412,7 +437,8 @@ export class Table {
       cam.updateMatrixWorld();
       // The near edge includes the shelf while there are units on it. The top bar covers a little of the far edge.
       const ends = [-1, 1].map(e => BOARD / 2 + near * e * (BOARD / 2 + (e > 0 && packed ? FRAME + SIDE : FRAME)));
-      const seen = ends.flatMap(z => [-1, BOARD + 1].map(x => p.set(x, 0, z).project(cam).clone())), ys = seen.map(v => v.y);
+      const wide = this.view?.state.phase === 'objectives' ? FRAME + SIDE : 1;
+      const seen = ends.flatMap(z => [-wide, BOARD + wide].map(x => p.set(x, 0, z).project(cam).clone())), ys = seen.map(v => v.y);
       const top = Math.max(...ys), low = Math.min(...ys);
       if (seen.every(v => Math.abs(v.x) < k * 0.98) && top - low < 1.84 - 2 * foot) {
         // Slide the table to the middle of the space it has.
@@ -567,7 +593,7 @@ export class Table {
   private down(e: PointerEvent) {
     if (e.button !== 0 || !e.isPrimary) { if (this.grab?.moved) this.undrag(); else this.drop(); return; }
     this.aimAt(e);
-    const m = this.unitAt(), p = this.groundAt(), o = this.onObjective();
+    const m = this.unitAt(), p = this.groundAt(), o = this.measuring ? null : this.onObjective(true);
     this.grab = { id: null, x: e.clientX, y: e.clientY, dx: 0, dy: 0, moved: false, pointer: e.pointerId, from: null, over: m?.unit ?? null, touch: e.pointerType === 'touch' };
     if (this.measuring) this.grab.from = p;
     else if (o) { this.grab.id = OBJECTIVE; this.grab.dx = o.x - (p?.x ?? o.x); this.grab.dy = o.y - (p?.y ?? o.y); }
@@ -592,12 +618,22 @@ export class Table {
     this.drop();
     if (g?.id) this.ev.undrag();
   }
-  /** The objective about to be placed, if the pointer is on its base or flag. */
-  private onObjective(): Pt | null {
-    const o = this.view?.marks.objective;
-    if (!o || !this.ev.canDrag(OBJECTIVE)) return null;
-    const y = this.scenery.surface(o), a = new Vector3(o.x, y, o.y), z = o.y + (this.side ? 0.6 : -0.6);
-    return this.ray.ray.distanceToPoint(a) < 1.1 || this.ray.ray.distanceSqToSegment(new Vector3(o.x, y, z), new Vector3(o.x + 0.4, y + 2.4, z)) < 0.5 ? o : null;
+  /**
+   * The objective about to be placed, or one beside the board, if the pointer is on its base or flag. With `take` one from beside
+   * the board becomes the next to be placed. They all look the same there, so it only changes places with the one that was.
+   */
+  private onObjective(take = false): Pt | null {
+    const s = this.view?.state;
+    if (!s || !this.ev.canDrag(OBJECTIVE)) return null;
+    const next = s.objectives.length, touches = ({ x, y, z }: Vector3) => {
+      const pole = z + (this.side ? 0.6 : -0.6);
+      return this.ray.ray.distanceToPoint(new Vector3(x, y, z)) < 1.1 || this.ray.ray.distanceSqToSegment(new Vector3(x, y, pole), new Vector3(x + 0.4, y + 2.4, pole)) < 0.5;
+    };
+    const i = this.flags.findIndex((f, k) => k >= next && touches(f.goal));
+    if (i < 0) return null;
+    const at = { x: this.flags[i].goal.x, y: this.flags[i].goal.z };
+    if (take && i > next) [this.flags[next], this.flags[i]] = [this.flags[i], this.flags[next]];
+    return at;
   }
   /** Where the pointer is at height `y`, in inches. Kept near the table unless `free`. */
   reach(clientX: number, clientY: number, y: number, free = false) {
@@ -693,7 +729,7 @@ export class Table {
   settled(): Promise<void> {
     return this.busy() ? new Promise(ok => this.waiting.push(ok)) : Promise.resolve();
   }
-  private busy() { return [...this.minis.values()].some(m => m.move || m.dying); }
+  private busy() { return [...this.minis.values()].some(m => m.move || m.dying) || this.flags.some(f => f.move); }
 
   private tick = (now: number) => {
     this.frame = requestAnimationFrame(this.tick);
@@ -812,6 +848,7 @@ export class Table {
       const d = wrap(m.turn - g.rotation.y);
       if (Math.abs(d) > 0.004) { g.rotation.y += d * Math.min(1, dt * 9); moving = true; }
     }
+    if (this.animateFlags(dt)) moving = true;
     for (const t of [...this.trails]) {
       t.life -= dt;
       (t.mesh.material as MeshBasicMaterial).opacity = Math.max(0, Math.min(0.75, t.life / 1.5));
@@ -903,7 +940,8 @@ export class Table {
       const pose = marks.pose?.unit === u.id ? marks.pose : null;
       const home = u.status === 'board' ? u.models : shelf.get(u.id) ?? [];
       const a = home[0], away = u.status !== 'board';
-      const at: Pt[] = !pose ? home : away ? formation(pose.to, u.def.models, baseRadius(u.def)) : home.map(m => ({ x: pose.to.x + m.x - a.x, y: pose.to.y + m.y - a.y }));
+      const stray = pose ? null : marks.astray.get(u.id) ?? null;
+      const at: Pt[] = stray ? formation(stray, u.def.models, baseRadius(u.def)) : !pose ? home : away ? formation(pose.to, u.def.models, baseRadius(u.def)) : home.map(m => ({ x: pose.to.x + m.x - a.x, y: pose.to.y + m.y - a.y }));
       const face = marks.aim?.unit === u.id ? marks.aim.at : null;
       const lead = this.minis.get(`${u.id}/0`), was = lead && { x: lead.goal.x, y: lead.goal.z };
       const step = was && at[0] ? dist(was, at[0]) : 0;
@@ -919,7 +957,7 @@ export class Table {
         m.group.userData.top.material = u.activated && u.status === 'board' ? this.tired : this.earth;
         // Units that have had their turn go dull, so the ones left stand out.
         if (m.group.userData.body) m.group.userData.body.material = u.activated && u.status === 'board' ? SPENT : PAINTED;
-        const off = away && !pose, y = off ? -0.1 : this.scenery.stand(p, m.r) + (pose?.held ? 0.7 : 0);
+        const off = away && !pose && !stray, y = off ? -0.1 : this.scenery.stand(p, m.r) + (pose?.held ? 0.7 : 0);
         const goal = new Vector3(num(p.x), y, num(p.y));
         if (face && dist(face, p) > 0.3) m.turn = Math.atan2(face.x - p.x, face.y - p.y);
         else if (state.phase === 'deploy') m.turn = u.owner ? 0 : Math.PI;
@@ -967,7 +1005,7 @@ export class Table {
     const f = marks.fight;
     for (const m of this.minis.values()) this.outlines.set(m.group, (f && (m.unit === f.from || m.unit === f.to)) || marks.signs?.has(m.unit) ? (state.units.find(u => u.id === m.unit)?.owner ? 1 : 0) : null);
     this.drawStream(f);
-    this.drawObjectives(state);
+    this.drawObjectives(state, marks, first);
     this.drawMarks(state, marks);
     this.touch();
   }
@@ -996,15 +1034,84 @@ export class Table {
     this.trails.push({ mesh, life: 3.5 });
   }
 
-  private drawObjectives(s: GameState) {
-    const key = JSON.stringify(s.objectives);
-    if (key === this.objKey) return;
-    this.objKey = key;
-    this.free(this.tokens);
-    s.objectives.forEach((o, i) => this.tokens.add(this.objective(o, i + 1, o.owner)));
+  /** Where an objective stands before it is placed: beside the board, to the left of whoever looks at it. */
+  private beside(i: number): Pt {
+    const x = -FRAME - SIDE / 2, y = BOARD / 2 + (i - (FLAGS - 1) / 2) * APART;
+    return this.side ? { x: BOARD - x, y: BOARD - y } : { x, y };
   }
-  private objective(at: Pt, n: number, owner: Player | null): Group {
-    const s = this.shared, g = new Group(), y = this.scenery.surface(at), color = owner === null ? '#efe6cd' : SIDES[owner ? 1 : 0].rim;
+  /** Brings the objectives in line with the game. Whoever moves one, it is seen to go there. Only this player's own hand is followed at once. */
+  private drawObjectives(s: GameState, k: Marks, first: boolean) {
+    const setup = s.phase === 'objectives', done = s.objectives.length, all = setup ? Math.max(done, Math.min(FLAGS, num(s.objectivesTotal))) : done;
+    this.ledge.visible = setup;
+    for (const f of this.flags.splice(all)) this.discard(f);
+    for (let i = 0; i < all; i++) {
+      const o = s.objectives[i], next = i === done ? k.objective : null, at = o ?? next, owner = o?.owner ?? null;
+      const spot = at ?? this.beside(i + Math.floor((FLAGS - all) / 2)), goal = new Vector3(num(spot.x), at ? this.scenery.stand(at, FLAG) : -0.1, num(spot.y));
+      // Beside the board they are all alike. Each gets its number as it is taken.
+      const look = `${at ? i + 1 : 0} ${owner}`, offer = k.offer && !at;
+      let f = this.flags[i];
+      const fresh = !f;
+      if (!f) this.flags[i] = f = { group: new Group(), goal: goal.clone(), look: '', move: null, chase: false, placed: false };
+      if (f.look !== look) { this.dress(f, at ? i + 1 : 0, owner); f.look = look; }
+      f.group.userData.halo.visible = offer;
+      if (fresh || first) { f.goal.copy(goal); f.group.position.copy(goal); f.move = null; f.chase = f.placed = false; f.group.userData.down = !!o; continue; }
+      if (o && !f.group.userData.down) f.placed = true;
+      f.group.userData.down = !!o;
+      if (goal.distanceTo(f.goal) > 0.01) {
+        f.goal.copy(goal);
+        const held = next ? k.carried : null, now = f.group.position, len = now.distanceTo(goal);
+        f.move = null;
+        f.chase = held === 'there' && !calm();
+        if (held === 'here' || calm() || len < 0.05) now.copy(goal);
+        else if (!f.chase) {
+          let lift = 0.6;
+          for (let n = 0; n <= 12; n++) { const q = now.clone().lerp(goal, n / 12); lift = Math.max(lift, this.scenery.clearance({ x: q.x, y: q.z }) + 0.4 - q.y); }
+          f.move = { from: now.clone(), t: 0, dur: Math.min(1.5, 0.3 + len * 0.04), lift };
+        }
+      }
+      if (f.placed && !f.move && !f.chase) this.land(f);
+    }
+    this.drawRings();
+  }
+  private land(f: Flag) {
+    this.setDown({ x: f.goal.x, y: f.goal.z }, f.placed ? 0.8 : 0.5);
+    f.placed = false;
+  }
+  private animateFlags(dt: number): boolean {
+    let moving = false, landed = false;
+    for (const f of this.flags) {
+      const at = f.group.position;
+      if (f.move) {
+        const v = f.move, t = v.t = Math.min(1, v.t + dt / v.dur), e = t * t * (3 - 2 * t);
+        at.lerpVectors(v.from, f.goal, e);
+        at.y += v.lift * Math.sin(Math.PI * e);
+        if (t === 1) { f.move = null; at.copy(f.goal); this.land(f); landed = true; }
+        moving = true;
+      } else if (f.chase) {
+        at.lerp(f.goal, 1 - Math.exp(-dt * 14));
+        if (at.distanceTo(f.goal) < 0.02) { at.copy(f.goal); f.chase = false; landed = true; if (f.placed) this.land(f); }
+        moving = true;
+      }
+    }
+    if (landed) this.drawRings();
+    return moving;
+  }
+  /** The 3" around each objective, once it stands still. */
+  private drawRings() {
+    const s = this.view!.state, list = this.flags.flatMap((f, i) => {
+      const o = s.objectives[i];
+      return f.move || f.chase || !f.look || f.look.startsWith('0') ? [] : [{ at: { x: f.goal.x, y: f.goal.z }, color: !o || o.owner === null ? '#efe6cd' : SIDES[o.owner ? 1 : 0].rim }];
+    }), key = JSON.stringify(list);
+    if (key === this.ringKey) return;
+    this.ringKey = key;
+    this.free(this.tokens);
+    for (const r of list) this.tokens.add(this.ribbon(this.circle(r.at, 3), 0.12, r.color, { dash: 0.6, opacity: 0.8 }));
+  }
+  private discard(f: Flag) { this.free(f.group); this.scene.remove(f.group); }
+  /** Builds a flag with this number, or a blank one for 0, in its owner's colour. */
+  private dress(f: Flag, n: number, owner: Player | null) {
+    const s = this.shared, g = f.group, color = owner === null ? '#efe6cd' : SIDES[owner ? 1 : 0].rim;
+    this.free(g);
     const metal = new MeshStandardMaterial({ color: '#c9b27a', roughness: 0.45, metalness: 0.4 });
     const pole = new Mesh(s.pole, metal), puck = new Mesh(s.puck, metal);
     const cloth = new Mesh(s.flag, new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45, side: DoubleSide, roughness: 0.9 }));
@@ -1013,12 +1120,10 @@ export class Table {
     pole.position.z = cloth.position.z = this.side ? 0.6 : -0.6;
     if (this.side) disc.rotation.y = Math.PI;
     pole.castShadow = cloth.castShadow = puck.castShadow = true;
-    g.position.set(num(at.x), y, num(at.y));
-    g.add(puck, disc, pole, cloth);
-    const ring = this.ribbon(this.circle(at, 3), 0.12, color, { dash: 0.6, opacity: 0.8 });
-    ring.position.set(-g.position.x, -y, -g.position.z);
-    g.add(ring);
-    return g;
+    const halo = new Mesh(new RingGeometry(FLAG + 0.12, FLAG + 0.3, 40).rotateX(-Math.PI / 2).translate(0, 0.08, 0), new MeshBasicMaterial({ color: RING.can, toneMapped: false }));
+    g.add(puck, disc, pole, cloth, halo);
+    g.userData.halo = halo;
+    this.scene.add(g);
   }
 
   private circle(at: Pt, r: number): Pt[] {
@@ -1072,7 +1177,7 @@ export class Table {
     });
     g.clear();
   }
-  private clearMarks() { this.free(this.marks); this.free(this.tokens); this.trails.slice().forEach(t => this.endTrail(t)); }
+  private clearMarks() { this.free(this.marks); this.free(this.tokens); this.flags.splice(0).forEach(f => this.discard(f)); this.trails.slice().forEach(t => this.endTrail(t)); }
 
   private drawMarks(s: GameState, k: Marks) {
     this.free(this.marks);
@@ -1090,15 +1195,15 @@ export class Table {
       const pose = k.pose?.unit === u.id ? k.pose : null, ring = k.rings.get(u.id), r = baseRadius(u.def);
       // The spot a unit is leaving stays marked while its models are somewhere else.
       if (pose && u.status === 'board') for (const m of u.models) add(this.ribbon(this.circle(m, r), 0.1, SIDES[u.owner ? 1 : 0].rim, { opacity: 0.9 }));
-      if (!ring && !pose?.bad) continue;
+      const bad = pose ? pose.bad : k.astray.has(u.id);
+      if (!ring && !bad) continue;
       for (const m of this.minis.values()) {
         if (m.unit !== u.id || m.dying) continue;
-        const color = pose?.bad ? '#ff3b2f' : RING[ring ?? 'sel'], wide = ring === 'can' ? 0.1 : 0.2;
+        const color = bad ? '#ff3b2f' : RING[ring ?? 'sel'], wide = ring === 'can' ? 0.1 : 0.2;
         // Drawn twice: solid where visible, faint through walls, so nobody gets lost behind a building.
         add(this.halo(m, r + 0.12 + wide / 2, wide, color, 1, false), this.halo(m, r + 0.12 + wide / 2, wide, color, 0.3, true));
       }
     }
-    if (k.objective) this.marks.add(this.objective(k.objective, s.objectives.length + 1, null));
     const t = k.tape;
     if (t) {
       const color = t.bad ? '#ff5a3c' : '#ffd84a';
@@ -1168,6 +1273,8 @@ export class Table {
       signs.set(k.fight.to, { kind: 'to', html: '<span class="role to">Target</span>' });
     }
     for (const [id, s] of k.signs ?? []) signs.set(id, { kind: `sign ${s.tone} ${s.text}`, html: `<span class="role sign ${s.tone}">${esc(s.text)}</span>` });
+    // In words too, so that it doesn't depend on the red ring.
+    for (const id of k.astray.keys()) if (k.pose?.unit !== id) signs.set(id, { kind: 'astray', html: '<span class="role sign bad">Not here</span>' });
     // Nothing is left to point at once a unit is gone.
     for (const u of s.units) if (u.status === 'dead') signs.delete(u.id);
     for (const [id, el] of this.badges) if (!signs.has(id)) { el.remove(); this.badges.delete(id); }

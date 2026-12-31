@@ -56,7 +56,7 @@ earlier state at once, without playing anything out. The toggle is `wargame.undo
   `cleanLive` rebuilds each one, nothing in the game depends on them, and older versions ignore them. `GameView.share` sends the plan (unit in hand, where, which
   action) about 15 times a second at most, and `showPlan` draws it. The route is worked out again by the watcher, never sent.
 - Messages between players are `live` messages too (`Say`). `cleanWords` limits them to one line of 200 characters without hidden ones. `GameView.say` sends what
-  is typed under the battle log, and `GameView.note` pops up what comes in. They are never stored, and never part of the state.
+  is typed under the battle log, and `GameView.note` pops up what comes in. Both go into the battle log (`talk`), each with the number of lines the log had then. They are never stored, and never part of the state.
 - Everyone's dice are thrown on their owner's screen. The other browser gets the hand and then the whole throw (`table/replay.ts`), and `DiceTray.watch` waits for it.
   A `done` message says that a player has seen a step to its end, so no more throws for it will come. If they can't come (`over`, `alone`), the dice are thrown locally.
 - `VITE_PEER=localhost:9100` points at a local PeerJS server. The browser tests use this.
@@ -134,6 +134,11 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
   Exceptions: slides, banners and "Your turn", which cover the page for a moment, and boxes that belong to what the pointer is on. `play.spec.ts` checks all this.
 - `callTurn` rings and shows "Your turn" when the other side is done and it has all been shown. `nudge` reminds a player who does nothing for 10 seconds. A tab in the
   background says it in its title, because nothing is played out or heard there.
+
+- Objectives are `Flag`s in `table.ts`, which keep their model and move to their goal. During `objectives` those not placed yet stand beside the board, all alike, and
+  get their number when taken. `Marks.objective` is the one being placed and `Marks.carried` whose hand holds it: this player's is followed at once, everything else glides.
+- While an army is arranged, a unit dropped where it can't stand stays there in the view only (`astray`). In the state it is `waiting`, so the engine never sees a wrong
+  place. After each step `righted` deploys one that fits by now. `layouts` brings them back with Undo. After a reload they are on the shelf.
 
 ## When something breaks
 

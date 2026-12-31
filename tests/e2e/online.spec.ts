@@ -155,6 +155,48 @@ test('dice thrown over the battlefield are seen and heard by the other player', 
   clean();
 });
 
+test('messages stand in the battle log where they were said, and flags glide to where the other player holds them', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  await join(guest, code);
+  await begin(host);
+  await begin(guest);
+  for (const p of [host, guest]) await p.locator('.table[data-ready]').waitFor();
+  const [me, foe] = (await state(host)).turn === 0 ? [host, guest] : [guest, host], total = (await state(host)).objectivesTotal;
+  const flag = (p: Page, i = 0) => p.evaluate(i => { const f = (window as any).table.flags[i], a = f.group.position; return { x: a.x, y: a.z, still: !f.move && !f.chase }; }, i);
+  const count = (p: Page) => p.evaluate(() => (window as any).table.flags.length);
+  // All of them stand beside the board at first, on both screens.
+  expect([await count(me), await count(foe)]).toEqual([total, total]);
+  for (const p of [me, foe]) { const f = await flag(p, total - 1); expect(f.x < 0 || f.x > 48).toBe(true); }
+  await me.locator('.say input').fill('Here goes');
+  await me.keyboard.press('Enter');
+  await expect(foe.locator('.log li').first()).toContainText('Here goes');
+  const to = await me.evaluate(async () => {
+    const load = (p: string) => import(/* @vite-ignore */ p), { official } = await load('/src/ai/official.ts');
+    return official.choose((window as any).game.state).to as { x: number; y: number };
+  });
+  const home = await me.evaluate(() => { const g = (window as any).table.flags[0].goal; return (window as any).table.screen({ x: g.x, y: g.z }) as { x: number; y: number }; }), at = await spot(me, to.x, to.y);
+  // Notes every place it is seen in, to tell gliding from jumping.
+  await foe.evaluate(() => {
+    const w = window as any, seen: number[][] = w.seen = [];
+    const look = () => { const a = w.table.flags[0].group.position; seen.push([a.x, a.z]); requestAnimationFrame(look); };
+    look();
+  });
+  await me.mouse.move(home.x, home.y);
+  await me.mouse.down();
+  await me.mouse.move(at.x, at.y, { steps: 8 });
+  await expect.poll(async () => { const f = await flag(foe); return Math.hypot(f.x - to.x, f.y - to.y); }).toBeLessThan(1.5);
+  expect((await state(foe)).objectives).toHaveLength(0);
+  await me.mouse.up();
+  await me.getByRole('button', { name: 'Place it here' }).click();
+  await expect.poll(async () => (await state(foe)).objectives.length).toBe(1);
+  await expect.poll(async () => (await flag(foe)).still).toBe(true);
+  expect(await count(foe)).toBe(total);
+  const path = await foe.evaluate(() => (window as any).seen as number[][]), whole = Math.hypot(path[0][0] - to.x, path[0][1] - to.y);
+  expect(path.filter((p, i) => i && Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]) > 0.02).length).toBeGreaterThan(4);
+  expect(whole).toBeGreaterThan(4);
+  clean();
+});
+
 test('players send each other messages, which are read, answered and put away', async ({ browser }) => {
   const { host, guest, code, clean } = await table(browser);
   await join(guest, code);
@@ -164,7 +206,9 @@ test('players send each other messages, which are read, answered and put away', 
   await guest.getByRole('button', { name: 'Send' }).click();
   await expect(guest.locator('.say small')).toHaveText('Sent');
   await expect(guest.getByLabel('Message Hal')).toHaveValue('');
-  // Only the other player gets it.
+  // It pops up only for the other player, but both have it in the battle log, as plain text.
+  await expect(guest.locator('.log .said')).toHaveText('Gia Good luck! <b>You will need it</b>');
+  await expect(host.locator('.log .said.p1')).toHaveText('Gia Good luck! <b>You will need it</b>');
   await expect(guest.locator('.note[class*=" p"]')).toHaveCount(0);
   const note = host.locator('.notes .note');
   await expect(note.locator('p')).toHaveText('Good luck! <b>You will need it</b>');
@@ -184,6 +228,7 @@ test('players send each other messages, which are read, answered and put away', 
   await host.keyboard.press('Enter');
   const answer = guest.locator('.notes .note');
   await expect(answer).toContainText('And you');
+  await expect(guest.locator('.log .said')).toHaveText(['Hal And you', 'Gia Good luck! <b>You will need it</b>']);
   await answer.getByRole('button', { name: 'Close' }).click();
   await expect(guest.locator('.notes')).toBeHidden();
   // Answering while a dialog is open closes it, as nothing can be typed behind it.

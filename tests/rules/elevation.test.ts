@@ -1,8 +1,9 @@
 import { describe, expect } from 'vitest';
 import { reduce } from '../../src/engine/game';
-import { canPlaceObjective, canStand, chargePath, pathTo, reach } from '../../src/engine/movement';
+import { FLAG, canPlaceObjective, canStand, chargePath, pathTo, reach } from '../../src/engine/movement';
 import { container } from '../../src/engine/terrain';
 import { levelAt } from '../../src/engine/geometry';
+import { baseRadius } from '../../src/engine/rules';
 import { V, diceLeft, rig, rule, scene, shoot, slab, wounds, type Spec } from '../helpers';
 import type { GameState, Pt, Terrain } from '../../src/engine/types';
 
@@ -47,6 +48,22 @@ describe('climbing', () => {
     // Down is free. The next one is a 2" jump away, for a unit without the movement to climb it.
     expect(len(s, { x: 20, y: 11 }, 3)).toBeCloseTo(3);
     expect(pathTo(s, s.units[0], { x: 20, y: 17.5 }, 3)).toMatchObject({ jumps: [{ dice: 2, fall: v.height }] });
+  });
+  rule('house.edge', 'an objective stands only where a miniature with its base could', v => {
+    expect(FLAG).toBe(v.flag);
+    const s = on({ x: 20, y: 8 }, []), u = s.units[0], r = baseRadius(u.def);
+    // A miniature is held to the same limits, only its base is a little larger or smaller.
+    for (const piece of [deck(20, 24, 3, 1, 2), slab('block', 20, 24, 3, 1)]) {
+      s.terrain = [piece];
+      for (const [x, y, edge] of [[20, 23, 'y'], [17, 24, 'x']] as const) for (const d of [-0.05, 0.05]) {
+        const at = (k: number) => (edge === 'y' ? { x, y: y - k + d } : { x: x - k + d, y });
+        expect(canPlaceObjective(s, at(FLAG)), `${piece.kind} ${edge} ${d}`).toBe(d < 0);
+        expect(canStand(s, u, at(r)), `${piece.kind} ${edge} ${d}`).toBe(d < 0);
+      }
+    }
+    s.terrain = [];
+    expect(canPlaceObjective(s, { x: FLAG - 0.05, y: 24 })).toBe(false);
+    expect(canPlaceObjective(s, { x: FLAG + 0.05, y: 24 })).toBe(true);
   });
   rule('house.edge', 'nothing is put down inside the side of a platform', () => {
     const s = on({ x: 20, y: 8 }, [deck(20, 14, 3, 1, 2)]), u = s.units[0], r = 0.98;

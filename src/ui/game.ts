@@ -3,7 +3,7 @@ import {
   type Action, type ActionKind, type GameState, type LogEntry, type Player, type Pt, type Unit,
 } from '../engine/types';
 import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
-import { dist, gap, gapTo, ptInside, visiblePoints } from '../engine/geometry';
+import { dist, gap, gapTo, inBoard, ptInside, visiblePoints } from '../engine/geometry';
 import { infoOf } from '../engine/terrain';
 import { canDeploy, canPlaceObjective, chargePath, depth, dropTo, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
@@ -89,6 +89,8 @@ const IDLE = 10_000, LOOK = 500;
 const CALL = 2200;
 /** How long a message from the other player stays, in milliseconds: at least, and for each character. And how many are on show at once. */
 const NOTE = 6000, NOTE_CHAR = 60, NOTES = 3;
+/** How many messages stay in the battle log. */
+const TALK = 100;
 /** Height at the foot of the page that is kept for the choices when the whole table is shown, in pixels. */
 const DOCK = 170;
 /** How often the other player is told where the unit in this player's hand is, in milliseconds. */
@@ -98,7 +100,7 @@ const TELL = 66;
 interface Held { unit: string; to: Pt; bad: string }
 
 const TITLE = document.title;
-const NOT_THERE = 'Objectives go in the glowing area: outside both deployment zones, over 9" apart and off solid terrain.';
+const NOT_THERE = 'Objectives go in the glowing area: outside both deployment zones, over 9" apart, and only where a miniature could stand: not in a wall or half against something high.';
 
 export class GameView {
   private sel: string | null = null;
@@ -149,6 +151,10 @@ export class GameView {
   /** The mode was chosen by dragging, so another drag may change it. */
   private loose = false;
   private tape: Tape | null = null;
+  /** Units dropped where they can't stand while an army is arranged. Only this screen knows: in the game they still wait to be placed. */
+  private astray = new Map<string, Pt>();
+  /** The same before each step, by `seq`, for taking steps back. */
+  private layouts = new Map<number, Map<string, Pt>>();
   private reaches = new Map<string, Pt[]>();
   private readonly dice = diceMode();
   /** The player wants to be able to take moves back. */
@@ -157,6 +163,7 @@ export class GameView {
 
   constructor(private root: HTMLElement, private ses: Session) {
     this.shown = ses.state;
+    this.lines = ses.state.log.length;
     this.seen = ses.state.seq;
     wear(ses.me);
     this.open = (recall('panel') ?? (innerWidth > 1500 ? 'open' : 'shut')) === 'open';
@@ -320,7 +327,7 @@ export class GameView {
   private showPlan(out: Marks, r: Plan) {
     const u = this.unit(r.unit);
     for (const id of r.at) out.rings.set(id, 'look');
-    if (this.s.phase === 'objectives') { out.objective = r.to; return; }
+    if (this.s.phase === 'objectives') { out.objective = r.to; out.carried = r.to && r.held ? 'there' : null; return; }
     if (!u || u.status === 'dead') return;
     out.rings.set(u.id, 'sel');
     if (!r.to) return;
@@ -351,12 +358,22 @@ export class GameView {
 
   // ---- Messages ----
 
-  /** Sends what has been typed to the other player. It isn't kept. */
+  /** What the players have said, and how many lines the battle log had then. It is never part of the game, and gone after a reload. */
+  private talk: { p: Player; text: string; at: number }[] = [];
+  /** How many lines the battle log has had, with those that have since been dropped from its start. */
+  private lines: number;
+  private keepWords(p: Player, text: string) {
+    this.talk.push({ p, text, at: this.lines });
+    if (this.talk.length > TALK) this.talk.shift();
+    this.drawText();
+  }
+  /** Sends what has been typed to the other player. */
   private say() {
     const box = this.q('.say input') as HTMLInputElement, text = cleanWords(box.value);
     if (!text || !this.ses.live || this.ses.notice) return;
     this.ses.live({ k: 'say', text });
     box.value = '';
+    this.keepWords(this.ses.me ?? 0, text);
     speaker.play('select');
     const sent = this.q('.say small');
     sent.textContent = 'Sent';
@@ -375,6 +392,7 @@ export class GameView {
     speaker.play('note');
     this.unread = document.hidden;
     this.nameTab();
+    this.keepWords(from, text);
     // Nobody reads it while the page is in the background.
     let left = NOTE + NOTE_CHAR * text.length;
     const timer = window.setInterval(() => {
@@ -546,7 +564,10 @@ export class GameView {
     this.tray?.clear();
     this.fight = null;
     this.table?.rewind();
+    this.astray = new Map(this.layouts.get(this.ses.state.seq));
     this.adopt(this.ses.state);
+    // A unit that was put right by the step taken back goes back along with it.
+    if (this.righted() && this.ses.undo?.left()) return this.ses.undo.go();
     this.fit();
     speaker.play('slup');
     void this.table?.release();
@@ -686,6 +707,8 @@ export class GameView {
     let attack: Attack | null = null;
     const hear = (l: LogEntry, fought = false) => { if (!late.some(f => f.lines.some(k => k === l))) speaker.cue(cuesOf(l, was, attack, fought)); };
     if (!walking && !lines.some(l => l.dice?.length) && !feats.length) { lines.forEach(l => hear(l)); return; }
+    // The last objective is followed by a roll. It stands where it was placed meanwhile.
+    if (next.objectives.length > was.objectives.length) { now = { ...was, objectives: next.objectives }; this.staged = { state: now, pose: null }; }
     const featOf = (l: LogEntry) => feats.find(f => f.lines.includes(l)), told = new Map<Feat, number>();
     /** A line of the log is out: its dice have landed, or it had none. Not a moment before. */
     const reveal = (l: LogEntry, fought = false) => {
@@ -904,9 +927,9 @@ export class GameView {
   }
 
   private adopt(s: GameState) {
-    const flag = s.objectives.at(-1);
-    if (flag && s.objectives.length > this.shown.objectives.length) this.table?.setDown(flag);
+    if (s !== this.shown) this.lines += newLines(this.shown, s).length;
     this.shown = s;
+    for (const id of [...this.astray.keys()]) if (!arranging(s) || this.unit(id)?.status !== 'waiting') this.astray.delete(id);
     this.staged = null;
     if (s.seq !== this.lastSeq) {
       this.lastSeq = s.seq;
@@ -942,11 +965,21 @@ export class GameView {
     // The other player sees the unit where it ended up before they see it go.
     this.share(true);
     crumb('Player', a);
+    this.layouts.set(this.ses.state.seq, new Map(this.astray));
     try { this.ses.send(a); } catch (e) {
       if (!(e instanceof RuleError)) throw e;
       crumb('Refused', e.message);
-      this.fail(e.message);
+      return this.fail(e.message);
     }
+    // Moving one unit can make room for another.
+    const u = this.righted();
+    if (u) this.send({ t: 'deploy', unit: u.id, to: this.astray.get(u.id)! });
+  }
+  /** A misplaced unit that may now stand where it is. */
+  private righted(): Unit | null {
+    if (!arranging(this.s)) return null;
+    for (const [id, to] of this.astray) { const u = this.unit(id); if (u && canDeploy(this.s, u, to)) return u; }
+    return null;
   }
 
   private cancel() {
@@ -984,7 +1017,7 @@ export class GameView {
   }
 
   private canDrag(id: string): boolean {
-    if (id === OBJECTIVE) return this.mine && this.s.phase === 'objectives' && this.ghost?.action.t === 'objective';
+    if (id === OBJECTIVE) return this.mine && this.s.phase === 'objectives';
     const s = this.s, u = this.unit(id);
     if (!u || !this.mine) return false;
     const pend = s.pending[0];
@@ -1012,7 +1045,7 @@ export class GameView {
     this.held = done ? null : { unit: id, to: g?.to ?? p, bad: g ? '' : this.error };
     if (done) { this.before = null; this.draw(); } else this.drawTable();
   }
-  /** Carries a unit while its army is being arranged. It stays where it is dropped, on the board or back on the shelf. */
+  /** Carries a unit while its army is being arranged. It stays where it is dropped, on the board or back on the shelf, even if it can't be there. */
   private arrange(u: Unit, p: Pt, done: boolean) {
     const shelf = depth(u.owner, p.y) < 0;
     this.ghost = null;
@@ -1020,7 +1053,13 @@ export class GameView {
     if (!done) { this.held = { unit: u.id, to: p, bad: this.error }; return this.drawTable(); }
     this.before = this.held = this.sel = null;
     if (!this.error && !shelf) return this.send({ t: 'deploy', unit: u.id, to: p });
-    if (shelf && u.status === 'board') return this.send({ t: 'recall', unit: u.id });
+    // Dropped beside the board, it goes back to where it was.
+    const stray = !shelf && inBoard(p, 0), why = this.error;
+    // The game no longer counts it as placed, so it keeps nobody from its old place.
+    if ((shelf || stray) && u.status === 'board') this.send({ t: 'recall', unit: u.id });
+    if (stray) this.astray.set(u.id, p); else if (shelf) this.astray.delete(u.id);
+    this.error = why;
+    if (stray) this.table?.setDown(p, 0.5);
     this.draw();
   }
   private dragObjective(p: Pt, done: boolean) {
@@ -1361,7 +1400,13 @@ export class GameView {
         if (!this.mine) return;
         switch (b.dataset.act) {
           case 'hold': if (u) return this.send({ t: 'activate', unit: u.id, action: 'hold' }); break;
-          case 'mode': this.mode = id as typeof this.mode; this.loose = false; this.ghost = null; this.error = ''; this.look = null; break;
+          case 'mode': {
+            this.mode = id as typeof this.mode; this.loose = false; this.ghost = null; this.error = ''; this.look = null;
+            // With only one enemy to charge there is nothing to choose. Cancel then goes back to all the options.
+            const list = u && id === 'charge' ? foesOf(this.s, u).filter(t => this.chargeable(u, t)) : [];
+            if (u && list.length === 1) { this.loose = true; this.aimCharge(u, list[0]); }
+            break;
+          }
           case 'aim': { const t = this.unit(id); if (u && t) this.aimCharge(u, t); break; }
           case 'confirm': if (this.ghost) return this.send(this.ghost.action); break;
           case 'cancel': return this.cancel();
@@ -1482,7 +1527,7 @@ export class GameView {
       else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
       else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && k.status === 'board' && !k.activated)) rings.set(k.id, 'can');
     }
-    const out: Marks = { rings, pose: null, reach: [], circles: [], tape: this.tape, objective: null, aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s) };
+    const out: Marks = { rings, pose: null, reach: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives', aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray };
     if (s.phase === 'objectives') out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
     if (this.mine && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
       out.threats = this.threats(u, h, g);
@@ -1498,14 +1543,16 @@ export class GameView {
       const foe = this.unit(s.active!.targets.at(-1) ?? s.active!.foe);
       if (foe?.models.length) out.aim = { unit: act.id, at: foe.models[0] };
     }
-    if (g?.action.t === 'objective') {
-      out.objective = h?.to ?? g.to;
-      out.circles.push({ at: out.objective, r: 9, color: '#efe6cd' });
-      if (h?.bad) out.tape = { pts: [g.to, h.to], text: 'Not here', bad: true, taut: true };
+    const flag = h?.unit === OBJECTIVE ? h.to : g?.action.t === 'objective' ? g.to : null;
+    if (flag) {
+      out.objective = flag;
+      out.carried = h ? 'here' : null;
+      out.circles.push({ at: flag, r: 9, color: '#efe6cd' });
+      if (h?.bad) out.tape = { pts: [g?.to ?? flag, flag], text: 'Not here', bad: true, taut: true };
     }
     const r = this.watching();
     if (r) this.showPlan(out, r);
-    const id = h?.unit ?? (g && g.action.t !== 'objective' ? s.pending[0]?.unit ?? this.sel : null), mover = this.unit(id);
+    const id = (h?.unit === OBJECTIVE ? null : h?.unit) ?? (g && g.action.t !== 'objective' ? s.pending[0]?.unit ?? this.sel : null), mover = this.unit(id);
     if (mover) {
       const to = h?.to ?? g!.to, from = mover.models[0];
       out.pose = { unit: mover.id, to, route: g?.path?.pts ?? null, bad: !!h?.bad, held: !!h };
@@ -1566,7 +1613,7 @@ export class GameView {
     const you = this.ses.me === null ? `${name}: ` : '';
     const g = this.ghost;
     const confirm = g ? `<p class="note">${esc(g.note)}</p><div class="acts"><button class="main" data-act="confirm">Confirm</button><button data-act="cancel">Cancel</button></div>` : '';
-    const head = (t: string, p: string) => `<h2 class="p${by}">${you}${you ? t : t.startsWith('<') ? t : t[0].toUpperCase() + t.slice(1)}</h2><p>${p}</p>`;
+    const head = (t: string, p: string) => `<h2 class="p${by}">${you}${you ? t : t.startsWith('<') ? t : t[0].toUpperCase() + t.slice(1)}</h2>${p ? `<p>${p}</p>` : ''}`;
 
     const pend = s.pending[0];
     if (pend) {
@@ -1584,7 +1631,7 @@ export class GameView {
         + err + confirm + (g ? '' : '<div class="acts"><button data-act="stay">Leave it there</button></div>');
     }
     const u = this.unit(this.sel);
-    if (s.phase === 'objectives') return head('place an objective', `${g ? 'Drag it to adjust' : 'Click the glowing area to try a spot'}. ${s.objectives.length} of ${num(s.objectivesTotal)} placed.`) + err
+    if (s.phase === 'objectives') return head('place an objective', `${g ? 'Drag it to adjust' : 'Drag a flag from beside the board, or click the glowing area to try a spot'}. ${s.objectives.length} of ${num(s.objectivesTotal)} placed.`) + err
       + (g ? `<div class="acts"><button class="main" data-act="confirm">Place it here</button><button data-act="cancel">Cancel</button></div>` : '')
       + '<p class="aside">(double-click the board to place it right away)</p>';
     if (arranging(s)) return this.arrangeHtml(head, err);
@@ -1601,6 +1648,9 @@ export class GameView {
     if (!u) return head('choose a unit', 'Drag one of your ringed units to move it, or click it for all its options.') + err;
     if (u.shaken) return head('recover', `${esc(u.def.name)} is Shaken. It must spend this activation idle.`)
       + '<div class="acts"><button class="main" data-act="hold">Recover</button><button data-act="cancel">Pick another</button></div>';
+
+    // A charge is made at one enemy. Once that is picked, all that is left is to confirm it.
+    if (g && this.mode === 'charge') return head(unitLabel(u), '') + err + confirm;
 
     const stuck = unitHas(u, 'Immobile');
     const fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
@@ -1624,13 +1674,14 @@ export class GameView {
   }
 
   private arrangeHtml(head: (t: string, p: string) => string, err: string): string {
-    const s = this.s, mine = s.units.filter(u => u.owner === actor(s)), left = mine.filter(u => u.status === 'waiting').length;
+    const s = this.s, mine = s.units.filter(u => u.owner === actor(s)), wrong = mine.filter(u => this.astray.has(u.id)).length, left = mine.filter(u => u.status === 'waiting').length - wrong;
+    const todo = [left ? `${left} unit${left > 1 ? 's' : ''} left to place` : '', wrong ? `${wrong} unit${wrong > 1 ? 's in improper places' : ' in improper place'}` : ''].filter(Boolean).join(', ');
     const later = mine.filter(u => ambusher(u) || unitHas(u, 'Scout'));
     return head('deploy all your units', `Drag them within ${ZONE}" of your edge and rearrange them freely. ${esc(s.names[other(actor(s))])} deploys after you confirm.`) + err
       + (later.length ? `<div class="pick">${later.map(u => `<button data-act="keep" data-id="${esc(u.id)}" aria-pressed="${u.status === 'reserve'}">${unitLabel(u)} Hold in reserve
         <small>${unitHas(u, 'Scout') ? 'Scout, deploys last' : 'arrives from round 2'}</small></button>`).join('')}</div>` : '')
-      + `<p class="note">${left ? `${left} unit${left > 1 ? 's' : ''} left to place` : 'Everyone is in place'}</p>
-      <div class="acts"><button class="main" data-act="deployed" ${left ? 'disabled' : ''}>Confirm</button></div>`;
+      + `<p class="note">${todo || 'Everyone is in place'}</p>
+      <div class="acts"><button class="main" data-act="deployed" ${todo ? 'disabled' : ''}>Confirm</button></div>`;
   }
 
   private castHtml(head: (t: string, p: string) => string, err: string): string {
@@ -1685,7 +1736,14 @@ export class GameView {
         `<i class="${l.need !== undefined ? (d >= l.need ? 'ok' : 'no') : ''}">${num(d)}</i>`).join('');
       return `<li class="${p} ${l.k === 'bad' ? 'bad' : ''}">${esc(l.text)}${dice ? `<span class="dice">${dice}</span>` : ''}</li>`;
     };
-    return `<ol class="log">${[...this.s.log].reverse().map(line).join('')}</ol>`;
+    const said = (m: GameView['talk'][number]) => `<li class="said p${m.p}" data-plain><b>${esc(this.s.names[m.p])}</b> ${esc(m.text)}</li>`;
+    // Messages stand between the lines that were there when they came and those that followed.
+    const { log } = this.s, start = this.lines - log.length, out: string[] = [];
+    let k = 0;
+    const until = (n: number) => { for (; k < this.talk.length && this.talk[k].at <= n; k++) out.push(said(this.talk[k])); };
+    log.forEach((l, i) => { until(start + i); out.push(line(l)); });
+    until(Infinity);
+    return `<ol class="log">${out.reverse().join('')}</ol>`;
   }
 
   private rosterHtml(): string {

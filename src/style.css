@@ -287,6 +287,7 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 .tabs { display: flex; gap: .4rem; flex: none; position: sticky; top: 0; z-index: 1; background: #1d222b; border-radius: 4px; } .tabs .hide { margin-left: auto; } .tabs button { min-height: 2.2rem; padding: .3rem .7rem; }
 .feed { flex: 1; min-height: 9rem; overflow: auto; } .log { list-style: none; font-size: .94rem; }
 .log li { padding: .35rem 0 .35rem .6rem; border-left: 4px solid var(--line); } .log li.p0, .log li.p1 { border-color: color-mix(in srgb, var(--c) 55%, var(--lit)); }
+.log .said { background: color-mix(in srgb, var(--c) 28%, transparent); border-left-style: dotted; border-radius: 0 6px 6px 0; margin: .2rem 0; overflow-wrap: anywhere; } .log .said b { color: var(--lit); } .log .said b::after { content: ':'; }
 .log .bad { font-weight: 600; } .log .round-head { font: 600 1.15rem/1.2 var(--head); border: 0; padding: .7rem 0 .3rem; color: var(--go); }
 .dice { display: flex; flex-wrap: wrap; gap: 3px; margin-top: .25rem; } .dice i { font: 600 .85rem/1.35rem var(--head); width: 1.35rem; text-align: center; border-radius: 3px; background: var(--line); }
 .dice .ok { background: var(--pale); color: var(--ink); } .dice .no { color: var(--fog); }
