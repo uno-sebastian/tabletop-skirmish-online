@@ -4,7 +4,7 @@ import { tactical } from './tactical';
 
 export const easy = tactical({ slips: 1 }, {
   id: 'easy', name: 'Easy',
-  blurb: 'Shoots well, but moves without a plan. For a first game.',
+  blurb: 'Deploys, moves and shoots without a plan. For a first game.',
 });
 
 export const cautious = tactical({ weights: { fear: 0.6, cover: 9, chargeTaken: 1.3, chargeDealt: 1.1 } }, {

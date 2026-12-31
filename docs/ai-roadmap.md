@@ -19,34 +19,39 @@ strongest in the Official AI's hands.
 
 Results from before this date for an AI against itself counted every game twice, so ignore them.
 
-Difficulty levels, measured 2026-12-30 on seed 11 only, so these are rough:
+Difficulty levels, measured 2026-12-30 with `--games 200 --seed 12`:
 
-| Match | Score of the first |
-| --- | --- |
-| Easy v Official (60 games) | 41%, +/- 12 |
-| Cautious v Tactical (72 games) | 44%, +/- 11 |
-| Aggressive v Tactical (72 games) | 51%, +/- 12 |
+| Match | Won, lost, drew | Score of the first |
+| --- | --- | --- |
+| Easy v Official | 59, 109, 32 | 38%, +/- 7 |
+| Cautious v Official | 162, 26, 12 | 84%, +/- 5 |
+| Aggressive v Official | 164, 25, 11 | 85%, +/- 5 |
+| Cautious v Tactical | 72, 85, 43 | 47%, +/- 7 |
+| Aggressive v Tactical | 93, 71, 36 | 56%, +/- 7 |
 
-Tried for Easy and dropped: taking the second or third best move. Even when it always did, it scored 56% against Official.
+So there are three strengths: Easy, Official, and the other three. Cautious and Aggressive are styles, about as strong as Tactical.
+
+Easy picks a random unit and kind of move, and deploys, shoots and casts at random. A move still goes to the best place for its kind, so making that
+random too is the next thing to try if Easy must be weaker still.
+
+Tried for Easy: always taking the second or third best move scored 56% against Official. Random moves alone scored 41% (60 games, seed 11), with random
+targets as well 44%, and with random deployment and spells too 30%.
 
 ## Next steps, in order
 
-1. **Finish the difficulty levels.** They are in the game, but Easy is hardly weaker than Official. It moves at random and still deploys
-   and shoots as well as Tactical, so make it shoot worse too. Cautious and Aggressive are styles, about as strong as Tactical.
-   *Done when:* each level beats the one below it at least 60% of the time over 200 games.
-2. **OPR's challenge bonuses** for the Official AI: D3 activations, and bonuses when tied or behind. These are listed as
+1. **OPR's challenge bonuses** for the Official AI: D3 activations, and bonuses when tied or behind. These are listed as
    `solo.challenge.*` in `rules/solo.json`. They need engine support, because they change dice rolls and turn order. Tracked in `TODO.md`.
-3. **Automatic tuning.** A script that nudges `WEIGHTS` in `tactical.ts`, plays a few hundred games, and keeps what wins.
+2. **Automatic tuning.** A script that nudges `WEIGHTS` in `tactical.ts`, plays a few hundred games, and keeps what wins.
    *Done when:* tuned weights beat the hand-picked ones over 400 games on seeds not used for tuning.
-4. **Two-step lookahead.** For its best five or so moves, Tactical also considers the enemy's best reply. Use average damage
+3. **Two-step lookahead.** For its best five or so moves, Tactical also considers the enemy's best reply. Use average damage
    (`expected()`) instead of rolling dice. Run it in a Web Worker so the page stays responsive.
    *Done when:* beats Tactical at least 60% over 200 games, under 1 second per move.
-5. **Search with simulated games** (Monte Carlo tree search). Play many quick games ahead with Tactical or Official making
+4. **Search with simulated games** (Monte Carlo tree search). Play many quick games ahead with Tactical or Official making
    both sides' moves. The match runner and pure engine already allow this; the engine would need to be faster, mostly in
    route finding.
-6. **Watch mode.** AI against AI on the board, to see why an AI loses instead of only how often.
+5. **Watch mode.** AI against AI on the board, to see why an AI loses instead of only how often.
 
-7. **Tactical and jumping.** Neither AI ever jumps between platforms.
+6. **Tactical and jumping.** Neither AI ever jumps between platforms.
 
 ## Speed
 

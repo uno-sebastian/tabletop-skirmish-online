@@ -163,7 +163,8 @@ test('against the AI, deploy everything freely and then confirm', async ({ page 
   };
   await page.evaluate(() => {
     const s = (window as any).game.state;
-    Object.assign(s, { seq: s.seq + 1, terrain: s.terrain.filter((t: any) => t.y > 14 && t.y < 34), phase: 'deploy', turn: 0, objectives: [{ x: 24, y: 24, owner: null }], objectivesTotal: 1 });
+    // The board is a random one. Something tall in front of a place would catch the mouse, so one piece stays, out of the way.
+    Object.assign(s, { seq: s.seq + 1, terrain: [{ ...s.terrain[0], x: 8, y: 24 }], phase: 'deploy', turn: 0, objectives: [{ x: 24, y: 24, owner: null }], objectivesTotal: 1 });
     localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'ai', state: s, ai: 'tactical' }));
   });
   await resume();

@@ -146,6 +146,14 @@ const jitter = (s: GameState, i: number) => {
   return x - Math.floor(x);
 };
 
+/** The dice for a mistake, or null if there is none this time. `what` keeps one kind of mistake apart from another. */
+function slip(s: GameState, what: string, slips: number): (() => number) | null {
+  if (!slips) return null;
+  const roll = noise(s, what);
+  return roll() < slips ? roll : null;
+}
+const any = <T>(list: T[], roll: () => number) => list[Math.floor(roll() * list.length)];
+
 function placeObjective(s: GameState, me: Player): Action {
   let best: Pt | null = null, top = -Infinity, i = 0;
   for (let x = 3; x <= BOARD - 3; x += 1.5) for (let y = ZONE + 1; y <= BOARD - ZONE - 1; y += 1.5) {
@@ -157,11 +165,17 @@ function placeObjective(s: GameState, me: Player): Action {
   return { t: 'objective', to: best ?? { x: BOARD / 2, y: BOARD / 2 } };
 }
 
-function place(s: GameState, me: Player): Action {
+function place(s: GameState, me: Player, slips: number): Action {
   const list = placeable(s, me);
   if (s.phase === 'deploy' && !list.length) return { t: 'deployed' };
   const u = list[0];
   if (s.phase === 'deploy' && (ambusher(u) || unitHas(u, 'Scout'))) return { t: 'reserve', unit: u.id };
+  const roll = slip(s, 'place', slips);
+  if (roll) {
+    const spots: Pt[] = [];
+    for (let x = 1.5; x <= BOARD - 1.5; x += 1.5) for (let y = 1.5; y <= BOARD - 1.5; y += 1.5) if (canDeploy(s, u, { x, y })) spots.push({ x, y });
+    return spots.length ? { t: 'deploy', unit: u.id, to: any(spots, roll) } : { t: 'pass' };
+  }
   const gun = shooty(s, u) && reachOf(u) >= 18;
   let best: Pt | null = null, top = -Infinity, i = 0;
   for (let x = 1.5; x <= BOARD - 1.5; x += 1.5) for (let y = 1.5; y <= BOARD - 1.5; y += 1.5) {
@@ -180,7 +194,15 @@ function place(s: GameState, me: Player): Action {
   return best ? { t: 'deploy', unit: u.id, to: best } : { t: 'pass' };
 }
 
-function nextShot(s: GameState, u: Unit): Action {
+/** Any weapon at anything it can reach, however pointless. */
+function wildShot(s: GameState, u: Unit, roll: () => number): Action {
+  const all = u.def.weapons.flatMap((_, i) => foesOf(s, u).filter(t => canShoot(s, u, i, t)).map((t): Action => ({ t: 'shoot', weapon: i, target: t.id })));
+  return all.length ? any(all, roll) : { t: 'end' };
+}
+
+function nextShot(s: GameState, u: Unit, slips: number): Action {
+  const roll = slip(s, 'shot', slips);
+  if (roll) return wildShot(s, u, roll);
   let best: Action = { t: 'end' }, top = 0;
   const hold = s.active!.action === 'hold';
   u.def.weapons.forEach((w, i) => {
@@ -211,7 +233,21 @@ function spellValue(s: GameState, x: Spell, t: Unit): number {
 /** One token shifts the roll by 1, so it is worth a sixth of the spell. */
 const TOKEN = 4;
 
-function cast(s: GameState, u: Unit): Action {
+/** Any spell on anyone it can reach, or none at all. */
+function wildCast(s: GameState, u: Unit, roll: () => number): Action {
+  const all: Action[] = [{ t: 'end' }];
+  s.spells[u.owner].forEach((x, i) => {
+    if (!canCast(s, u, i)) return;
+    const left = spellTargets(s, u, x).map(t => t.id), targets: string[] = [];
+    while (left.length && targets.length < x.targets) targets.push(...left.splice(Math.floor(roll() * left.length), 1));
+    if (targets.length) all.push({ t: 'cast', spell: i, targets, boost: 0 });
+  });
+  return any(all, roll);
+}
+
+function cast(s: GameState, u: Unit, slips: number): Action {
+  const roll = slip(s, 'cast', slips);
+  if (roll) return wildCast(s, u, roll);
   const hurt = mendable(s, u).sort((a, b) => b.def.points - a.def.points)[0];
   if (hurt) return { t: 'mend', unit: hurt.id };
   let best: Action = { t: 'end' }, top = 0.8;
@@ -238,7 +274,7 @@ function dispel(s: GameState, p: { unit: string; spell: number; targets: string[
 function mistake(s: GameState, me: Player, k: Weights, roll: () => number): Action {
   const all: Option[] = [];
   for (const u of ready(s, me)) bestActivation(s, u, k, -Infinity, all);
-  return all[Math.floor(roll() * all.length)].action;
+  return any(all, roll).action;
 }
 
 function choose(state: GameState, k: Weights, slips: number): Action {
@@ -248,13 +284,11 @@ function choose(state: GameState, k: Weights, slips: number): Action {
   if (p?.t === 'dispel') return dispel(s, p, me);
   if (p) return nudge(s);
   if (s.phase === 'objectives') return placeObjective(s, me);
-  if (s.phase !== 'play') return place(s, me);
-  if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit));
-  if (s.active) return nextShot(s, unitOf(s, s.active.unit));
-  if (slips) {
-    const roll = noise(s, 'slip');
-    if (roll() < slips) return mistake(s, me, k, roll);
-  }
+  if (s.phase !== 'play') return place(s, me, slips);
+  if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit), slips);
+  if (s.active) return nextShot(s, unitOf(s, s.active.unit), slips);
+  const roll = slip(s, 'slip', slips);
+  if (roll) return mistake(s, me, k, roll);
   let best: Option | null = null;
   for (const u of ready(s, me)) {
     const o = bestActivation(s, u, k, best?.score ?? -Infinity);
@@ -263,7 +297,7 @@ function choose(state: GameState, k: Weights, slips: number): Action {
   return best!.action;
 }
 
-export interface Style { weights?: Partial<Weights>; /** How often it makes a mistake when it picks a unit and a move, from 0 to 1. */ slips?: number }
+export interface Style { weights?: Partial<Weights>; /** How often it makes a mistake when it deploys, picks a unit and a move, shoots or casts, from 0 to 1. */ slips?: number }
 
 export const tactical = ({ weights = {}, slips = 0 }: Style = {}, about: Partial<Omit<AI, 'choose'>> = {}): AI => ({
   id: 'tactical', name: 'Tactical',
