@@ -23,12 +23,16 @@ Only OPR's own special rules are allowed, also for new teams. The user said so o
 `ai-difficulty` and `challenge-bonuses` are in local `main` (461 unit tests, 78 browser tests and the build passed), and `main` is
 in this branch (471 unit tests pass, in 30 s). `STATE_VERSION` is 11. Nothing is pushed: only the user decides that.
 
+## Done since the merge
+
+- Build passes. Browser tests: 77 of 78 passed with 9 workers, and the failed one (hovering over units) passed 4 out of 4 alone. A full
+  run with 6 workers is still to come, at the very end.
+- Slowest move: at most 291 ms in a real build, after making route finding faster with exactly the same moves.
+- Balance, two rounds, which is all that was allowed: every team is within 40-60% with both AIs, except the Vigil with Official (60.9%, +/- 6).
+
 ## To do
 
-1. `npm run build` and `npm run test:e2e` on this branch.
-2. Time the slowest move in single games on a few seeds, for every opponent, with nothing else running. The aim is under 300 ms.
-3. Balance of the nine teams with Official and Tactical, two seeds each (`--games 648`). If the Vigil or the Canopy is outside 40-60%,
-   small changes, at most two rounds.
-4. Measure the difficulty levels and the challenge bonuses again: their figures come from the old three teams.
-5. Update README.md, the skills, docs/ai-roadmap.md and TODO.md, then delete this file.
-6. Ask the user about pushing.
+1. Difficulty levels and challenge bonuses again, with `--games 324 --seed 12`.
+2. Update README.md, the skills, docs/ai-roadmap.md and TODO.md.
+3. `npm test`, `npm run build` and `npm run test:e2e -- --workers=6`, then delete this file.
+4. Ask the user about pushing.

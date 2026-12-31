@@ -101,9 +101,9 @@ const TEAMS: Team[] = [
       hits('Dark Bloom', 3, 12, 3, 'AP(2), Deadly(2)'),
     ],
     units: [
-      u('elder', 'Elder Cap', 1, 4, 4, 6, 'Hero, Caster(2)', w('Spore Cloud', 12, 3, 'AP(1)'), w('Club Stalks', 0, 3, 'AP(1)')),
-      u('thread-a', 'Threadlings', 5, 5, 5, 1, 'Fearless', w('Spore Pipe', 18, 1), w('Stinging Threads', 0, 1, 'Surge')),
-      u('thread-b', 'Threadlings', 5, 5, 5, 1, 'Fearless', w('Spore Pipe', 18, 1), w('Stinging Threads', 0, 1, 'Surge')),
+      u('elder', 'Elder Cap', 1, 4, 4, 6, 'Hero, Caster(2)', w('Spore Cloud', 18, 3, 'AP(1)'), w('Club Stalks', 0, 3, 'AP(1)')),
+      u('thread-a', 'Threadlings', 5, 5, 5, 1, 'Fearless', w('Spore Pipe', 24, 1), w('Stinging Threads', 0, 1)),
+      u('thread-b', 'Threadlings', 5, 5, 5, 1, 'Fearless', w('Spore Pipe', 24, 1), w('Stinging Threads', 0, 1)),
       u('rootbeast', 'Rootbound Beast', 1, 4, 4, 6, 'Fear(2)', w('Root Claws', 0, 6, 'AP(1), Shred')),
       u('thrall', 'Marsh Thralls', 3, 4, 5, 1, 'Strider', w('Spore Pots', 18, 1, 'Blast(3)'), w('Bone Spear', 0, 1, 'Thrust')),
     ],
@@ -185,11 +185,11 @@ const TEAMS: Team[] = [
     blurb: 'Five elite sentinels, each a master of one thing. Every loss hurts.',
     armyRule: { n: 'Versatile Expert' },
     units: [
-      u('marshal', 'Vigil Marshal', 1, 3, 2, 3, 'Hero, Fearless', w('Sun Pistol', 12, 2, 'AP(1)'), w('Dawn Blade', 0, 3, 'AP(1)')),
+      u('marshal', 'Vigil Marshal', 1, 3, 2, 3, 'Hero, Fearless', w('Sun Pistol', 12, 2, 'AP(1)'), w('Dawn Blade', 0, 4, 'AP(2)')),
       u('storm', 'Storm Sentinel', 1, 4, 3, 3, 'Fearless, Quick Shot', w('Heavy Pistol', 12, 2, 'AP(1)'), w('Chain Glaive', 0, 3, 'AP(1)')),
-      u('rifle', 'Rifle Sentinel', 1, 4, 3, 3, 'Fearless', w('Vigil Rifle', 24, 3, 'AP(1)'), w('Fists', 0, 2)),
+      u('rifle', 'Rifle Sentinel', 1, 4, 3, 3, 'Fearless', w('Vigil Rifle', 18, 3, 'AP(1)'), w('Fists', 0, 2)),
       u('far', 'Far Sentinel', 1, 3, 4, 3, 'Stealth, Scout', w('Long Rifle', 30, 1, 'AP(2), Deadly(2)'), w('Fists', 0, 2)),
-      u('siege', 'Siege Sentinel', 1, 4, 3, 3, 'Fearless, Slow, Relentless', w('Heavy Repeater', 24, 4, 'AP(1)'), w('Fists', 0, 2)),
+      u('siege', 'Siege Sentinel', 1, 4, 3, 3, 'Fearless, Slow, Relentless', w('Heavy Repeater', 24, 3, 'AP(1)'), w('Fists', 0, 2)),
     ],
   },
 ];
