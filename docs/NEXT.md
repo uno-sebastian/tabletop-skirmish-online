@@ -1,4 +1,4 @@
-# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, simpler charges, flags on firm ground, then CI timings
+# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, simpler charges, flags on firm ground that move smoothly, then CI timings
 
 Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
 
@@ -94,6 +94,19 @@ on a raised edge, but it may stand on anything a unit can move to, such as the f
 - It is a rules change: `rules/*.json` (a house rule if OPR says nothing), the engine and a `rule(...)` test together. Both AIs, the glowing area, the
   text of `NOT_THERE` and guests' actions must all follow it. `tests/rules/maps.test.ts` checks that every map still has room for all objectives.
 - Saved games may hold flags in places that are no longer allowed. They should stay playable.
+
+### 8. The other player's flag moves smoothly
+
+While the other player tries out spots for an objective, the flag just appears in each new place. It should move there smoothly, as if they moved it by
+hand, like their units already do.
+
+- Build it together with request 1 (the flag comes from beside the board) and 7. The same movement should serve the other player, the AI and the way
+  from the side onto the board.
+- The plan from the other browser (`net/live.ts`) comes about 15 times a second at most while dragging, and as single jumps when they click from spot to
+  spot. Glide between both. When they place it, it settles where it is, without jumping or being drawn twice.
+- From a quick look, not checked: `table/table.ts` draws the flag from `Marks.objective` anew with each change, so it has nothing to move. Units keep
+  their model and move towards their place. The flag probably needs the same.
+- The player's own flag must still follow the pointer at once. With reduced motion (`calm()`), it may jump.
 
 ## CI timings
 
