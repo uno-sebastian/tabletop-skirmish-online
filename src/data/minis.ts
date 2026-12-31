@@ -41,4 +41,10 @@ export const PAINTS: Record<string, Paint> = {
   navy: { name: 'Navy and brass', main: '#2f4a78', legs: '#2a2f3d', trim: '#dcb45a', gear: '#6b5640' },
   obsidian: { name: 'Obsidian', main: '#3a3d4a', legs: '#23252e', trim: '#e2703a', gear: '#6d7280' },
   copper: { name: 'Copper', main: '#b0683f', legs: '#383a44', trim: '#7fb8a4', gear: '#5b5f6b' },
+  hide: { name: 'Rust-brown hide', main: '#8a4b2f', legs: '#54382b', trim: '#e3d6b4', gear: '#6b6258' },
+  warpaint: { name: 'Hide and war paint', main: '#5e4636', legs: '#3b2d26', trim: '#c8402f', gear: '#cfc3a2' },
+  verdigris: { name: 'Verdigris', main: '#5fa58c', legs: '#4a4038', trim: '#b4713f', gear: '#39332f' },
+  iron: { name: 'Rusted iron', main: '#5a4c44', legs: '#38322f', trim: '#79c2a5', gear: '#9a5a34' },
+  dawn: { name: 'Pale gold', main: '#dcb866', legs: '#f0ebdf', trim: '#ffffff', gear: '#4b5566' },
+  sunlit: { name: 'White and gold', main: '#f2eee4', legs: '#c39a48', trim: '#e0a92e', gear: '#3f4a5c' },
 };

@@ -25,6 +25,9 @@ const LOOKS: Record<string, [mini: string, paint: string]> = {
   elder: ['mytoan', 'crimson'], 'thread-a': ['mytoan', 'bone'], 'thread-b': ['mytoan', 'bone'], rootbeast: ['slasher', 'bone'], thrall: ['krogg', 'bone'],
   corsair: ['praetor', 'navy'], 'deck-a': ['slisk', 'teal'], 'deck-b': ['slisk', 'teal'], harpooner: ['krogg', 'teal'], bilge: ['goblin', 'navy'],
   forgemaster: ['engineer', 'copper'], 'piston-a': ['exoknight', 'obsidian'], 'piston-b': ['exoknight', 'obsidian'], bulwark: ['peacekeeper', 'copper'], crucible: ['repairmech', 'obsidian'],
+  packlord: ['krogg', 'warpaint'], 'mane-a': ['slisk', 'hide'], 'mane-b': ['slisk', 'hide'], bonecaller: ['engineer', 'warpaint'], mauler: ['slasher', 'hide'],
+  prior: ['praetor', 'iron'], 'rusted-a': ['enforcer', 'verdigris'], 'rusted-b': ['enforcer', 'verdigris'], chanter: ['engineer', 'iron'], acid: ['exoknight', 'verdigris'],
+  marshal: ['praetor', 'sunlit'], storm: ['exoknight', 'dawn'], rifle: ['enforcer', 'dawn'], far: ['scav', 'dawn'], siege: ['peacekeeper', 'sunlit'],
 };
 
 /** Prices each unit with the team's army-wide rule included. */
@@ -135,6 +138,58 @@ const TEAMS: Team[] = [
       u('piston-b', 'Piston Guard', 1, 4, 3, 3, 'Furious', w('Bolt Thrower', 18, 1, 'AP(1)'), w('Piston Fists', 0, 3, 'AP(2)')),
       u('bulwark', 'Bulwark', 1, 5, 2, 3, 'Repel Ambushers', w('Slag Burner', 12, 1, 'Reliable, Blast(3)'), w('Shield Slam', 0, 2, 'AP(1), Counter')),
       u('crucible', 'Crucible Engine', 1, 4, 3, 6, 'Slow, Impact(3)', w('Molten Mortar', 24, 1, 'Blast(3), Indirect'), w('Grinding Wheels', 0, 3, 'AP(1)')),
+    ],
+  },
+  {
+    id: 'pack', name: 'Thornmane Pack', builtin: true,
+    blurb: 'A horned pack that never backs down. Weak guns, wild charges, and it hurts to hit back.',
+    armyRule: { n: 'Furious' },
+    spells: [
+      gift('bless', 'Blood Drum', 1, 12, 'Fast'),
+      hits('Bone Splinters', 1, 18, 3),
+      gift('bless', 'War Howl', 2, 12, 'Predator', 2),
+      hits('Shade Stampede', 2, 18, 4, 'Surge'),
+      gift('curse', "Hunter's Moon", 3, 18, 'Exposed', 2),
+      hits('Marrow Spike', 3, 12, 2, 'AP(3), Deadly(3)'),
+    ],
+    units: [
+      u('packlord', 'Packlord', 1, 3, 4, 3, 'Hero, Retaliate(1)', w('Slug Pistol', 12, 2, 'AP(1)'), w('Great Cleaver', 0, 5, 'AP(1), Rending')),
+      u('mane-a', 'Thornmanes', 5, 4, 5, 1, 'No Retreat', w('Scrap Pistol', 12, 1), w('Hatchets', 0, 2)),
+      u('mane-b', 'Thornmanes', 5, 4, 5, 1, 'No Retreat', w('Scrap Pistol', 12, 1), w('Hatchets', 0, 2)),
+      u('bonecaller', 'Bonecaller', 1, 4, 5, 3, 'Caster(2)', w('Rattle Staff', 0, 2, 'AP(1)')),
+      u('mauler', 'Mauler', 1, 4, 4, 6, 'Fast, Fear(1), Retaliate(1)', w('Hooked Claws', 0, 5, 'AP(1), Rending')),
+    ],
+  },
+  {
+    id: 'verdigris', name: 'Verdigris Order', builtin: true,
+    blurb: 'Armoured knights eaten by living rust. Slow and short-ranged, and they hardly ever fall.',
+    armyRule: { n: 'Regeneration' },
+    spells: [
+      gift('bless', 'Thickening Scale', 1, 12, 'Fortified'),
+      hits('Flaking Cloud', 1, 18, 2, 'Shred'),
+      gift('curse', 'Creeping Rust', 2, 18, 'Exposed'),
+      hits('Acid Rain', 2, 18, 2, 'Blast(3)'),
+      gift('curse', 'Seized Joints', 3, 18, 'Slow', 3),
+      gift('curse', 'Blinding Rot', 3, 18, 'Imprecise', 2),
+    ],
+    units: [
+      u('prior', 'Rust Prior', 1, 3, 3, 3, 'Hero, Slow', w('Corroded Pistol', 12, 2, 'AP(1), Shred'), w('Pitted Greatsword', 0, 4, 'AP(1), Shred')),
+      u('rusted-a', 'Corroded Brothers', 3, 4, 3, 1, 'Slow', w('Scale Rifle', 24, 1, 'AP(1), Shred'), w('Gauntlet', 0, 1)),
+      u('rusted-b', 'Corroded Brothers', 3, 4, 3, 1, 'Slow', w('Scale Rifle', 24, 1, 'AP(1), Shred'), w('Gauntlet', 0, 1)),
+      u('chanter', 'Rust Chanter', 1, 4, 3, 3, 'Slow, Caster(2)', w('Bell Staff', 0, 2, 'AP(1)')),
+      u('acid', 'Acid Bearer', 1, 4, 3, 3, 'Slow', w('Acid Sprayer', 12, 1, 'Reliable, Blast(3), Shred'), w('Gauntlet', 0, 1)),
+    ],
+  },
+  {
+    id: 'vigil', name: 'Dawnward Vigil', builtin: true,
+    blurb: 'Five elite sentinels, each a master of one thing. Every loss hurts.',
+    armyRule: { n: 'Versatile Expert' },
+    units: [
+      u('marshal', 'Vigil Marshal', 1, 3, 3, 3, 'Hero, Fearless', w('Sun Pistol', 12, 2, 'AP(2)'), w('Dawn Blade', 0, 4, 'AP(2)')),
+      u('storm', 'Storm Sentinel', 1, 3, 3, 3, 'Quick Shot', w('Heavy Pistol', 12, 2, 'AP(1)'), w('Chain Glaive', 0, 4, 'AP(1)')),
+      u('rifle', 'Rifle Sentinel', 1, 3, 3, 3, '', w('Vigil Rifle', 24, 3, 'AP(1)'), w('Fists', 0, 2)),
+      u('far', 'Far Sentinel', 1, 3, 4, 3, 'Stealth, Scout', w('Long Rifle', 30, 1, 'AP(2), Deadly(3)'), w('Fists', 0, 2)),
+      u('siege', 'Siege Sentinel', 1, 3, 3, 3, 'Slow, Relentless', w('Heavy Repeater', 24, 4, 'AP(1)'), w('Fists', 0, 2)),
     ],
   },
 ];
