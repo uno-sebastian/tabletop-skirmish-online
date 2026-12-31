@@ -5,7 +5,7 @@ import { playMatch } from '../../src/ai/match';
 import { BUILTIN } from '../../src/data/teams';
 import { choose, chosen } from '../../src/ui/colors';
 import { duel, fallen, fate } from '../../src/ui/rolls';
-import { ranks } from '../../src/ui/table/stage';
+import { ranks, turning } from '../../src/ui/table/stage';
 import { Flight, fleeTime, toddle } from '../../src/ui/table/flee';
 import { cut, shards, wreckTime } from '../../src/ui/table/wreck';
 
@@ -78,6 +78,25 @@ describe('destroying a miniature', () => {
       expect(steps).toBeGreaterThan(6);
     }
   });
+});
+
+test('miniatures on a slide turn without a jerk, then stop one by one, each facing the player', () => {
+  for (let i = 0; i < 12; i++) {
+    expect(turning(i, 0)).toEqual({ angle: i * 0.8, sway: 1 });
+    let last = turning(i, 0).angle, pace = 0.9;
+    for (let t = 0.05; t < 30; t += 0.05) {
+      const { angle } = turning(i, t), now = (angle - last) / 0.05;
+      expect(now).toBeGreaterThan(-1e-9);
+      expect(Math.abs(now - pace)).toBeLessThan(0.05);
+      if (t < 12) expect(now).toBeCloseTo(0.9);
+      last = angle; pace = now;
+    }
+    // 0.4 is how they stand for players who want less motion.
+    const end = turning(i, 22);
+    expect(turning(i, 1e6)).toEqual(end);
+    expect(end.sway).toBe(0);
+    expect(Math.cos(end.angle - 0.4)).toBeCloseTo(1);
+  }
 });
 
 describe('player colours', () => {

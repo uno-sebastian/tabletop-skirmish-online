@@ -27,6 +27,17 @@ export function ranks(lost: number, left: number): { x: number; back: boolean }[
   return [...row(lost, shift, false), ...row(left, -shift, true)];
 }
 
+/** Radians per second, how long they go on at least, and how long each takes to slow down, in seconds. */
+const TURN = 0.9, SHOW = 12, SLOW = 3;
+/** From here on every miniature stands still. */
+const REST = SHOW + 2 * Math.PI / TURN + SLOW;
+/** How miniature number `i` turns after `t` seconds, and how much it still sways. In the end each one stops while it faces the player. */
+export function turning(i: number, t: number): { angle: number; sway: number } {
+  const round = 2 * Math.PI, from = i * 0.8, ahead = (0.4 - from - TURN * (SHOW + SLOW / 2)) % round;
+  const brake = SHOW + (ahead + round) % round / TURN, d = Math.max(0, Math.min(SLOW, t - brake));
+  return { angle: from + TURN * (Math.min(t, brake) + d - d * d / 2 / SLOW), sway: 1 - d / SLOW };
+}
+
 /** Miniatures that float and slowly turn, in front of a slide or a dialog. */
 export class Stage {
   private renderer: WebGLRenderer;
@@ -60,7 +71,7 @@ export class Stage {
   }
 
   /**
-   * Puts these miniatures in `box` until `hide`. Returns false if there is nothing to show. With `end`, they are first shown
+   * Puts these miniatures in `box` until `hide`. They turn for a while and then stand still. Returns false if there is nothing to show. With `end`, they are first shown
    * whole for a while. Then those that `ran` run off to the side, and the others are destroyed one by one if it says `how`.
    * The rest of their unit stays standing behind them.
    */
@@ -164,22 +175,24 @@ export class Stage {
     const still = calm(), ghost = this.mood === 'ghost';
     this.items.forEach(({ g, x, y, end }, i) => {
       // One after the other, each rises into place.
-      const k = still ? 1 : Math.max(0, Math.min(1, (this.t - 0.15 - i * 0.07) / 0.5)), e = 1 - (1 - k) ** 3;
+      const k = still ? 1 : Math.max(0, Math.min(1, (this.t - 0.15 - i * 0.07) / 0.5)), e = 1 - (1 - k) ** 3, { angle, sway } = turning(i, this.t);
       g.scale.setScalar(Math.max(0.001, e));
       if (end?.turning !== false) {
-        g.rotation.y = still ? 0.4 : this.t * 0.9 + i * 0.8;
-        g.rotation.z = still ? 0 : Math.sin(this.t * 1.1 + i) * (ghost ? 0.05 : 0.1);
+        g.rotation.y = still ? 0.4 : angle;
+        g.rotation.z = still ? 0 : Math.sin(this.t * 1.1 + i) * (ghost ? 0.05 : 0.1) * sway;
       }
-      g.position.y = y + (still ? 0 : Math.sin(this.t * 1.7 + i * 0.9) * 0.1) - (1 - e) * 0.8;
+      g.position.y = y + (still ? 0 : Math.sin(this.t * 1.7 + i * 0.9) * 0.1 * sway) - (1 - e) * 0.8;
       if (end instanceof Flight) g.position.x = x;
       end?.tick(this.t);
     });
     this.renderer.render(this.scene, this.camera);
   }
   private tick = (now: number) => {
+    // An end screen can stay open for hours, so once nothing moves any more, nothing is drawn either. `fit` has drawn the first picture.
+    if (calm() || (this.t > REST && !this.items.some(i => i.end))) return;
     this.frame = requestAnimationFrame(this.tick);
     this.t += Math.min(STEP, (now - this.last) / 1000);
     this.last = now;
-    if (!calm()) this.pose();
+    this.pose();
   };
 }

@@ -96,7 +96,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `ponder.ts` | The doodle that shows the AI thinking. It is our own drawing. `think` in `app.ts` times the words, the doodle and its hum, and `GameView.ponder` shows each step. `moodOf` decides whether an action is called out ("Ah-ha!", "Grrr!"), and `GameView.cry` shows it just before the action |
 | `table/wreck.ts` | A miniature being cut in two (melee) or broken to pieces (anything else) on a loss slide, after a pause to look at it. `fate` in `rolls.ts` says which |
 | `table/flee.ts` | Units that rout run away instead of being destroyed. `hold` tips and hops a miniature like a toy in a hand, for the table (`Table.runOff`) and for the slide (`Flight`). `fleeTime` says how long the slide must stay. `Loss.ran` in `rolls.ts` says who ran |
-| `table/stage.ts` | The turning miniatures on slides (`Stage`). When part of a unit is lost, the survivors (`Cast.left`) stand behind those that fall (`ranks`). `table/figure.ts` gives the miniature for a unit, for the table and the slides |
+| `table/stage.ts` | The turning miniatures on slides (`Stage`). When part of a unit is lost, the survivors (`Cast.left`) stand behind those that fall (`ranks`). After 15 to 22 s they have stopped (`turning`) and it no longer draws, because an end screen can stay open for hours. `table/figure.ts` gives the miniature for a unit, for the table and the slides |
 | `glossary.ts` | Info boxes for game words. The words are in `src/data/glossary.json` |
 
 - The engine rolls before the dice are thrown. `GameView.shown` is the state on screen and trails `ses.state` until the dice land.

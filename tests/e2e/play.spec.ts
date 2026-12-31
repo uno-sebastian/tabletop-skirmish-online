@@ -20,6 +20,17 @@ for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI,
   await expect(end.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: long(100_000) });
   const winner = (await state(page)).winner;
   await expect(end.locator('h2')).toHaveText(winner === 0 ? 'Victory' : winner === 1 ? 'Defeat' : 'A draw');
+  // The miniatures turn for a while, here in fast motion. Then nothing is drawn any more, however long this stays open.
+  await expect(end.locator('.float canvas')).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as any, raf = window.requestAnimationFrame, gl = WebGL2RenderingContext.prototype as any;
+    window.requestAnimationFrame = f => raf.call(window, t => f(t * 20));
+    w.drawn = 0;
+    for (const how of ['drawElements', 'drawArrays']) { const draw = gl[how]; gl[how] = function (...a: unknown[]) { w.drawn++; return draw.apply(this, a); }; }
+  });
+  const drawn = (ms: number) => page.evaluate(async ms => { const w = window as any, was = w.drawn; await new Promise(ok => setTimeout(ok, ms)); return w.drawn - was; }, ms);
+  expect(await drawn(300)).toBeGreaterThan(0);
+  await expect.poll(() => drawn(500), { timeout: long(15_000) }).toBe(0);
   await end.getByRole('button', { name: 'Look at the table' }).click();
   await expect(end).toHaveCount(0);
   await expect(page.locator('.prompt').getByRole('button', { name: 'Play again' })).toBeVisible();
