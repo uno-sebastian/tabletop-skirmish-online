@@ -39,7 +39,7 @@ The user wants CI faster "without sacrificing good testing work", so no test is 
 
 # Also next: make Easy easier
 
-Written 2026-12-30, on the branch `ai-difficulty` (worktree `.claude/worktrees/ai-difficulty`), not pushed or merged. The CI work above is separate, on
+Written 2026-12-30, on the branch `ai-difficulty` (worktree `.claude/worktrees/ai-difficulty`), pushed but not merged. The CI work above is separate, on
 `faster-ci-tests`. Whoever finishes one of the two deletes only that section.
 
 **Done:** Easy, Cautious and Aggressive are in `src/ai/levels.ts`, on the start screen (`MENU`, easiest first, Official still the default), in the simulator and
