@@ -98,8 +98,7 @@ export function clearRay(from: Pt, to: Pt, terrain: Terrain[]): boolean {
     } else if (t.kind === 'block') {
       if (segCrosses(from, to, t)) return false;
     } else if (t.kind === 'ruin') {
-      const walls = wallsOf(t);
-      if (walls.length && segCrosses(from, to, t)) for (const w of walls) if (segCrosses(from, to, w)) return false;
+      if (segCrosses(from, to, t)) for (const w of wallsOf(t)) if (segCrosses(from, to, w)) return false;
     } else if (t.kind === 'woods') {
       if (!ptInside(from, t) && !ptInside(to, t) && segCrosses(from, to, t)) return false;
     }

@@ -18,6 +18,8 @@ export interface Node extends Pt { g: number; prev: Node | null }
 
 interface Ctx {
   offs: Pt[];
+  /** How far any model stands from the anchor, along either axis. */
+  span: number;
   r: number;
   fly: boolean;
   blocks: Terrain[];
@@ -41,8 +43,10 @@ function context(s: GameState, u: Unit, target?: Unit, range = Infinity): Ctx {
     const d = keep + r + baseRadius(o.def) - EPS;
     for (const m of o.models) if (u.models.some(k => dist(k, m) <= range + d)) bodies.push({ x: m.x, y: m.y, d });
   }
+  const offs = u.models.map(m => ({ x: m.x - a.x, y: m.y - a.y }));
   return {
-    offs: u.models.map(m => ({ x: m.x - a.x, y: m.y - a.y })),
+    offs,
+    span: Math.max(...offs.map(o => Math.max(Math.abs(o.x), Math.abs(o.y)))) + EPS,
     r,
     fly: unitHas(u, 'Flying'),
     blocks: solids(s.terrain).filter(near),
@@ -94,6 +98,7 @@ const GAP_SLACK = 0.1;
 
 /** The platforms under one model's step, in the order it meets them. Reused, because route finding needs it millions of times. */
 const met: { t: Terrain; from: number; to: number }[] = [];
+const FLAT = { cost: 0, skip: 0, dice: 0, fall: 0 };
 
 /**
  * The vertical part of a straight step: movement it costs, distance that doesn't count because it
@@ -102,6 +107,8 @@ const met: { t: Terrain; from: number; to: number }[] = [];
  * difference between them counts.
  */
 function vertical(c: Ctx, a: Pt, b: Pt, jump: boolean): { cost: number; skip: number; dice: number; fall: number } {
+  // Most steps are nowhere near a platform.
+  if (!c.high.some(t => close(a, b, t, c.span))) return FLAT;
   const out = { cost: 0, skip: Infinity, dice: 0, fall: 0 }, len = dist(a, b);
   for (const o of c.offs) {
     const p = { x: a.x + o.x, y: a.y + o.y }, q = { x: b.x + o.x, y: b.y + o.y };
@@ -206,7 +213,21 @@ class Heap {
   }
 }
 
-function flood(c: Ctx, start: Pt, pass: Pass, step: number): Node[] {
+/**
+ * The last few searches. The search doesn't depend on where the unit wants to go, so asking about many
+ * spots, as the board does while the mouse moves, needs only one. The key holds everything it depends on.
+ */
+const floods = new Map<string, readonly Node[]>();
+function flood(c: Ctx, start: Pt, pass: Pass, step: number): readonly Node[] {
+  const key = JSON.stringify([c, start.x, start.y, pass, step]), old = floods.get(key);
+  if (old) return old;
+  if (floods.size >= 16) floods.clear();
+  const out = search(c, start, pass, step);
+  floods.set(key, out);
+  return out;
+}
+
+function search(c: Ctx, start: Pt, pass: Pass, step: number): Node[] {
   const W = Math.round(BOARD / step) + 1;
   const best = new Map<number, number>();
   const done = new Set<number>();
@@ -430,24 +451,23 @@ export const depth = (p: Player, y: number) => (p === 0 ? BOARD - y : y);
 
 /** Could a base be set down here, going by the board and its terrain? The same for miniatures and objectives. */
 const fits = (p: Pt, r: number, solid: Terrain[], high: Terrain[]) =>
-  inBoard(p, r) && solid.every(t => segTerrain(p, p, t) >= r) && !pressed(p, r, high);
+  inBoard(p, r) && solid.every(t => !close(p, p, t, r) || segTerrain(p, p, t) >= r) && !pressed(p, r, high);
 
 export function canDeploy(s: GameState, u: Unit, to: Pt): boolean {
   const r = baseRadius(u.def);
   const models = formation(to, u.def.models, r).map(m => ({ ...m, w: 0 }));
   const ghost: Unit = { ...u, models };
-  const solid = solids(s.terrain), high = s.terrain.filter(t => t.kind === 'high');
-  if (!models.every(m => fits(m, r, solid, high))) return false;
+  // The AIs ask this about every spot on the board, so what is quick to check comes first.
+  const limit = s.phase === 'deploy' ? ZONE : s.phase === 'scout' ? ZONE + 9 : BOARD;
+  if (models.some(m => !inBoard(m, r) || depth(u.owner, m.y) + r > limit + EPS)) return false;
   const near = (o: Unit) => gap(ghost, o);
   // A unit that is already down may be moved while its side arranges its army.
   if (onBoard(s).some(o => o.id !== u.id && near(o) < 1)) return false;
   const foes = onBoard(s).filter(o => o.owner !== u.owner);
-  const limit = s.phase === 'deploy' ? ZONE : s.phase === 'scout' ? ZONE + 9 : BOARD;
-  if (models.some(m => depth(u.owner, m.y) + r > limit + EPS)) return false;
-  if (s.phase === 'ambush')
-    return foes.every(o => near(o) > (unitHas(o, 'Repel Ambushers') ? 12 : unitHas(u, 'Infiltrate') ? 3 : 9));
-  if (s.phase === 'scout') return foes.every(o => unitHas(o, 'Scout') || near(o) > 9);
-  return true;
+  if (s.phase === 'ambush' && !foes.every(o => near(o) > (unitHas(o, 'Repel Ambushers') ? 12 : unitHas(u, 'Infiltrate') ? 3 : 9))) return false;
+  if (s.phase === 'scout' && !foes.every(o => unitHas(o, 'Scout') || near(o) > 9)) return false;
+  const solid = solids(s.terrain), high = s.terrain.filter(t => t.kind === 'high');
+  return models.every(m => fits(m, r, solid, high));
 }
 
 /** Half the width of an objective's base, in inches. */

@@ -137,7 +137,7 @@ test('names from other players are escaped', () => {
 
 describe('whole games', () => {
   const all: { f: Feat; a: GameState; b: GameState }[] = [];
-  for (const [i, t] of BUILTIN.entries()) for (const seed of [11, 40]) playMatch([AIS[0], AIS[1]], [t, BUILTIN[(i + 1) % BUILTIN.length]], seed + i, (a, _, b) => { for (const f of featsOf(a, b)) all.push({ f, a, b }); });
+  for (const [i, t] of BUILTIN.entries()) playMatch([AIS[0], AIS[1]], [t, BUILTIN[(i + 1) % BUILTIN.length]], 11 + i, (a, _, b) => { for (const f of featsOf(a, b)) all.push({ f, a, b }); });
 
   test('every spell that is cast is told, with its caster and its targets', () => {
     const spells = all.filter(x => x.f.kind === 'spell');

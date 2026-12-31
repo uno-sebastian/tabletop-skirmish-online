@@ -4,7 +4,7 @@ Browser version of OPR's Grimdark Future: Firefight. Static site (Vite, TypeScri
 
 ## Commands
 
-- `npm test`: unit tests, about 12s. Run after every change.
+- `npm test`: unit tests, about 25s. Run after every change. Each team hosts only the next one in the list: `VITE_PAIRS=all` plays every pairing, `VITE_GAMES=5` more boards.
 - `npm run test:e2e`: real browsers with a local PeerJS server, about 45s. Run after touching `src/ui`, `src/net` or `src/data`.
 - `npm run sim -- --a official --b tactical --games 60`: AI against AI.
 - `npm run build`: type-check and build.
