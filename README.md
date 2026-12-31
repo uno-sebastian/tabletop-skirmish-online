@@ -134,7 +134,7 @@ how to add one.
 
 [`rules/`](rules/README.md) lists every rule in the official Core Rules v3.6.1 and Solo & Co-Op Rules v3.6.0 with its
 status, plus our own decisions where the official rules leave a gap. Spellcasting, elevation (climbing, jumping and falling)
-and about 50 common army book rules are in the game. Not in yet: auras, about 300 rarer army rules, and the optional AI
-challenge bonuses. [`TODO.md`](TODO.md) has the backlog.
+and about 50 common army book rules are in the game. So are the optional AI
+challenge bonuses. Not in yet: auras and about 300 rarer army rules. [`TODO.md`](TODO.md) has the backlog.
 
 Suggested points in the team builder are a home-made estimate. OPR's calculator is not public.

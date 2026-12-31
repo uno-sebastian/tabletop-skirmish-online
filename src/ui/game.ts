@@ -6,6 +6,7 @@ import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } fr
 import { dist, gap, gapTo, inBoard, ptInside, visiblePoints } from '../engine/geometry';
 import { infoOf } from '../engine/terrain';
 import { canDeploy, canPlaceObjective, chargePath, depth, dropTo, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
+import { edge } from '../engine/challenge';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
 import { NUDGE, RuleError, actor, arranging, canNudge, placeable, score } from '../engine/game';
 import { MOST_WORDS, cleanWords, type Live, type Plan } from '../net/live';
@@ -1507,8 +1508,17 @@ export class GameView {
     const s = this.s, [a, b] = score(s), who = actor(s);
     const side = (p: Player, n: number) => `<div class="side p${p} ${who === p && s.phase !== 'over' ? 'now' : ''}">
       <b>${num(n)}</b><span>${esc(s.names[p])}<small>${esc(s.teams[p])}</small></span></div>`;
-    render(this.q('.bar'), `${side(0, a)}<div class="round">${s.round ? `Round ${num(s.round)} of ${ROUNDS}` : 'Setting up'}</div>${side(1, b)}
+    render(this.q('.bar'), `${side(0, a)}<div class="round">${s.round ? `Round ${num(s.round)} of ${ROUNDS}` : 'Setting up'}</div>${side(1, b)}${this.edgeHtml()}
       <button class="quiet" data-act="quit">Leave</button>`);
+  }
+
+  /** The challenge bonus that a side has right now, and how many more units it activates in a row. */
+  private edgeHtml(): string {
+    const s = this.s, c = s.challenge;
+    if (!c || s.phase !== 'play') return '';
+    const e = edge(s, c.side), left = c.left && s.turn === c.side ? c.left + (s.active ? 0 : 1) : 0;
+    const parts = [e.hit ? `+1 to hit${e.def ? ' and block' : ''}` : '', left ? `${num(left)} ${s.active ? 'more ' : ''}to activate` : ''].filter(Boolean);
+    return parts.length ? `<div class="perk p${c.side ? 1 : 0}" title="Challenge bonus"><b>${esc(s.names[c.side])}</b> ${parts.join(', ')}</div>` : '';
   }
 
   private drawTools() {

@@ -1,7 +1,7 @@
-import { STATE_VERSION, type Action, type GameState, type Player, type Team } from '../engine/types';
+import { STATE_VERSION, type Action, type Bonuses, type GameState, type Player, type Team } from '../engine/types';
 import { actor, newGame, ready, reduce } from '../engine/game';
 import { nameTwins, plainName } from '../engine/twins';
-import { AIS, findAI } from '../ai';
+import { AIS, MENU, findAI } from '../ai';
 import { guestIdentity, judgeGuest } from '../net/protocol';
 import {
   allTeams, cleanTeam, customTeams, deleteTeam, findTeam, loadGame, loadOnline, newId, playerName, saveGame, saveOnline, saveTeam,
@@ -135,12 +135,27 @@ const field = (id: string) => root.querySelector<HTMLInputElement | HTMLSelectEl
 const nameField = (id: string, label: string, v: string) =>
   `<label>${label}<input id="${id}" maxlength="20" value="${esc(v)}" autocomplete="nickname"></label>`;
 
+/** OPR's optional extras for its own AI, by their name in `Bonuses`. */
+const EXTRAS = [
+  ['activations', 'Extra activations', 'It activates D3 units each time it is its turn.'],
+  ['tied', 'Bonus when tied', 'It gets +1 to hit while you hold as many objectives as it does. Round 1 counts.'],
+  ['losing', 'Bonus when behind', 'It gets +1 to hit and +1 to block while you hold more objectives.'],
+] as const;
+const extrasHtml = () => `<fieldset class="extras"><legend>Make it harder</legend>${EXTRAS.map(([k, name, what]) =>
+  `<label class="check"><input type="checkbox" id="extra-${k}"><span><b>${name}</b><br>${what}</span></label>`).join('')}</fieldset>`;
+/** What was ticked, for the computer's side. Only OPR's own AI has these. */
+function pickedExtras(foe: string): Bonuses | null {
+  const on = (k: string) => foe === AIS[0].id && root.querySelector<HTMLInputElement>(`#extra-${k}`)!.checked;
+  const b = { side: 1 as Player, activations: on('activations'), tied: on('tied'), losing: on('losing') };
+  return b.activations || b.tied || b.losing ? b : null;
+}
+
 function setupLocal(mode: LocalMode) {
   const ai = mode === 'ai';
   const signal = screen(page(ai ? 'Play the AI' : 'Single device', `<div class="cols">
       <section class="p0"><h2>${ai ? 'You' : 'Player 1'}</h2>${nameField('n0', 'Name', playerName() || (ai ? 'You' : 'Player 1'))}${teamSelect('t0', 'Team', 'meridian')}${colorPicker(0, 'Colour')}</section>
       <section class="p1"><h2>${ai ? 'Computer' : 'Player 2'}</h2>${ai ? '' : nameField('n1', 'Name', 'Player 2')}${teamSelect('t1', 'Team', 'mire')}${colorPicker(1, 'Colour')}
-        ${ai ? `<label>Opponent<select id="foe">${AIS.map(a => `<option value="${a.id}">${a.name}</option>`).join('')}</select></label><p class="foe-blurb"></p>` : ''}</section>
+        ${ai ? `<label>Opponent<select id="foe">${MENU.map(a => `<option value="${a.id}" ${a === AIS[0] ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label><p class="foe-blurb"></p>${extrasHtml()}` : ''}</section>
     </div>${mapPicker()}${ai ? `<label class="check"><input type="checkbox" id="undo" ${recall('undo') === 'on' ? 'checked' : ''}><span><b>Let me undo my moves</b><br>For learning and testing. You can also change this during the game.</span></label>` : ''}<p class="balance"></p><div class="acts"><button class="main" data-act="start">Start game</button></div>`),
   act => {
     if (act === 'menu') return menu();
@@ -152,14 +167,16 @@ function setupLocal(mode: LocalMode) {
     const foe = ai ? findAI(field('foe')) : null;
     if (ai) keep('undo', root.querySelector<HTMLInputElement>('#undo')!.checked ? 'on' : 'off');
     const names: [string, string] = [name || 'Player 1', ai ? 'Computer' : field('n1').trim() || 'Player 2'];
-    playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root)), [a, b], foe?.id);
+    playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root), foe && pickedExtras(foe.id)), [a, b], foe?.id);
   });
   wireBriefs(signal);
   wireColors(root, signal, null);
   const balance = () => {
     const [a, b] = ['t0', 't1'].map(i => teamPoints(findTeam(field(i))!));
     root.querySelector('.balance')!.textContent = Math.abs(a - b) > 20 ? `These teams are ${Math.abs(a - b)} points apart, so expect a lopsided game.` : '';
-    if (ai) root.querySelector('.foe-blurb')!.textContent = findAI(field('foe')).blurb;
+    if (!ai) return;
+    root.querySelector('.foe-blurb')!.textContent = findAI(field('foe')).blurb;
+    root.querySelector<HTMLElement>('.extras')!.hidden = field('foe') !== AIS[0].id;
   };
   root.addEventListener('change', balance, { signal });
   balance();
@@ -247,7 +264,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
       },
     },
     quit: menu,
-    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), mode === 'ai' ? 1 : null, ses.state.map), teams, foe.id),
+    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), mode === 'ai' ? 1 : null, ses.state.map, ses.state.challenge), teams, foe.id),
   };
   leave = () => { clearTimeout(timer); view.destroy(); leave = () => {}; };
   view = new GameView(root, ses);

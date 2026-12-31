@@ -1,7 +1,7 @@
 import { nameTwins } from './twins';
 import {
   ROUNDS, STATE_VERSION, other,
-  type Action, type GameState, type Player, type Pt, type Team, type Unit,
+  type Action, type Bonuses, type GameState, type Player, type Pt, type Team, type Unit,
 } from './types';
 import { ambusher, atHalf, baseRadius, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
 import { formation, gap, gapTo, levelAt } from './geometry';
@@ -13,18 +13,19 @@ import {
 import {
   applyWounds, attack, canShoot, carriers, deadlyFirst, impact, ravage, retaliate, rollWild, shooters, strikers,
 } from './combat';
+import { edge, rollBurst, score } from './challenge';
 import { COMMON_SPELLS, MAX_TOKENS, canCast, mendable, resolveSpell, spare, spellTargets, spendTokens } from './spells';
 
 export class RuleError extends Error {}
 const must: (c: unknown, m: string) => asserts c = (c, m) => { if (!c) throw new RuleError(m); };
 
 const spellsOf = (t: Team) => structuredClone(t.spells?.length ? t.spells : COMMON_SPELLS);
-export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null, map = 'random'): GameState {
+export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null, map = 'random', bonuses: Bonuses | null = null): GameState {
   const s: GameState = {
     v: STATE_VERSION, rng: seed | 0, seq: 0, phase: 'objectives', round: 0, turn: 0, first: 0,
     finishedFirst: null, names, teams: [teams[0].name, teams[1].name], spells: [spellsOf(teams[0]), spellsOf(teams[1])], map: mapOf(map).id, salt: Math.floor(rand({ rng: (seed ^ 0x5bf03635) | 0 }) * 1000), terrain: [], objectives: [],
     objectivesTotal: 0, units: [], active: null, pending: [], passed: [false, false],
-    deployLast, winner: null, log: [],
+    deployLast, challenge: bonuses && { ...bonuses, left: 0 }, winner: null, log: [],
   };
   s.terrain = mapOf(map).build(s);
   teams.forEach((t, p) => t.units.forEach((def, i) => s.units.push({
@@ -211,6 +212,11 @@ function startRound(s: GameState, first: Player) {
   s.finishedFirst = null;
   s.passed = [false, false];
   s.log.push({ k: 'head', text: `Round ${s.round}` });
+  if (s.challenge) {
+    const p = s.challenge.side, e = edge(s, p);
+    s.challenge.left = 0;
+    if (e.hit) s.log.push({ k: 'info', p, text: `${s.names[p]} is ${e.def ? 'behind' : 'tied'} on objectives: +1 to hit${e.def ? ' and to block' : ''} this round` });
+  }
   for (const u of s.units) {
     u.activated = u.fatigued = u.moved = u.ran = false;
     u.hurt = 0;
@@ -238,9 +244,11 @@ function passTurn(s: GameState, p: Player) {
     if (!ready(s, p).length) s.finishedFirst = p;
     else if (!ready(s, q).length) s.finishedFirst = q;
   }
-  if (ready(s, q).length) s.turn = q;
-  else if (ready(s, p).length) s.turn = p;
-  else endRound(s);
+  const c = s.challenge, mine = ready(s, p).length, theirs = ready(s, q).length;
+  if (c && c.side === p && c.left > 0 && mine) { c.left--; s.turn = p; return; }
+  if (!theirs && !mine) return endRound(s);
+  s.turn = theirs ? q : p;
+  rollBurst(s, theirs || mine, theirs ? mine : 0);
 }
 
 function endRound(s: GameState) {
@@ -262,8 +270,7 @@ function endRound(s: GameState) {
   startRound(s, s.finishedFirst ?? s.first);
 }
 
-export const score = (s: GameState): [number, number] =>
-  [s.objectives.filter(o => o.owner === 0).length, s.objectives.filter(o => o.owner === 1).length];
+export { score };
 
 function finish(s: GameState, w: GameState['winner'], why: string) {
   s.phase = 'over';

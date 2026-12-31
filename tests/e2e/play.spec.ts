@@ -26,6 +26,72 @@ for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI,
   clean();
 });
 
+test('choose how hard the computer plays, which the saved game remembers', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play the AI' }).click();
+  const foe = page.getByLabel('Opponent');
+  // Easiest first, but the official rules are the default.
+  await expect(foe.locator('option').first()).toHaveText('Easy');
+  await expect(foe).toHaveValue('official');
+  const blurbs = new Set<string>();
+  for (const id of ['easy', 'cautious', 'aggressive', 'tactical', 'easy']) {
+    await foe.selectOption(id);
+    blurbs.add((await page.locator('.foe-blurb').textContent())!);
+  }
+  expect(blurbs.size).toBe(4);
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('wargame.save.v1')!).ai)).toBe('easy');
+  clean();
+});
+
+test('make the official AI harder with the challenge bonuses', async ({ page }) => {
+  const clean = strict(page), saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('wargame.save.v1')!).state.challenge);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play the AI' }).click();
+  const extras = page.getByRole('group', { name: 'Make it harder' }), boxes = extras.getByRole('checkbox');
+  await expect(boxes).toHaveCount(3);
+  for (const b of await boxes.all()) await expect(b).not.toBeChecked();
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  // They are OPR's rules for its own AI, so no other opponent gets them, even when ticked.
+  await page.getByLabel('Opponent').selectOption('tactical');
+  await expect(extras).toBeHidden();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  expect(await saved()).toBeNull();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Play the AI' }).click();
+  for (const name of ['Extra activations', 'Bonus when tied', 'Bonus when behind']) await extras.getByLabel(name).check();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  expect(await saved()).toEqual({ side: 1, activations: true, tied: true, losing: true, left: 0 });
+  // The player holds an objective, so the computer is behind. The first unit to act ends the player's turn, and a 6 is 3 units.
+  await page.evaluate(() => {
+    const s = (window as any).game.state;
+    Object.assign(s, { terrain: [], phase: 'play', round: 2, turn: 0, first: 0, seq: s.seq + 1, objectives: [{ x: 24, y: 40, owner: 0 }] });
+    s.units.forEach((u: any) => {
+      const n = +u.id.split('-')[1];
+      u.status = n < 4 ? 'board' : 'dead';
+      u.models = n < 4 ? Array.from({ length: u.def.models }, (_, i) => ({ x: 6 + n * 10 + i * 1.1, y: u.owner ? 5 : 43, w: 0 })) : [];
+      u.def.weapons = [];
+    });
+    localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'ai', state: s, ai: 'official' }));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  await expect(page.locator('.perk')).toHaveText('Computer +1 to hit and block');
+  await page.evaluate(async () => {
+    const { riggedDice } = await import(/* @vite-ignore */ '/src/engine/rng.ts' as string);
+    riggedDice.push(6);
+    (window as any).game.send({ t: 'activate', unit: '0-0', action: 'hold' });
+  });
+  await expect(page.locator('.perk')).toContainText('to activate', { timeout: long(15_000) });
+  const acted = () => page.evaluate(() => { const s = (window as any).game.state; return [s.turn, s.units.filter((u: any) => u.owner === 1 && u.activated).length]; });
+  await expect.poll(acted, { timeout: long(30_000) }).toEqual([0, 3]);
+  await expect(page.locator('.log')).toContainText('activates 3 units in a row');
+  clean();
+});
+
 test('move and shoot with the mouse', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');
@@ -144,7 +210,8 @@ test('against the AI, deploy everything freely and then confirm', async ({ page 
   };
   await page.evaluate(() => {
     const s = (window as any).game.state;
-    Object.assign(s, { seq: s.seq + 1, terrain: s.terrain.filter((t: any) => t.y > 14 && t.y < 34), phase: 'deploy', turn: 0, objectives: [{ x: 24, y: 24, owner: null }], objectivesTotal: 1 });
+    // The board is a random one. Something tall in front of a place would catch the mouse, so one piece stays, out of the way.
+    Object.assign(s, { seq: s.seq + 1, terrain: [{ ...s.terrain[0], x: 8, y: 24 }], phase: 'deploy', turn: 0, objectives: [{ x: 24, y: 24, owner: null }], objectivesTotal: 1 });
     localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'ai', state: s, ai: 'tactical' }));
   });
   await resume();

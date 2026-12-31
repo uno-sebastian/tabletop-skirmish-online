@@ -18,18 +18,17 @@ Only OPR's own special rules are allowed, also for new teams. The user said so o
 6. **On the table**: all six new teams were looked at in the browser, with no errors. Their looks have not changed since.
 7. **Docs**: README, skills, roadmap and backlog.
 
+## Merged on the night of 31 December 2026
+
+`ai-difficulty` and `challenge-bonuses` are in local `main` (461 unit tests, 78 browser tests and the build passed), and `main` is
+in this branch (471 unit tests pass, in 30 s). `STATE_VERSION` is 11. Nothing is pushed: only the user decides that.
+
 ## To do
 
-1. `npm run test:e2e`. It has **not** been run since the engine, AI and team changes. Check first that no other session is running
-   a simulation or browser tests, which clash on ports 5199 and 9100. Then `npm run build`, and fix what fails.
-2. `npm test` once more. After the last team change only `builder.test.ts` was run. Just before it, everything passed except
-   the points check in that file, which has since been fixed.
-3. Time the slowest move again on a few seeds, now that the teams have changed.
-4. Optional: the Vigil is still a little strong (63% and 58%) and the Canopy a little weak (46% and 40%). It is in `TODO.md`.
-5. Ask the user about pushing and merging.
-
-## For the merge
-
-The branch `challenge-bonuses`, from the session "Dificulty", also changes `src/ai/shared.ts` (`meleeOut`), one line in
-`src/ai/tactical.ts` (`spellWounds` takes the state first), `tests/ai/referee.ts` and `STATE_VERSION` (11). Its results were measured with
-the old three teams. `main` still has the "Out of charge reach" crash that `7ef5471` fixes here.
+1. `npm run build` and `npm run test:e2e` on this branch.
+2. Time the slowest move in single games on a few seeds, for every opponent, with nothing else running. The aim is under 300 ms.
+3. Balance of the nine teams with Official and Tactical, two seeds each (`--games 648`). If the Vigil or the Canopy is outside 40-60%,
+   small changes, at most two rounds.
+4. Measure the difficulty levels and the challenge bonuses again: their figures come from the old three teams.
+5. Update README.md, the skills, docs/ai-roadmap.md and TODO.md, then delete this file.
+6. Ask the user about pushing.
