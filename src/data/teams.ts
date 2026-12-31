@@ -82,10 +82,10 @@ const TEAMS: Team[] = [
     ],
     units: [
       u('boss', 'Crew Boss', 1, 3, 4, 3, 'Hero, Caster(1)', w('Twin Slugger', 18, 2, 'AP(1)'), w('Cutting Torch', 0, 2, 'AP(3)')),
-      u('scrap-a', 'Scrap Gang', 5, 4, 5, 1, '', w('Slug Gun', 18, 1), w('Crowbar', 0, 1), w('Rocket Tube', 24, 1, 'AP(2), Deadly(2)', 1)),
-      u('scrap-b', 'Scrap Gang', 5, 4, 5, 1, '', w('Slug Gun', 18, 1), w('Crowbar', 0, 1), w('Flame Jet', 12, 1, 'Reliable, Blast(3)', 1)),
-      u('longshot', 'Longshot', 1, 3, 5, 3, 'Scout, Stealth', w('Rail Rifle', 36, 1, 'AP(2), Bane, Deadly(3)'), w('Knife', 0, 1)),
-      u('hauler', 'Ember Hauler', 1, 4, 3, 6, 'Impact(3)', w('Rivet Cannon', 24, 3, 'AP(1)'), w('Crusher Claw', 0, 2, 'AP(1)')),
+      u('scrap-a', 'Scrap Gang', 5, 4, 5, 1, 'Fearless', w('Slug Gun', 18, 1), w('Crowbar', 0, 1), w('Rocket Tube', 24, 1, 'AP(2)', 1)),
+      u('scrap-b', 'Scrap Gang', 5, 4, 5, 1, 'Fearless', w('Slug Gun', 18, 1), w('Crowbar', 0, 1), w('Flame Jet', 12, 1, 'Reliable, Blast(3)', 1)),
+      u('longshot', 'Longshot', 1, 3, 5, 3, 'Scout, Stealth', w('Rail Rifle', 36, 1, 'AP(1), Bane, Deadly(2)'), w('Knife', 0, 1)),
+      u('hauler', 'Ember Hauler', 1, 4, 3, 6, 'Impact(3)', w('Rivet Cannon', 24, 2, 'AP(1)'), w('Crusher Claw', 0, 2, 'AP(1)')),
     ],
   },
   {
@@ -104,7 +104,7 @@ const TEAMS: Team[] = [
       u('elder', 'Elder Cap', 1, 4, 4, 6, 'Hero, Caster(2)', w('Spore Cloud', 12, 3, 'AP(1)'), w('Club Stalks', 0, 3, 'AP(1)')),
       u('thread-a', 'Threadlings', 5, 5, 5, 1, 'Fearless', w('Spore Pipe', 18, 1), w('Stinging Threads', 0, 1, 'Surge')),
       u('thread-b', 'Threadlings', 5, 5, 5, 1, 'Fearless', w('Spore Pipe', 18, 1), w('Stinging Threads', 0, 1, 'Surge')),
-      u('rootbeast', 'Rootbound Beast', 1, 4, 4, 6, 'Fear(2)', w('Root Claws', 0, 5, 'AP(1), Shred')),
+      u('rootbeast', 'Rootbound Beast', 1, 4, 4, 6, 'Fear(2)', w('Root Claws', 0, 6, 'AP(1), Shred')),
       u('thrall', 'Marsh Thralls', 3, 4, 5, 1, 'Strider', w('Spore Pots', 18, 1, 'Blast(3)'), w('Bone Spear', 0, 1, 'Thrust')),
     ],
   },
@@ -130,14 +130,14 @@ const TEAMS: Team[] = [
   },
   {
     id: 'foundry', name: 'Obsidian Foundry', builtin: true,
-    blurb: 'Walking engines and their keeper. Few, thick-skinned and brutal up close.',
+    blurb: 'Walking engines and their keeper. Few, but quick to charge and brutal up close.',
     armyRule: { n: 'Fortified' },
     units: [
-      u('forgemaster', 'Forgemaster', 1, 3, 4, 3, 'Hero, Mend', w('Rivet Gun', 18, 2), w('Forge Hammer', 0, 3, 'AP(2)')),
-      u('piston-a', 'Piston Guard', 1, 4, 3, 3, 'Furious', w('Bolt Thrower', 18, 1, 'AP(1)'), w('Piston Fists', 0, 3, 'AP(2)')),
-      u('piston-b', 'Piston Guard', 1, 4, 3, 3, 'Furious', w('Bolt Thrower', 18, 1, 'AP(1)'), w('Piston Fists', 0, 3, 'AP(2)')),
-      u('bulwark', 'Bulwark', 1, 5, 2, 3, 'Repel Ambushers', w('Slag Burner', 12, 1, 'Reliable, Blast(3)'), w('Shield Slam', 0, 2, 'AP(1), Counter')),
-      u('crucible', 'Crucible Engine', 1, 4, 3, 6, 'Slow, Impact(3)', w('Molten Mortar', 24, 1, 'Blast(3), Indirect'), w('Grinding Wheels', 0, 3, 'AP(1)')),
+      u('forgemaster', 'Forgemaster', 1, 3, 4, 3, 'Hero, Mend', w('Rivet Gun', 18, 3), w('Forge Hammer', 0, 3, 'AP(2)')),
+      u('piston-a', 'Piston Guard', 1, 4, 3, 3, 'Furious, Fast', w('Bolt Thrower', 18, 1, 'AP(1)'), w('Piston Fists', 0, 4, 'AP(1)')),
+      u('piston-b', 'Piston Guard', 1, 4, 3, 3, 'Furious, Fast', w('Bolt Thrower', 18, 1, 'AP(1)'), w('Piston Fists', 0, 4, 'AP(1)')),
+      u('bulwark', 'Bulwark', 1, 4, 3, 3, 'Repel Ambushers', w('Slag Burner', 12, 1, 'Reliable, Blast(3)'), w('Shield Slam', 0, 2, 'AP(1), Counter')),
+      u('crucible', 'Crucible Engine', 1, 4, 4, 6, 'Impact(3)', w('Molten Mortar', 24, 2, 'Blast(3), Indirect'), w('Grinding Wheels', 0, 3, 'AP(1)')),
     ],
   },
   {
@@ -162,7 +162,7 @@ const TEAMS: Team[] = [
   },
   {
     id: 'verdigris', name: 'Verdigris Order', builtin: true,
-    blurb: 'Armoured knights eaten by living rust. Slow and short-ranged, and they hardly ever fall.',
+    blurb: 'Armoured knights eaten by living rust. Few guns reach far, but they keep getting up.',
     armyRule: { n: 'Regeneration' },
     spells: [
       gift('bless', 'Thickening Scale', 1, 12, 'Fortified'),
@@ -173,11 +173,11 @@ const TEAMS: Team[] = [
       gift('curse', 'Blinding Rot', 3, 18, 'Imprecise', 2),
     ],
     units: [
-      u('prior', 'Rust Prior', 1, 3, 3, 3, 'Hero, Slow', w('Corroded Pistol', 12, 2, 'AP(1), Shred'), w('Pitted Greatsword', 0, 4, 'AP(1), Shred')),
-      u('rusted-a', 'Corroded Brothers', 3, 4, 3, 1, 'Slow', w('Scale Rifle', 24, 1, 'AP(1), Shred'), w('Gauntlet', 0, 1)),
-      u('rusted-b', 'Corroded Brothers', 3, 4, 3, 1, 'Slow', w('Scale Rifle', 24, 1, 'AP(1), Shred'), w('Gauntlet', 0, 1)),
-      u('chanter', 'Rust Chanter', 1, 4, 3, 3, 'Slow, Caster(2)', w('Bell Staff', 0, 2, 'AP(1)')),
-      u('acid', 'Acid Bearer', 1, 4, 3, 3, 'Slow', w('Acid Sprayer', 12, 1, 'Reliable, Blast(3), Shred'), w('Gauntlet', 0, 1)),
+      u('prior', 'Rust Prior', 1, 3, 4, 3, 'Hero', w('Corroded Pistol', 12, 3, 'AP(1), Shred'), w('Pitted Greatsword', 0, 4, 'AP(1), Shred')),
+      u('rusted-a', 'Corroded Brothers', 3, 4, 3, 1, '', w('Scale Rifle', 24, 1, 'AP(1), Shred'), w('Gauntlet', 0, 1)),
+      u('rusted-b', 'Corroded Brothers', 3, 4, 3, 1, '', w('Scale Rifle', 24, 1, 'AP(1), Shred'), w('Gauntlet', 0, 1)),
+      u('chanter', 'Rust Chanter', 1, 4, 4, 3, 'Caster(2)', w('Bell Staff', 0, 2, 'AP(1)')),
+      u('acid', 'Acid Bearer', 1, 4, 3, 3, '', w('Acid Sprayer', 12, 2, 'Reliable, Blast(3), Shred'), w('Gauntlet', 0, 1)),
     ],
   },
   {
@@ -185,11 +185,11 @@ const TEAMS: Team[] = [
     blurb: 'Five elite sentinels, each a master of one thing. Every loss hurts.',
     armyRule: { n: 'Versatile Expert' },
     units: [
-      u('marshal', 'Vigil Marshal', 1, 3, 3, 3, 'Hero, Fearless', w('Sun Pistol', 12, 2, 'AP(2)'), w('Dawn Blade', 0, 4, 'AP(2)')),
-      u('storm', 'Storm Sentinel', 1, 3, 3, 3, 'Quick Shot', w('Heavy Pistol', 12, 2, 'AP(1)'), w('Chain Glaive', 0, 4, 'AP(1)')),
-      u('rifle', 'Rifle Sentinel', 1, 3, 3, 3, '', w('Vigil Rifle', 24, 3, 'AP(1)'), w('Fists', 0, 2)),
-      u('far', 'Far Sentinel', 1, 3, 4, 3, 'Stealth, Scout', w('Long Rifle', 30, 1, 'AP(2), Deadly(3)'), w('Fists', 0, 2)),
-      u('siege', 'Siege Sentinel', 1, 3, 3, 3, 'Slow, Relentless', w('Heavy Repeater', 24, 4, 'AP(1)'), w('Fists', 0, 2)),
+      u('marshal', 'Vigil Marshal', 1, 3, 2, 3, 'Hero, Fearless', w('Sun Pistol', 12, 2, 'AP(1)'), w('Dawn Blade', 0, 3, 'AP(1)')),
+      u('storm', 'Storm Sentinel', 1, 4, 3, 3, 'Fearless, Quick Shot', w('Heavy Pistol', 12, 2, 'AP(1)'), w('Chain Glaive', 0, 3, 'AP(1)')),
+      u('rifle', 'Rifle Sentinel', 1, 4, 3, 3, 'Fearless', w('Vigil Rifle', 24, 3, 'AP(1)'), w('Fists', 0, 2)),
+      u('far', 'Far Sentinel', 1, 3, 4, 3, 'Stealth, Scout', w('Long Rifle', 30, 1, 'AP(2), Deadly(2)'), w('Fists', 0, 2)),
+      u('siege', 'Siege Sentinel', 1, 4, 3, 3, 'Fearless, Slow, Relentless', w('Heavy Repeater', 24, 4, 'AP(1)'), w('Fists', 0, 2)),
     ],
   },
 ];
