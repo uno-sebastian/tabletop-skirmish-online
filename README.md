@@ -30,7 +30,7 @@ Nine are built in, all close to the standard 400 points. You can also build your
 - **Saltwind Corsairs**: raiders who shoot, then slip away. Spells.
 - **Obsidian Foundry**: walking engines and the keeper who mends them. Brutal up close.
 - **Thornmane Pack**: a horned pack that never backs down. Wild charges, weak guns. Spells.
-- **Verdigris Order**: armoured knights eaten by living rust. Slow, and they hardly ever fall. Spells.
+- **Verdigris Order**: armoured knights eaten by living rust, who keep getting up. Spells.
 - **Dawnward Vigil**: five elite sentinels, each a master of one thing.
 
 ## Maps

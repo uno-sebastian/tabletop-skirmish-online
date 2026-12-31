@@ -7,7 +7,7 @@
 
   These need a setting when starting a game, a field in `GameState` (bump `STATE_VERSION`), and changes to turn order and
   `profile()` in `combat.ts`.
-- **Cinder Reclaimers balance.** They win more than they lose with the Official AI, see `docs/ai-roadmap.md`.
+- **Dawnward Vigil and Pale Canopy balance.** The Vigil wins a little too often and the Canopy too rarely, see `docs/ai-roadmap.md`.
 - **Auras** and the rarer army book rules, marked `missing` in `rules/army.json`.
 - **AIs that jump** between platforms.
 - **Splitting Blast hits.** The official rules let the defender choose, and the game does it by itself. Only if it is wanted: it was

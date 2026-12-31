@@ -8,7 +8,7 @@ description: The computer opponents in Tabletop Skirmish Online - OPR's official
 | ID | File | What it is |
 | --- | --- | --- |
 | `official` | `src/ai/official.ts` | OPR's Solo & Co-Op Rules v3.6.0. The default |
-| `tactical` | `src/ai/tactical.ts` | Scores every move one step ahead. Stronger |
+| `tactical` | `src/ai/tactical.ts` | Scores every move one step ahead, and shoots after a rush with Quick Shot. Stronger |
 
 ## Contract
 

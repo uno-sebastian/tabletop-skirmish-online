@@ -5,16 +5,29 @@ Both plug into the same `AI` interface, and `npm run sim` measures any two again
 
 ## Baseline
 
-Measured December 2026, after spells, elevation and army rules were added and Mire Brood was changed.
+Official v Tactical was measured in December 2026 with the first three teams, before the nine teams were balanced:
+Official won 33, lost 151, drew 16 (`--games 200 --seed 5`), a 21% score, +/- 6.
 
-| Match | Result |
-| --- | --- |
-| Official v Tactical (`--games 200 --seed 5`) | Official won 33, lost 151, drew 16: a 21% score, +/- 6 |
-| Official v Official (`--games 243 --seed 41`) | Meridian 41-52, Mire 39-56, Cinder 62-34 |
-| Tactical v Tactical (`--games 243 --seed 41`) | Meridian 45-47, Mire 46-53, Cinder 49-40 |
+The nine teams, measured 31 December 2026 with `--games 648` on seeds 31 and 32 for each AI against itself. Draws count
+half, mirror matches are left out, and each figure is +/- 6.
 
-Team results swing a lot between seeds: Mire scored 92-92 with Official over 200 other games. Cinder Reclaimers look
-strongest in the Official AI's hands.
+| Team | Official | Tactical |
+| --- | --- | --- |
+| Meridian Wardens | 51% | 50% |
+| Mire Brood | 55% | 54% |
+| Cinder Reclaimers | 48% | 52% |
+| Pale Canopy | 46% | 40% |
+| Saltwind Corsairs | 51% | 56% |
+| Obsidian Foundry | 44% | 47% |
+| Thornmane Pack | 50% | 46% |
+| Verdigris Order | 44% | 47% |
+| Dawnward Vigil | 63% | 58% |
+
+Single seeds differ by up to 14 points for one team, so confirm on a second seed.
+
+Tried and dropped, because over 640 to 960 games they scored 50.6% to 51.4% against Tactical without them: walking healers to
+the wounded, walking casters into range, and choosing the safest spot after Hit & Run. Shooting after a rush with Quick Shot
+stayed: 53.5% over 640 games, though only 51% +/- 5 in 400 later ones.
 
 Results from before this date for an AI against itself counted every game twice, so ignore them.
 
