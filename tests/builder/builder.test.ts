@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  LIMITS, allTeams, cleanTeam, customTeams, deleteTeam, findTeam, loadGame, saveGame, saveTeam, teamPoints, teamWarnings,
+  LIMITS, allTeams, cleanTeam, customTeams, deleteTeam, findTeam, loadGame, loadOnline, saveGame, saveOnline, saveTeam, teamPoints, teamWarnings,
 } from '../../src/data/storage';
 import { parseRules, suggestPoints } from '../../src/data/points';
 import { BUILTIN } from '../../src/data/teams';
@@ -55,6 +55,15 @@ describe('saving', () => {
     expect(loadGame()).toEqual({ mode: 'ai', state, ai: 'tactical' });
     saveGame({ mode: 'ai', state: { ...state, v: -1 } });
     expect(loadGame()).toBeNull();
+  });
+  test('an online game is kept apart from the others, and only while it can go on', () => {
+    const state = newGame([BUILTIN[0], BUILTIN[1]], ['A', 'B'], 1);
+    saveOnline(state);
+    saveGame(null);
+    expect(loadOnline()).toEqual(state);
+    for (const bad of [{ ...state, v: -1 }, { ...state, phase: 'over' as const }, { ...state, units: [] }, { ...state, names: 'AB' as never }]) { saveOnline(bad); expect(loadOnline()).toBeNull(); }
+    saveOnline(null);
+    expect(loadOnline()).toBeNull();
   });
 });
 

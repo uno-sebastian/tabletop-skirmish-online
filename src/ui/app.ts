@@ -4,7 +4,7 @@ import { nameTwins, plainName } from '../engine/twins';
 import { AIS, findAI } from '../ai';
 import { guestIdentity, judgeGuest } from '../net/protocol';
 import {
-  allTeams, cleanTeam, customTeams, deleteTeam, findTeam, loadGame, newId, playerName, saveGame, saveTeam,
+  allTeams, cleanTeam, customTeams, deleteTeam, findTeam, loadGame, loadOnline, newId, playerName, saveGame, saveOnline, saveTeam,
   setPlayerName, teamPoints, teamWarnings, type LocalMode,
 } from '../data/storage';
 import { BUILTIN } from '../data/teams';
@@ -71,7 +71,7 @@ export function startApp(el: HTMLElement) {
 
 function menu() {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-  const save = loadGame();
+  const save = loadGame(), online = loadOnline();
   const item = (act: string, t: string, d: string) => `<button data-act="${act}"><b>${t}</b><span>${d}</span></button>`;
   screen(`<main class="menu"><div class="title"><h1>Tabletop Skirmish Online</h1>
       <p>Small squads, big guns, four rounds. Plays Grimdark Future: Firefight in your browser.</p></div>
@@ -80,6 +80,7 @@ function menu() {
       ${item('ai', 'Play the AI', 'You against the computer')}
       ${item('hotseat', 'Single device', 'Two players, one screen')}
       </section><section class="online"><h2>Play online</h2>
+      ${online ? item('again', 'Resume online game', `Round ${num(online.round)}, against ${esc(online.names[1])}. They join with a new code`) : ''}
       ${item('host', 'Host a game', 'Get a code to send to a friend')}
       ${item('join', 'Join a game', 'Enter a friend\'s code')}
       </section><section class="yours"><h2>Your teams</h2>
@@ -95,6 +96,7 @@ function menu() {
           ${licence(m.license, '4.0')}${m.based ? `, based on <a href="https://www.thingiverse.com/thing:${num(m.based.thing)}" target="_blank" rel="noopener">a design by ${esc(m.based.maker)}</a>, ${licence(m.based.license, m.based.version)}` : ''}</li>`).join('')}</ul></details></footer></main>`,
   act => {
     if (act === 'resume' && save) playLocal(save.mode, save.state, undefined, save.ai);
+    else if (act === 'again' && online) openHost(online.names[0], teamsOf(online)[0], online.map, online);
     else if (act === 'ai' || act === 'hotseat') setupLocal(act);
     else if (act === 'host') host();
     else if (act === 'join') join('');
@@ -256,7 +258,9 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
 const warnUnload = (e: BeforeUnloadEvent) => e.preventDefault();
 
 function host() {
+  const old = loadOnline();
   const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}${colorPicker(0, 'Your colour')}</section></div>${mapPicker()}
+    ${old ? `<p>Your saved game against ${esc(old.names[1])} will be replaced once somebody joins this one. To go on with it instead, choose Resume online game in the menu.</p>` : ''}
     <div class="acts"><button class="main" data-act="open">Get a code</button></div>`),
   act => {
     if (act === 'menu') return menu();
@@ -270,10 +274,13 @@ function host() {
   wireColors(root, signal, 0);
 }
 
-function openHost(name: string, team: Team, map: string) {
+/** Opens a game for a friend to join. With a `saved` one it goes on from there, and whoever joins gets the other side in it, not the team they picked. */
+function openHost(name: string, team: Team, map: string, saved?: GameState) {
   let ses: Session | null = null, view: GameView | null = null, code = '';
   const link = () => `${location.origin}${location.pathname}#join=${code}`;
   const wait = (body: string) => { const b = root.querySelector('.wait'); if (b) b.innerHTML = body; };
+  /** Saved after every step, until the game is over. */
+  const store = (s: GameState) => { ses!.state = s; saveOnline(s.phase === 'over' ? null : s); };
   const net = new Host({
     code: c => {
       code = c;
@@ -282,20 +289,21 @@ function openHost(name: string, team: Team, map: string) {
         <p>Waiting for them to join. Keep this page open: the game runs here.</p>`);
     },
     joined: (n, t) => {
-      const guest = guestIdentity(n, t, name);
+      const guest = saved ? { name: saved.names[1], team: teamsOf(saved)[1] } : guestIdentity(n, t, name);
       if (!guest) { wait('<p>The other player sent a broken team. Go back and host again.</p>'); net.close(); return; }
       const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map);
-      const commit = (s: GameState) => { ses!.state = s; net.sendState(s); view!.update(); };
+      const commit = (s: GameState) => { store(s); net.sendState(s); view!.update(); };
       ses = {
-        mode: 'host', me: 0, state: fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)), live: m => net.send({ t: 'live', m }),
+        mode: 'host', me: 0, state: saved ?? fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)), live: m => net.send({ t: 'live', m }),
         quit: menu,
         // seq keeps rising so both views notice the new game.
-        rematch: () => { const seq = ses!.state.seq + 1; view!.destroy(); ses!.state = { ...fresh(), seq }; view = new GameView(root, ses!); net.sendState(ses!.state); },
+        rematch: () => { const seq = ses!.state.seq + 1; view!.destroy(); store({ ...fresh(), seq }); view = new GameView(root, ses!); net.sendState(ses!.state); },
       };
       const stop = leave;
       leave = () => { stop(); view?.destroy(); removeEventListener('beforeunload', warnUnload); leave = () => {}; };
       view = new GameView(root, ses);
       addEventListener('beforeunload', warnUnload);
+      store(ses.state);
       net.sendState(ses.state);
     },
     live: m => view?.overhear(m),
@@ -306,14 +314,14 @@ function openHost(name: string, team: Team, map: string) {
       if ('why' in r) return net.send({ t: 'reject', why: r.why });
       net.sendState(r.state);
       if (r.state === ses.state) return;
-      ses.state = r.state;
+      store(r.state);
       view!.update();
     },
     lost: () => { if (ses) { ses.notice = `${ses.state.names[1]} lost connection. Waiting for them to come back.`; view!.update(); } },
-    left: () => { if (ses) { ses.notice = `${ses.state.names[1]} left the game.`; ses.ended = true; ses.rematch = null; removeEventListener('beforeunload', warnUnload); view!.update(); } },
+    left: () => { if (ses) { ses.notice = `${ses.state.names[1]} left the game.${ses.state.phase === 'over' ? '' : ' It is saved: choose Resume online game in the menu to go on with it.'}`; ses.ended = true; ses.rematch = null; removeEventListener('beforeunload', warnUnload); view!.update(); } },
     error: why => { crumb('Connection', why); if (!ses) wait(`<p class="error" role="alert">${esc(why)}</p>`); },
   });
-  screen(page('Host a game', '<div class="wait" aria-live="polite"><p>Getting a code...</p></div>'), (act, _, b) => {
+  screen(page(saved ? 'Resume online game' : 'Host a game', '<div class="wait" aria-live="polite"><p>Getting a code...</p></div>'), (act, _, b) => {
     if (act === 'menu') menu();
     if (act === 'copy') navigator.clipboard.writeText(link()).then(() => { b.textContent = 'Link copied'; }, () => { b.textContent = link(); });
   }, () => net.close());

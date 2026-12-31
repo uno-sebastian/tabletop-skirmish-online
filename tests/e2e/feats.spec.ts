@@ -8,9 +8,11 @@ interface Note { t: number; card: string; tray: string; heard: string[]; seq: nu
 const notes = (page: Page): Promise<Note[]> => page.evaluate(() => new Promise(ok => requestAnimationFrame(() => ok((window as any).notes))));
 const card = (page: Page) => page.locator('.feat');
 
-for (const dice of ['off', 'auto'] as const) for (const works of [true, false]) test(`the computer casts a spell that ${works ? 'works' : 'fizzles'}, with dice ${dice}`, async ({ page }) => {
-  const clean = strict(page, dice);
-  await meet(page, { '0-0': [24, 30], '1-0': [24, 22, 1] }, [works ? 6 : 1]);
+// The target dies of the spell, or lives and is then attacked in the same step. The call-out needs as much room and time either way.
+const ENDS = { kills: [6, 1, 3, 3], 'is blocked': [6, 5, 6, 6], fizzles: [1] };
+for (const dice of ['off', 'auto'] as const) for (const [what, rolls] of Object.entries(ENDS)) test(`the computer casts a spell that ${what}, with dice ${dice}`, async ({ page }) => {
+  const clean = strict(page, dice), works = what !== 'fizzles';
+  await meet(page, { '0-0': [24, 30], '1-0': [24, 22, 1] }, rolls);
   await expect(card(page)).toContainText('Brood Matriarch', { timeout: long(15_000) });
   await expect(card(page)).toContainText('casts it on');
   await expect(card(page)).toContainText(works ? 'It works!' : 'It fizzles', { timeout: long(15_000) });

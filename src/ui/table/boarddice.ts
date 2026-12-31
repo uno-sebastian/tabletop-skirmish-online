@@ -77,6 +77,8 @@ export class BoardDice {
     this.g.touch();
   }
   carry(x: number, z: number) { this.live?.carry(x, z, this.g.over(x, z)); }
+  /** The dice that are flying or lie where they fell. Empty while they are in a hand. */
+  get thrown(): readonly Mesh[] { return this.flying ? this.dice : []; }
   /** The dice's own speed, for when the hand has just stopped. */
   drift() { return this.live?.drift() ?? { x: 0, z: 0 }; }
   /** Where the dice are, for taking them back to the tray. */

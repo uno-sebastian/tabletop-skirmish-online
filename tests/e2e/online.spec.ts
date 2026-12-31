@@ -245,3 +245,40 @@ test('players send each other messages, which are read, answered and put away', 
   await expect(guest.locator('.say button')).toBeDisabled();
   clean();
 });
+
+test('a game that was left can be resumed with a new code, and the guest gets the same side back', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  await join(guest, code);
+  await autoplay(host);
+  await autoplay(guest);
+  await expect.poll(async () => (await state(host)).round, { timeout: long(30_000) }).toBeGreaterThan(0);
+  for (const p of [host, guest]) await p.evaluate(() => clearInterval((window as any).bot));
+  await host.waitForTimeout(500);
+  const was = await state(host);
+  await host.getByRole('button', { name: 'Leave' }).click();
+  await expect(host.locator('.sure')).toContainText('It is saved');
+  await host.getByRole('button', { name: 'Leave the match' }).click();
+  await expect(guest.locator('.prompt')).toContainText('The host left the game');
+  // Even after the page was closed.
+  await host.reload();
+  const resume = host.getByRole('button', { name: 'Resume online game' });
+  await expect(resume).toContainText('Gia');
+  await resume.click();
+  await expect(host.locator('.code')).toHaveText(/^\w{6}$/);
+  const again = (await host.locator('.code').textContent())!;
+  expect(again).not.toBe(code);
+  await guest.goto('/');
+  await guest.goto(`/#join=${again}`);
+  // Another team makes no difference.
+  await guest.locator('#t0').selectOption('cinder');
+  await guest.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(guest.locator('.bar')).toContainText('Hal', { timeout: long(20_000) });
+  expect(await state(host)).toEqual(was);
+  expect(await state(guest)).toEqual({ ...was, rng: 0 });
+  // And it goes on to the end, after which there is nothing left to resume.
+  await autoplay(host);
+  await autoplay(guest);
+  await expect(host.getByRole('button', { name: 'Play again' })).toBeVisible({ timeout: long(45_000) });
+  expect(await host.evaluate(() => localStorage.getItem('wargame.online.v1'))).toBeNull();
+  clean();
+});

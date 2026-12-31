@@ -24,6 +24,8 @@ export interface Roll { dice: number[]; need?: number; p?: Player; who: string; 
 
 interface Spot { p: Vector3; q: Quaternion; s: number }
 const NOBODY = '#5b6270', MOST = 40;
+/** The tray's own colours. The enemy's is all grey, so that nobody mistakes it for their own turn to roll. Only the dice keep their colour. */
+const OWN = { felt: '#27352f', wall: '#241a12', lid: '#3b4a44', good: '#8f7a2e', bad: '#1b2320' }, FOE = { felt: '#43464b', wall: '#2b2d31', lid: '#55585e', good: '#7c8088', bad: '#2a2c30' };
 const bodyOf = (p: number) => (p === 0 || p === 1 ? SIDES[p].fill : NOBODY);
 /** Shown for this long once sorted, in seconds. */
 const READ = 1.6;
@@ -103,8 +105,8 @@ export class DiceTray {
   private camera = new PerspectiveCamera(20, 1, 1, 120);
   private geo = new RoundedBoxGeometry(1, 1, 1, 3, 0.13);
   private skins: Material[][];
-  private wall = new MeshStandardMaterial({ color: '#241a12', roughness: 0.8 });
-  private felt = new MeshStandardMaterial({ color: '#27352f', roughness: 1 });
+  private wall = new MeshStandardMaterial({ color: OWN.wall, roughness: 0.8 });
+  private felt = new MeshStandardMaterial({ color: OWN.felt, roughness: 1 });
   private lids: Mesh<PlaneGeometry, MeshStandardMaterial>[] = [];
   private fences: Mesh[] = [];
   private dice: Mesh[] = [];
@@ -141,7 +143,8 @@ export class DiceTray {
   alone = false;
   private toldAt = 0;
 
-  constructor(private el: HTMLElement, private table: Table) {
+  /** `me` is whose screen this is, or null when both players share it. */
+  constructor(private el: HTMLElement, private table: Table, private me: Player | null) {
     el.innerHTML = `<div class="clash"></div><header><p></p><button data-tray="throw" class="quiet">Throw for me</button><button data-tray="skip" class="quiet">Skip</button></header>
       <div class="felt"><p class="hint"></p></div><ol class="wells">${[1, 2, 3, 4, 5, 6].map(n => `<li><b>${n}</b><span></span></li>`).join('')}</ol>`;
     this.renderer = new WebGLRenderer({ antialias: !weak(), alpha: true });
@@ -402,6 +405,11 @@ export class DiceTray {
     this.table.dice.clear();
     this.el.classList.remove('rest');
     this.el.hidden = false;
+    // Before it is measured, because the enemy's tray is smaller.
+    const foe = this.foe(roll);
+    this.el.className = `tray p${roll.p ?? 2} ${manual ? 'hand' : ''} ${foe ? 'foe' : ''}`;
+    this.felt.color.set(foe ? FOE.felt : OWN.felt);
+    this.wall.color.set(foe ? FOE.wall : OWN.wall);
     this.size();
     for (const d of this.dice) this.scene.remove(d);
     const loose = this.loose = new Dice(values.length), skin = this.skins[roll.p ?? 2];
@@ -417,9 +425,8 @@ export class DiceTray {
       this.scene.add(m);
       return m;
     });
-    this.el.className = `tray p${roll.p ?? 2} ${manual ? 'hand' : ''}`;
     const n = roll.dice.length;
-    this.el.querySelector('header p')!.innerHTML = `<b>${esc(roll.why)}</b> <span>${esc(roll.who)} ${n} ${n === 1 ? 'die' : 'dice'}${roll.need ? `, ${num(roll.need)}+ to succeed` : ''}</span>`;
+    this.el.querySelector('header p')!.innerHTML = `${this.whose(roll)}<b>${esc(roll.why)}</b> <span>${esc(roll.who)} ${n} ${n === 1 ? 'die' : 'dice'}${roll.need ? `, ${num(roll.need)}+ to succeed` : ''}</span>`;
     this.el.querySelectorAll('.wells li').forEach((li, i) => { li.className = roll.need && i + 1 >= roll.need ? 'good' : ''; li.querySelector('span')!.textContent = ''; });
     this.hint(roll.remote ? 'Waiting for them to throw' : HINT);
     this.open(0, roll);
@@ -618,23 +625,29 @@ export class DiceTray {
     this.finish();
   }
 
+  /** Does the enemy roll? With two players on one device nobody is. */
+  private foe(r: Roll) { return this.me !== null && r.p !== undefined && r.p !== this.me; }
+  /** The line on top of the enemy's tray. The player's own has none: the user wants it left as it is. */
+  private whose(r: Roll) { return this.foe(r) ? '<strong data-plain>The enemy is rolling</strong>' : ''; }
+
   /** Raises the walls between the boxes. `k` runs from 0 to 1. */
   private open(k: number, r: Roll) {
+    const c = this.foe(r) ? FOE : OWN;
     for (const f of this.fences) { f.visible = k > 0; f.scale.y = Math.max(0.01, k); f.position.y = 0.225 * k; }
     this.lids.forEach((l, i) => {
       l.material.opacity = k * 0.9;
-      l.material.color.set(!r.need ? '#3b4a44' : i + 1 >= r.need ? '#8f7a2e' : '#1b2320');
+      l.material.color.set(!r.need ? c.lid : i + 1 >= r.need ? c.good : c.bad);
     });
   }
 
-  /** Room for the tray once it is open: the page height of its top edge, with a fight's rolls above it. */
+  /** Room for the tray once it is open: the page height of its top edge, with a fight's rolls above it. The player's own is the tallest. */
   top() {
-    const was = this.el.hidden, rest = this.el.classList.contains('rest');
+    const was = this.el.hidden, { className } = this.el;
     this.el.hidden = false;
-    this.el.classList.remove('rest');
+    this.el.classList.remove('rest', 'foe');
     const b = this.el.getBoundingClientRect(), strip = this.el.querySelector('.clash')!.getBoundingClientRect().height;
     this.el.hidden = was;
-    this.el.classList.toggle('rest', rest);
+    this.el.className = className;
     return b.bottom - (b.height - strip) - Math.min(130, innerHeight * 0.14);
   }
 
@@ -682,7 +695,7 @@ export class DiceTray {
   }
   private result(n: NonNullable<typeof this.now>, tell = true) {
     const good = n.roll.need ? n.roll.dice.filter(d => d >= n.roll.need!).length : 0;
-    this.el.querySelector('header p')!.innerHTML = `<b>${esc(tell ? n.roll.text : n.roll.why)}</b>${n.roll.need ? ` <span>${good} of ${n.roll.dice.length} at ${num(n.roll.need)}+</span>` : ''}`;
+    this.el.querySelector('header p')!.innerHTML = `${this.whose(n.roll)}<b>${esc(tell ? n.roll.text : n.roll.why)}</b>${n.roll.need ? ` <span>${good} of ${n.roll.dice.length} at ${num(n.roll.need)}+</span>` : ''}`;
     this.el.querySelectorAll('.wells span').forEach((s, i) => { const c = n.roll.dice.filter(d => d === i + 1).length; s.textContent = c ? `×${c}` : ''; });
     if (!tell || n.told) return;
     n.told = true;

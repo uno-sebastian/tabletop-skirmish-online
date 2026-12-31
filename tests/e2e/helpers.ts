@@ -5,7 +5,7 @@ import { expect, type Page } from '@playwright/test';
  * don't wait for animations.
  */
 export function strict(page: Page, dice: 'off' | 'auto' | 'throw' = 'off') {
-  page.addInitScript(d => { localStorage.setItem('wargame.test.dice', d); localStorage.setItem('wargame.panel', 'open'); }, dice);
+  page.addInitScript(d => { localStorage.setItem('wargame.test.dice', d); localStorage.setItem('wargame.test.scream', 'off'); localStorage.setItem('wargame.panel', 'open'); }, dice);
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   return () => expect(errors).toEqual([]);
@@ -47,6 +47,8 @@ export const spot = (page: Page, x: number, y: number) => page.evaluate(([x, y])
 export async function drag(page: Page, from: [number, number], to: [number, number]) {
   // A unit put back a moment ago may still be on its way.
   await page.evaluate(() => (window as any).table.settled());
+  // Nor can the mouse aim while the camera is moving.
+  await page.waitForFunction(() => !(window as any).table.fly);
   const a = await spot(page, ...from), b = await spot(page, ...to);
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();

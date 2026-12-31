@@ -25,7 +25,7 @@ export const GROUPS: Group[] = [
   { id: 'fall', name: 'Falling over', has: /^(topple\.|crash$)/, base: 0.65, sample: 'topple.wood' },
   { id: 'mine', name: 'Mines', has: /^(boom|click)$/, base: 0.4, sample: 'boom' },
   { id: 'whoosh', name: 'Banners', has: /^whoosh\./, base: 0.55, sample: 'whoosh.melee' },
-  { id: 'wreck', name: 'Models destroyed', has: /^wreck\./, base: 0.6, sample: 'wreck.cut' },
+  { id: 'wreck', name: 'Models destroyed', has: /^(wreck\.|scream$)/, base: 0.6, sample: 'wreck.cut' },
   { id: 'jingle', name: 'Triumph and loss', has: /^(triumph|loss)$/, base: 0.65, sample: 'triumph' },
   { id: 'turn', name: 'Your turn', has: /^turn$/, sample: 'turn' },
   { id: 'ready', name: 'Your dice to roll', has: /^ready$/, sample: 'ready' },

@@ -12,6 +12,7 @@ import { MOST_WORDS, cleanWords, type Live, type Plan } from '../net/live';
 import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
 import { speaker, type Sound } from './sound';
+import { loadClip } from './sound/clip';
 import { openMixer, wireMixer } from './sound/window';
 import { wear } from './colors';
 import { onTop, openDialog, settle } from './top';
@@ -54,6 +55,8 @@ const diceMode = (): DiceMode => {
   const d = import.meta.env.DEV ? recall('test.dice') : null;
   return d === 'auto' || d === 'off' ? d : 'throw';
 };
+/** An Easter egg: how often a loss comes with a famous scream. Only for show, so it has nothing to do with the game's dice. Tests turn it on or off. */
+const screams = () => { const t = import.meta.env.DEV ? recall('test.scream') : null; return t === 'on' || (t !== 'off' && Math.random() < 1 / 50); };
 /** How long a cry of the computer stays on screen, in milliseconds. */
 const CRY_TIME = 1500;
 
@@ -159,6 +162,8 @@ export class GameView {
   private readonly dice = diceMode();
   /** The player wants to be able to take moves back. */
   private practice = recall('undo') === 'on';
+  /** The scream has been heard. Once a match is enough. */
+  private screamed = false;
   private open: boolean;
 
   constructor(private root: HTMLElement, private ses: Session) {
@@ -212,6 +217,8 @@ export class GameView {
     this.watch = window.setInterval(() => this.nudge(), LOOK);
     try {
       this.table = new Table(root.querySelector('.table')!, ses.state, ses.me ?? 0, {
+        foe: ses.me === null ? null : other(ses.me),
+        covers: () => this.covers(),
         tap: (p, id) => this.onBoard(p, this.unit(id)),
         hover: (p, id, x, y) => this.onHover(p, this.unit(id), x, y),
         canDrag: id => this.canDrag(id),
@@ -219,7 +226,7 @@ export class GameView {
         undrag: () => this.undrag(),
         measure: (a, b, from, to) => this.onMeasure(a, b, this.unit(from), this.unit(to)),
       });
-      this.tray = new DiceTray(root.querySelector('.tray')!, this.table);
+      this.tray = new DiceTray(root.querySelector('.tray')!, this.table, ses.me);
       this.tray.share = ses.live ?? null;
     } catch (e) {
       console.error(e);
@@ -229,6 +236,7 @@ export class GameView {
     // Lets you poke at a running game from the console during development.
     if (import.meta.env.DEV) Object.assign(window, { game: ses, table: this.table, tray: this.tray, speaker });
     speaker.playMusic(true);
+    void loadClip();
     watchGame(() => ({ mode: ses.mode, me: ses.me, notice: ses.notice, state: ses.state }));
     crumb('Game on screen', ses.mode, ses.state.map, `seq ${ses.state.seq}`);
     this.adopt(ses.state);
@@ -685,6 +693,12 @@ export class GameView {
     // A call-out lies on top of the tray.
     return { left: edge, right: right - edge, top, bottom: Math.max(top + 150, (rolls ? this.tray!.top() - card : this.tray!.edge()) - b.top - 12) };
   }
+  /** What lies on top of the table. Buttons and names are too small to hide much, and a tray that dice were carried out of can be seen through. */
+  private covers() {
+    const boxes = (sel: string) => [...this.root.querySelectorAll<HTMLElement>(sel)].map(e => e.getBoundingClientRect()).filter(b => b.width && b.height);
+    const hide = boxes('.dock > :not(.away, .ponder), .panel');
+    return { hide, block: [...hide, ...boxes('.dock > :is(.away, .ponder), .bar > *, .tools > *, .show-panel, .notes > *, .mixer, .peek')] };
+  }
   private rest() { if (!this.playing && !this.intro && !this.telling) this.idle.splice(0).forEach(f => f()); }
 
   /** The move that the player has just confirmed, if it is one along a path. */
@@ -737,6 +751,20 @@ export class GameView {
       if (!gone.aborted && f.kind === 'spell' && f.p !== this.ses.me) await new Promise(ok => window.setTimeout(ok, HERALD));
     };
     const war = duel(was, next);
+    /** The dice have been seen. What matters now is who is marked, and by now the call-out has grown. So the tray makes room, and only then does the time to read begin. */
+    const present = async (ids = [...(this.card?.views ?? []).flatMap(v => [...v.signs.keys()])]) => {
+      tray.rest();
+      this.rolling = 'walk';
+      this.drawText();
+      await table.lookAt(ids, this.clearing(false));
+      if (!gone.aborted) this.linger();
+    };
+    /** Waits until the call-out on show has been read, before something else takes its place. */
+    const finishReading = async () => {
+      if (!this.card?.timed) return;
+      await present();
+      if (!gone.aborted) await this.read();
+    };
     this.rolling = 'walk';
     this.ghost = this.held = this.tape = this.rival = null;
     // Whoever moves it has already put the unit there by hand. It goes back, and then makes the move for real.
@@ -764,7 +792,7 @@ export class GameView {
       if (gone.aborted || this.queue.length > 1) break;
       const p = l.p === 0 || l.p === 1 ? l.p : undefined, strike = attackOf(l, was), f = featOf(l), up = this.card?.views[0].feat;
       // Nothing takes the place of a call-out before it has been read, except another rule, which joins it.
-      if (f && up && up !== f && !(f.kind === 'rule' && up.kind === 'rule')) await this.read();
+      if (f && up && up !== f && !(f.kind === 'rule' && up.kind === 'rule')) await finishReading();
       if (gone.aborted) return;
       if (f && !told.has(f) && (f.kind !== 'rule' || !war)) await herald(f);
       if (gone.aborted) return;
@@ -787,7 +815,7 @@ export class GameView {
       if (gone.aborted) return;
       if (war && l === war.line) {
         // First find the two on the table, then announce them, then point them out. The banner would cover a call-out.
-        if (fight) await this.read();
+        if (fight) await finishReading();
         if (gone.aborted) return;
         await table.lookAt([war.a.id, war.b.id], this.clearing());
         if (gone.aborted) return;
@@ -819,13 +847,8 @@ export class GameView {
     // Cut short because the real game has moved on. Then a spell still says how it went.
     else if (this.card && !this.card.timed) this.tell(this.card.views.map(v => viewOf(v.feat)), true);
     if (this.card) {
-      // The dice have been seen. What matters now is who is marked, and by now the call-out has grown.
-      tray.rest();
-      this.rolling = 'walk';
-      this.drawText();
-      await table.lookAt(war ? [war.a.id, war.b.id] : [...this.card.views.flatMap(v => [...v.signs.keys()])], this.clearing(false));
+      await present(war ? [war.a.id, war.b.id] : undefined);
       if (gone.aborted) return;
-      this.linger();
     }
     await this.read();
     this.rolling = false;
@@ -867,7 +890,13 @@ export class GameView {
   private float(el: Element, cast: Cast[], mood: Mood, end?: { how: How | null }) {
     const box = el.querySelector('.float');
     if (this.stage === undefined) try { this.stage = this.table ? new Stage() : null; } catch (e) { console.warn('No 3D for the slides', e); this.stage = null; }
-    if (box && !this.stage?.show(box, cast, mood, end && { ...end, noise: n => (n === 'step' ? speaker.play('step.wood', { gain: 0.6 }) : speaker.play(`wreck.${n}`)) })) box.remove();
+    let scream = !!end && speaker.on && !this.screamed && screams();
+    const noise = (n: 'step' | How) => {
+      if (n === 'step') speaker.play('step.wood', { gain: 0.6 }); else speaker.play(`wreck.${n}`);
+      // As the first one breaks or runs, not before: until then the slide has given nothing away.
+      if (scream) { scream = false; this.screamed = true; speaker.play('scream'); }
+    };
+    if (box && !this.stage?.show(box, cast, mood, end && { ...end, noise })) box.remove();
   }
   /** Ends the slide on show. */
   private unveil = () => {};
@@ -925,7 +954,7 @@ export class GameView {
     const d = document.createElement('dialog'), local = this.ses.mode === 'hotseat' || this.ses.mode === 'ai';
     d.className = 'sure';
     d.setAttribute('aria-labelledby', 'sure');
-    d.innerHTML = `<h2 id="sure">Are you sure you want to leave?</h2><p>${local ? 'Your game is saved. You can pick it up again from the menu.' : 'The game will end for both players.'}</p>
+    d.innerHTML = `<h2 id="sure">Are you sure you want to leave?</h2><p>${local ? 'Your game is saved. You can pick it up again from the menu.' : this.ses.mode === 'host' ? 'The game will end for both players. It is saved, and you can resume it with your friend from the menu.' : 'The game will end for both players. The host can resume it later.'}</p>
       <div class="acts"><button class="main" data-act="stay-here" autofocus>Keep playing</button><button data-act="leave">Leave the match</button></div>`;
     this.q('.game').append(d);
     openDialog(d, () => d.remove());

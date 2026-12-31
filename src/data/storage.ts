@@ -4,7 +4,7 @@ import { BOONS, CURSES, RULES, has, totalWounds } from '../engine/rules';
 import { BUILTIN } from './teams';
 import { MINIS, OLD_MINIS, PAINTS } from './minis';
 
-const TEAMS = 'wargame.teams.v1', SAVE = 'wargame.save.v1', NAME = 'wargame.name';
+const TEAMS = 'wargame.teams.v1', SAVE = 'wargame.save.v1', ONLINE = 'wargame.online.v1', NAME = 'wargame.name';
 
 export const LIMITS = { units: 12, models: 5, weapons: 6, tough: 12, attacks: 12, range: 48, spells: 6, cost: 3, spellHits: 9 };
 
@@ -115,6 +115,13 @@ export const saveGame = (g: Save | null) => (g ? write(SAVE, g) : localStorage.r
 export function loadGame(): Save | null {
   const g = read<Save>(SAVE);
   return g?.state?.v === STATE_VERSION && (g.mode === 'ai' || g.mode === 'hotseat') ? g : null;
+}
+
+/** The latest online game this browser hosted. Only the host has the dice seed, so only the host can go on with a game. */
+export const saveOnline = (s: GameState | null) => (s ? write(ONLINE, s) : localStorage.removeItem(ONLINE));
+export function loadOnline(): GameState | null {
+  const s = read<GameState>(ONLINE), pair = (v: unknown) => Array.isArray(v) && v.length === 2;
+  return s?.v === STATE_VERSION && s.phase !== 'over' && Array.isArray(s.units) && s.units.length > 0 && Array.isArray(s.log) && pair(s.names) && pair(s.teams) && pair(s.spells) ? s : null;
 }
 
 export const playerName = () => str(read<string>(NAME), 20, '');

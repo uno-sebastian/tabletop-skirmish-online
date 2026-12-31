@@ -57,6 +57,8 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - Online, you see what the other player does as they do it: the unit in their hand, the move they think better of, and their dice, also when they throw them over
   the battlefield. A chime and "Your turn" tell you when it is up to you again, and there is a reminder after 10 seconds.
 - Online, type below the battle log to send the other player a message. It pops up on their screen with a button to reply. Both of you find it in the battle log until the page is closed or reloaded.
+- The host's browser saves the latest online game after every step. Choose Resume online game in the menu, and send your friend the new code. They get their own side back.
+- When dice fly out of view, or an enemy unit moves there, a small round window at the edge shows it from above and points to where it is.
 - When units fight, the camera turns to show both above the dice tray, then goes back to your view. Hits and block dice then fight
   it out in the tray.
 - Every miniature that is removed gets a slide of its own, and so does the end of the match. Click to close a slide early.
@@ -95,7 +97,8 @@ A push to `main` is published only if all of them pass. In a fork, set **Setting
 | `src/net/` | PeerJS host and guest, and what the host accepts from a guest. |
 | `src/ui/` | Menus, team editor and the game screen. |
 | `src/ui/table/` | The 3D table and dice tray (three.js, cannon-es). |
-| `src/ui/sound/` | Sound effects and music, made in the browser with Web Audio. There are no sound files. |
+| `src/ui/sound/` | Sound effects and music, made in the browser with Web Audio. |
+| `src/sounds/` | The few that are recordings, with their sources and licences. |
 | `src/models/` | Miniatures, buildings and plants. See [Models](#models) for sources and licences. |
 
 Game state is plain JSON and includes the dice seed, so every mode uses the same engine and any game can be saved.

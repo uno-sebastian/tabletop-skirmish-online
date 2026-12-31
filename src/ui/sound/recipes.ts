@@ -1,13 +1,14 @@
 import type { Blade, Element, Gun, Surface } from './cues';
 import type { Kit } from './kit';
+import { clipOf } from './clip';
 
-/** Every sound in the game. They are all worked out on the spot, so there are no files to load or to license. */
+/** Every sound in the game. They are worked out on the spot, all but `scream`, which is a recording. */
 export type Sound =
   | `die.${Surface | 'felt' | 'die'}` | `step.${Surface}` | `thonk.${Surface}` | `topple.${Surface}` | 'slup'
   | `swing.${Blade}` | `gun.${Gun}` | 'slice' | 'shatter' | 'parry' | 'ricochet' | 'ignore'
   | `spell.${Element}.${0 | 1}` | `bless.${0 | 1}` | `curse.${0 | 1}` | 'fizzle' | 'mend' | `cast.${'harm' | 'gift'}`
   | 'ward' | 'surge' | 'wild' | 'resolve' | 'falter' | 'grim' | 'counter' | 'dash' | 'emerge'
-  | `whoosh.${'melee' | 'ranged' | 'won' | 'lost' | 'start'}` | `wreck.${'cut' | 'break'}` | 'select'
+  | `whoosh.${'melee' | 'ranged' | 'won' | 'lost' | 'start'}` | `wreck.${'cut' | 'break'}` | 'scream' | 'select'
   | 'jump' | `climb.${'wood' | 'metal'}`
   | 'boom' | 'click' | 'crash' | 'hum' | `cry.${'move' | 'attack'}.${0 | 1}` | 'triumph' | 'loss' | 'turn' | 'ready' | 'note';
 
@@ -391,6 +392,15 @@ export const RECIPES: Record<Sound, Recipe> = {
     k.hiss({ f: 1100, to: 600, q: 1.2, at: 0.22, a: 0.03, dur: 0.26, g: 0.3 });
   },
 
+  scream: k => {
+    const buffer = clipOf();
+    if (!buffer) return;
+    const src = k.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(k.out);
+    src.start(k.t0);
+  },
+
   triumph: (k, v) => {
     if (!v.whole) { drum(k, 0, 0.4); horns(k, [[392, 0, 0.22], [523, 0.16, 0.7]], 0.26, 1900); return; }
     for (const [at, g] of [[0, 0.5], [0.34, 0.35], [0.51, 0.55]]) drum(k, at, g);
@@ -412,7 +422,7 @@ export const LEVEL: Partial<Record<Sound, number>> = {
   'gun.rifle': 2, 'gun.shotgun': 1.2, 'gun.laser': 3.2, 'gun.launcher': 0.55, 'gun.flame': 1.9, 'gun.spit': 3.2,
   'spell.fire.1': 1.7, 'spell.storm.0': 3, 'spell.storm.1': 0.55, 'spell.venom.0': 1.8, 'spell.void.0': 0.4, 'spell.void.1': 0.8,
   'spell.shard.0': 1.5, 'spell.shard.1': 1.9, 'spell.swarm.1': 1.7, 'spell.arcane.0': 0.55, 'spell.arcane.1': 2,
-  'bless.0': 0.6, 'bless.1': 0.6, 'curse.0': 0.7, 'curse.1': 0.65, fizzle: 2, click: 5, hum: 0.4, 'cry.move.0': 0.7, 'cry.move.1': 0.6, 'cry.attack.0': 0.58, 'cry.attack.1': 0.6, triumph: 0.5, loss: 0.5, turn: 0.8,
+  'bless.0': 0.6, 'bless.1': 0.6, 'curse.0': 0.7, 'curse.1': 0.65, fizzle: 2, click: 5, scream: 0.6, hum: 0.4, 'cry.move.0': 0.7, 'cry.move.1': 0.6, 'cry.attack.0': 0.58, 'cry.attack.1': 0.6, triumph: 0.5, loss: 0.5, turn: 0.8,
 };
 
 /** How much of a sound comes back from the walls of the room. Anything else gets a little. */

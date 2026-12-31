@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { begin, drag, long, scene, strict, tap } from './helpers';
+import { begin, drag, long, meet, scene, strict, tap } from './helpers';
 
 const heard = (page: Page) => page.evaluate(() => [...(window as any).speaker.heard] as string[]);
 
@@ -8,6 +8,7 @@ test('every sound can be heard, ends, and does not crackle', async ({ page }) =>
   const all = await page.evaluate(async () => {
     const load = (p: string) => import(/* @vite-ignore */ p);
     const { mixer, perform } = await load('/src/ui/sound/index.ts'), { RECIPES } = await load('/src/ui/sound/recipes.ts');
+    await (await load('/src/ui/sound/clip.ts')).loadClip();
     const out: { name: string; peak: number; loud: number; tail: number }[] = [];
     for (const name of Object.keys(RECIPES)) {
       const ctx = new OfflineAudioContext(2, 44100 * 5, 44100);
@@ -118,5 +119,26 @@ test('climbing up goes straight up the wall, rung by rung', async ({ page }) => 
   const walk = half.filter(([, z]) => z > 30.5), zs = walk.map(([, z]) => z);
   expect(walk.length).toBeGreaterThan(3);
   expect(Math.max(...zs) - Math.min(...zs)).toBeLessThan(0.05);
+  clean();
+});
+
+for (const on of [true, false]) test(`a loss ${on ? 'can come with a scream, once' : 'usually comes without a scream'}`, async ({ page }) => {
+  const clean = strict(page, 'auto');
+  if (on) await page.addInitScript(() => localStorage.setItem('wargame.test.scream', 'on'));
+  await meet(page, { '0-0': [24, 30], '1-1': [24, 20], '1-0': [44, 4] }, [], 0);
+  await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
+  await page.evaluate(() => {
+    const g = (window as any).game, unit = (id: string) => g.state.units.find((u: any) => u.id === id);
+    unit('0-0').def.quality = 2;
+    unit('0-0').def.weapons = [{ name: 'Test Rifle', range: 24, attacks: 12, rules: [{ n: 'AP', v: 6 }] }];
+    unit('1-1').def.tough = 1;
+    g.send({ t: 'activate', unit: '0-0', action: 'hold' });
+    g.send({ t: 'shoot', weapon: 0, target: '1-1' });
+  });
+  await expect(page.locator('.fall')).toBeVisible({ timeout: long(25_000) });
+  // Nothing gives it away before the miniatures break.
+  expect(await heard(page)).not.toContain('scream');
+  await expect.poll(async () => (await heard(page)).filter(s => s.startsWith('wreck.')).length, { timeout: long(8000) }).toBeGreaterThan(1);
+  expect((await heard(page)).filter(s => s === 'scream')).toHaveLength(on ? 1 : 0);
   clean();
 });

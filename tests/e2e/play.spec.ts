@@ -962,3 +962,84 @@ for (const [w, h, panel] of [[1280, 800, 'open'], [1280, 800, 'shut'], [1000, 76
   }
   clean();
 });
+
+/** Takes the camera close to a place on the table, so that most of the rest is out of view. */
+const closeTo = (page: Page, x: number, z: number) => page.evaluate(([x, z]) => {
+  const t = (window as any).table, rel = t.camera.position.clone().sub(t.orbit.target).setLength(26);
+  t.fly = t.back = null;
+  t.orbit.target.set(x, 0, z);
+  t.camera.position.copy(t.orbit.target).add(rel);
+}, [x, z]);
+const peeps = (page: Page) => page.evaluate(() => (window as any).table.peeps.list as { key: string; x: number; y: number; size: number }[]);
+
+test('an enemy unit that moves out of view is shown in a round window, and the player\'s own is not', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [40, 42], '0-1': [6, 40], '1-0': [6, 8] }, []);
+  await page.evaluate(() => { (window as any).game.send = () => {}; });
+  await closeTo(page, 40, 42);
+  await page.waitForTimeout(300);
+  expect(await peeps(page)).toEqual([]);
+  const walk = (id: string, x: number, y: number) => page.evaluate(([id, x, y]) => {
+    const w = window as any, t = w.table, s = structuredClone(t.view.state), u = s.units.find((k: any) => k.id === id), a = u.models[0];
+    u.models = u.models.map((m: any) => ({ ...m, x: m.x + +x - a.x, y: m.y + +y - a.y }));
+    t.sync(s, t.view.marks);
+  }, [id, x, y] as const);
+  await walk('0-1', 12, 36);
+  await page.waitForTimeout(200);
+  expect(await peeps(page)).toEqual([]);
+  await walk('1-0', 14, 12);
+  await expect.poll(async () => (await peeps(page)).map(p => p.key), { intervals: [30] }).toEqual(['1-0']);
+  const [w] = await peeps(page);
+  expect(w.size).toBeLessThanOrEqual(160);
+  // Not just an empty circle: the picture has many colours.
+  expect(await page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('.peep canvas')!, d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, set = new Set<number>(); for (let i = 0; i < d.length; i += 40) set.add(d[i] >> 3); return set.size; })).toBeGreaterThan(6);
+  await expect(page.locator('.peep')).toHaveCount(0, { timeout: long(6000) });
+  clean();
+});
+
+test('each die that lands out of view gets its own small window, clear of the others and of the choices', async ({ page }) => {
+  const clean = strict(page, 'throw');
+  await meet(page, { '0-0': [40, 42], '1-0': [6, 8] }, [], 0);
+  await closeTo(page, 38, 40);
+  await page.evaluate(() => {
+    const { table, tray } = window as any;
+    table.dice.pick(5, tray.geo, tray.skins[0], tray.skins[0], 12, 14);
+    const thrown = table.dice.fling([1, 2, 3, 4, 5], { x: 6, z: -6 }, true);
+    void table.dice.play(thrown);
+  });
+  await expect.poll(async () => (await peeps(page)).length, { intervals: [30] }).toBe(5);
+  const list = await peeps(page), dock = (await page.locator('.prompt').boundingBox())!;
+  list.forEach((a, i) => {
+    expect(a.size).toBeLessThanOrEqual(100);
+    expect(a.y + a.size / 2 < dock.y || a.x + a.size / 2 < dock.x || a.x - a.size / 2 > dock.x + dock.width).toBe(true);
+    for (const b of list.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan((a.size + b.size) / 2);
+  });
+  if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/peep-dice.png` }); }
+  await expect(page.locator('.peep')).toHaveCount(0, { timeout: long(8000) });
+  clean();
+});
+
+test('the enemy rolls in a smaller grey tray, and the player\'s own is as ever', async ({ page }) => {
+  const clean = strict(page, 'throw');
+  await meet(page, { '0-0': [24, 30], '1-0': [24, 20] }, [], 0);
+  const roll = (p: number) => page.evaluate(p => { void (window as any).tray.roll({ p, dice: [5, 3, 6], need: 4, who: p ? 'Computer rolls' : 'You roll', why: 'A test', text: 'A test', key: [9999, 1], remote: !!p }, !p); }, p);
+  const tray = page.locator('.tray'), wide = async () => (await tray.boundingBox())!.width;
+  await roll(0);
+  await expect(tray.locator('strong')).toHaveCount(0);
+  const mine = await wide();
+  await roll(1);
+  await expect(tray.locator('strong')).toHaveText('The enemy is rolling');
+  await expect(tray).toHaveClass(/foe/);
+  expect(await wide()).toBeLessThan(mine * 0.8);
+  // Grey: no channel stands out in the felt.
+  const [r, g, b] = await page.evaluate(() => (window as any).tray.felt.color.toArray() as number[]);
+  expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(0.03);
+  if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/tray-foe.png` }); }
+  await roll(0);
+  expect(await wide()).toBe(mine);
+  await expect(tray.locator('strong')).toHaveCount(0);
+  await expect(tray).not.toHaveClass(/foe/);
+  expect(await page.evaluate(() => (window as any).tray.felt.color.getHexString())).toBe('27352f');
+  if (process.env.SHOTS) { await page.waitForTimeout(800); await page.screenshot({ path: `${process.env.SHOTS}/tray-mine.png` }); }
+  clean();
+});

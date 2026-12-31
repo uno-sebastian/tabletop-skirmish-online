@@ -15,6 +15,7 @@ import { SIDES } from '../colors';
 import { look } from './figure';
 import { STEP, calm, weak } from './device';
 import { BoardDice } from './boarddice';
+import { Peeps, type Box, type Thing } from './peep';
 import type { Movable } from './terrain';
 import { Outlines } from './outline';
 import { clatter, onPage } from './dice';
@@ -69,6 +70,10 @@ export interface Marks {
 }
 
 export interface TableEvents {
+  /** Whose units get a window when they move out of sight, or null for nobody's. */
+  foe: Player | null;
+  /** What lies on top of the table, on the page: what hides it, and everything else that a window must not cover. */
+  covers(): { hide: Box[]; block: Box[] };
   tap(p: Pt, unit: string | null): void;
   hover(p: Pt | null, unit: string | null, x: number, y: number): void;
   canDrag(unit: string): boolean;
@@ -235,6 +240,8 @@ export class Table {
   private frame = 0;
   private last = 0;
   private dirty = true;
+  /** Windows for what moves out of sight. */
+  private peeps: Peeps;
   private waiting: (() => void)[] = [];
   private view: { state: GameState; marks: Marks } | null = null;
   private flags: Flag[] = [];
@@ -290,6 +297,7 @@ export class Table {
     this.holdTag.className = 'hold-tag';
     this.tagBox.append(this.tapeTag, this.holdTag);
     box.append(el, this.tagBox);
+    this.peeps = new Peeps(box);
 
     scene.background = new Color('#191a1f');
     scene.fog = new Fog('#191a1f', 150, 330);
@@ -741,13 +749,51 @@ export class Table {
     this.dice.tick(dt);
     this.throb(now);
     this.run(now);
+    this.watchOut(dt);
     if (!this.dirty) { this.slow = 0; return; }
     this.dirty = false;
     this.slow = dt > 0.045 ? this.slow + 1 : 0;
     if (this.slow > 8 && this.cut < 2) this.easeOff();
+    this.peeps.draw(this.renderer, this.scene, this.yaw);
     this.renderer.render(this.scene, this.camera);
     this.placeTags();
   };
+
+  /** Opens a window for each die that flies out of sight, and for enemy units that move there. */
+  private watchOut(dt: number) {
+    const pose = this.view?.marks.pose, units = new Map<string, Mini[]>(), thrown = this.dice.thrown;
+    if (this.ev.foe !== null && !calm()) for (const m of this.minis.values()) {
+      if (m.dying || m.stood) continue;
+      if (!units.has(m.unit)) units.set(m.unit, []);
+      units.get(m.unit)!.push(m);
+    }
+    const foes = [...units].filter(([id, l]) => (l.some(m => m.move || m.chase) || (pose?.unit === id && pose.held && pose.far)) && this.view?.state.units.find(u => u.id === id)?.owner === this.ev.foe);
+    // Asking the page where everything is takes time, so not while nothing moves.
+    if (!foes.length && !thrown.length && !this.peeps.busy) return;
+    const { hide, block } = this.ev.covers(), page = this.renderer.domElement.getBoundingClientRect(), v = new Vector3();
+    const inside = (b: Box, p: Pt, by = 0) => p.x > b.left + by && p.x < b.right - by && p.y > b.top + by && p.y < b.bottom - by;
+    const where = (p: Vector3): Pt => {
+      v.copy(p).applyMatrix4(this.camera.matrixWorldInverse);
+      // Behind the player there is no place on the page, only a direction.
+      if (v.z > -1) return { x: page.left + page.width / 2 + v.x * 1e4, y: page.top + page.height / 2 - v.y * 1e4 };
+      const { x, y } = this.seen(p);
+      return { x, y };
+    };
+    const seen = (p: Pt) => inside(page, p, 12) && !hide.some(b => inside(b, p));
+    this.camera.updateMatrixWorld();
+    const things: Thing[] = thrown.map((d, i) => {
+      const p = d.position, at = where(p), size = d.scale.x;
+      return { key: `die ${i}`, die: true, seen: seen(at), at, look: { x: p.x, z: p.z, top: p.y + size, r: size * (thrown.length > 1 ? 1.35 : 2.2) }, color: '#f0ede4' };
+    });
+    for (const [id, list] of foes) {
+      const mid = list.reduce((a, m) => a.add(m.group.position), new Vector3()).divideScalar(list.length), top = Math.max(...list.map(m => m.group.position.y + m.tall));
+      const spread = Math.max(...list.map(m => Math.hypot(m.group.position.x - mid.x, m.group.position.z - mid.z) + m.r));
+      const shown = list.filter(m => seen(where(m.group.position))).length;
+      things.push({ key: id, die: false, seen: shown * 2 >= list.length, at: where(mid), look: { x: mid.x, z: mid.z, top: top + 0.4, r: Math.min(8, Math.max(3, spread + 1)) }, color: SIDES[this.ev.foe!].rim });
+    }
+    const h = page.height, area = { left: page.left, top: page.top, right: page.right, bottom: page.top + h };
+    if (this.peeps.update(dt, things, area, block)) this.touch();
+  }
 
   /** On a slow device: first coarser shadows and pixels, then no shadows. */
   private easeOff() {

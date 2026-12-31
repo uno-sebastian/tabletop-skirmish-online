@@ -43,6 +43,11 @@ and redraws on `view.update()`. It never knows which mode it is in beyond `sessi
 Only the AI mode has `session.undo`. `playLocal` keeps the state before each of the player's decisions, in memory only. `GameView.rewind` shows an
 earlier state at once, without playing anything out. The toggle is `wargame.undo`. `seq` goes back too, which is safe because nobody else is connected.
 
+## Saved games
+
+- Games on one device and against the AI are kept in `wargame.save.v1`. The latest online game is kept apart, in `wargame.online.v1`, by the host only: the guest's copy has no dice seed.
+- `openHost(..., saved)` goes on with it under a new code. Whoever joins gets the second side as it was saved, whatever name and team they send. It is deleted once the game is over, and replaced when somebody joins a new one.
+
 ## Online play
 
 `src/net/online.ts`. PeerJS's public server only introduces the browsers. There is no lobby, on purpose.
@@ -74,6 +79,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `table/assets.ts` | Loads and paints the OBJ files. A missing file becomes a stand-in shape |
 | `table/tops.ts` | How high a ruin reaches at each point, so that dice can knock it over. Never use rays for this: the models are detailed, and play would halt |
 | `table/dice.ts`, `table/throw.ts` | The dice tray. `Dice` in `throw.ts` is live physics while the dice lie or are held. `fling` then works out the whole throw at once, and gives each die an extra turn as it leaves the hand so it lands on the engine's roll. Dice thrown for the player (`simulate`) whirl about three times as much as by hand; "Throw for me" shakes them first (`shaking`, `Dice.jolt`). Physics never sees the rolled values, which is why `Dice.toss` may pick the tidiest of three goes. `tests/rules/dice.test.ts` checks that the rolls themselves are fair |
+| `table/peep.ts` | Round windows at the edge of the page, for each die that flies out of view and for enemy units that move there (`Table.watchOut`). They look straight down, with up away from the player. `place` finds room: never over each other, the choices, the panel or the buttons. They are drawn in a corner of the table's own canvas just before the table is, and copied out |
 | `table/duel.ts` | Hits and block dice fighting it out in the tray after a block roll. Only for show: `broken` in `rolls.ts` says which dice fail |
 | `table/outline.ts` | Outlines around the two units in a fight, drawn with the stencil buffer |
 | `table/grip.ts` | The hand that holds the dice, in page pixels. Pure. In the tray it moves further than the pointer (`GAIN`), and the tray's edge holds it back unless it swings fast. Once the dice are out they only go back in when the hand rests over the tray (`DWELL`, `STILL`), so a swing may cross it. The throw is measured from its trail, not from the pointer |
@@ -107,6 +113,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Never write a tooltip for a game word. `glossary.ts` marks words in anything the page shows, special rules included. To explain a new
   word, add an entry to `src/data/glossary.json`. Put `data-plain` on text that should stay unmarked, such as names people chose.
 - `rolls.ts` matches the wording of log lines. If you reword one in the engine, run `tests/builder/table.test.ts`.
+- The enemy's tray (`.foe`) is smaller, grey but for the dice, and says so on top (`DiceTray.whose`). The player's own looks the same as ever, on purpose. With two players on one device there is no enemy, so both do.
 - Dice can't leave the table or the tray. Going from one to the other, each die keeps its place on the page, its size and its speed (`takeOut`, `bringBack`).
 - A roll is shown above the tray as it fell (`DiceTray.show`) before anything is done with it. `score` and `settle` then mark each die. In a duel they do so blow by blow.
 - Dice that end tilted (`Throw.bad`) show a random number and are thrown again; the engine's roll is what they
@@ -132,7 +139,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Everything a player is told or asked is at the bottom centre of the page, in `.dock`: the prompt, or the dice tray in its place, and on top of that call-outs (`.feat`),
   the reminder (`.nudge`) and the AI's doodle and cries (`.ponder`). New messages go in there too. The side panel makes the dock narrower but never moves it, and its text and
   buttons are centred. What must work over dialogs (`.notes`, `.crash`) can't be inside it, so it sits right above it with `--dock`, the height the dock reaches.
-  Exceptions: slides, banners and "Your turn", which cover the page for a moment, and boxes that belong to what the pointer is on. `play.spec.ts` checks all this.
+  Exceptions: slides, banners and "Your turn", which cover the page for a moment, boxes that belong to what the pointer is on, and the round windows, which point at a place. `play.spec.ts` checks all this.
 - `callTurn` rings and shows "Your turn" when the other side is done and it has all been shown. `nudge` reminds a player who does nothing for 10 seconds. A tab in the
   background says it in its title, because nothing is played out or heard there.
 
@@ -152,7 +159,8 @@ the game state. There is no server to send them to. `problems.ts` shows the note
 
 ## Sound
 
-`src/ui/sound/`. Everything is synthesised with Web Audio: no files, so nothing to load or license.
+`src/ui/sound/`. Everything is synthesised with Web Audio, but for one recording (`clip.ts`, `src/sounds/README.md`).
+That one is an Easter egg: about 1 loss in 50 comes with it, once a match at most (`screams` in `game.ts`). It is heard when the miniature breaks or runs on the slide. The browser tests turn it off with `wargame.test.scream`. Don't mention it in the README or the game.
 
 | File | Holds |
 | --- | --- |
@@ -191,7 +199,7 @@ the game state. There is no server to send them to. `problems.ts` shows the note
 | `tests/rules/` | Every rule, plus routes on random boards checked by a separate walker |
 | `tests/ai/` | OPR's AI, and full games watched by `referee.ts` |
 | `tests/net/` | Joining, playing, cheating, dropping and reconnecting, with a fake PeerJS |
-| `tests/builder/` | Saving, importing, points, limits, call-outs, sounds, miniatures, dice physics, building sizes |
+| `tests/builder/` | Saving, round windows, importing, points, limits, call-outs, sounds, miniatures, dice physics, building sizes |
 | `tests/e2e/` | The same things in real browsers over real WebRTC |
 
 ### In CI

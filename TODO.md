@@ -10,5 +10,7 @@
 - **Cinder Reclaimers balance.** They win more than they lose with the Official AI, see `docs/ai-roadmap.md`.
 - **Auras** and the rarer army book rules, marked `missing` in `rules/army.json`.
 - **AIs that jump** between platforms.
+- **Splitting Blast hits.** The official rules let the defender choose, and the game does it by itself. Only if it is wanted: it was
+  discussed on 2026-12-30 and not asked for.
 
 Plans for the AIs are in `docs/ai-roadmap.md`.

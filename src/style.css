@@ -117,6 +117,11 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 @media (min-width: 60.01rem) and (max-width: 75rem) { .game:not(.wide) .modes { grid-template-columns: 1fr 1fr; } }
 .tray:not(.rest, [hidden]) + .prompt { display: none; }
 .prompt { max-height: 45dvh; overflow: auto; background: var(--glass); border-radius: 6px; padding: .8rem; }
+/* Windows for what moves out of sight. */
+.peeps { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.peep { position: absolute; border-radius: 50%; animation: peep .2s cubic-bezier(.2, 1.5, .4, 1); transition: opacity .2s, scale .2s; } .peep.shut { opacity: 0; scale: .8; } @keyframes peep { from { scale: .3; opacity: 0; } }
+.peep canvas { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; border: 3px solid var(--rim); background: #191a1f; box-shadow: 0 0 0 2px #000a, 0 .3rem 1.1rem #000b; }
+.peep i { position: absolute; inset: 0; } .peep i::before { content: ''; position: absolute; left: calc(100% - 1px); top: 50%; translate: 0 -50%; border: 9px solid transparent; border-left: 14px solid var(--rim); border-right: 0; }
 .tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .tag { position: absolute; left: 0; top: 0; display: flex; align-items: stretch; font: 600 .78rem/1.25 var(--head); letter-spacing: .02em; color: #fff; white-space: nowrap; border-radius: 3px; overflow: hidden; background: #14171cb8; will-change: transform; }
 .tag i { font-style: normal; padding: .08rem .35rem; min-width: 1.2rem; text-align: center; } .tag b { padding: .08rem .4rem; font-weight: 600; }
@@ -184,6 +189,8 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .tray { background: #1b1512f5; border-radius: 8px; padding: .5rem .6rem .4rem; border-top: 4px solid var(--fog); }
 .tray.p0, .tray.p1 { border-color: var(--c); } .tray[hidden] { display: none; }
 .tray header { display: flex; align-items: center; gap: .5rem; min-height: 2.6rem; } .tray header p { flex: 1; line-height: 1.2; } .tray header b { font: 600 1.15rem/1.15 var(--head); } .tray header p > span { color: var(--fog); font-size: .9rem; display: block; }
+/* The enemy's is a smaller box, grey but for the dice. */
+.tray.foe:not(.rest) { justify-self: center; width: max(74%, min(100%, 19rem)); background: #303338f7; border: 2px solid #8a8f98; } .foe header strong { display: block; font: 600 1.4rem/1.1 var(--head); color: #e4e6ea; } .foe .wells .good { color: #fff; }
 .tray [data-tray=throw] { display: none; } .tray.hand [data-tray=throw] { display: block; }
 .felt { aspect-ratio: 15 / 6.4; position: relative; touch-action: none; user-select: none; } .felt canvas { position: absolute; z-index: 1; max-width: none; pointer-events: none; } .hand .felt.over { cursor: grab; } :root.gripping, .gripping * { cursor: none !important; }
 .hint { display: none; position: absolute; z-index: 2; inset: auto 0 8%; text-align: center; color: var(--fog); pointer-events: none; } .hand:not(.held) .hint, .theirs .hint { display: block; }
