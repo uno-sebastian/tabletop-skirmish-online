@@ -1,38 +1,42 @@
-# Next: part 5 of the browser tests is slow in CI
+# Next: measure the faster browser tests in CI
 
-Written 2026-12-30, not started. Delete this file once it is done.
-
-## Where things stand
-
-All 14 requests of 2026-12-30 are on `main`, pushed and published. CI passed: run 52885677669, on commit `9f0ac36`. **Ask before pushing**, as a
-push to `main` publishes the site.
+Written 2026-12-30, on the branch `faster-ci-tests`. Delete this file once it is done. **Ask before pushing or merging to `main`**, as that
+publishes the site. The user agreed to pushing this branch and running CI on it.
 
 ## The problem
 
-`npm run test:e2e:part -- 5/8` took 6 min 48 s in that run. The other seven parts took 3 to 4¼ minutes, so everything waits for this one. It was
-planned for 174 s of tests and took 384 s. From the run's own reports:
+Part 5 of 8 took 6 min 48 s in run 52885677669, against 3 to 4¼ minutes for the others. Three older tests took 3 to 5 times their usual time.
 
-| Test in part 5 | Planned | Took |
-| --- | --- | --- |
-| `online.spec.ts`: a game that was left can be resumed with a new code | none, so it counted as average (19 s) | 85 s |
-| `play.spec.ts`: throw the dice by hand, without giving away the result | 23 s | 72 s |
-| `sound.spec.ts`: hear a unit picked up, set down and shooting | 14 s | 70 s |
-| `play.spec.ts`: jump between platforms | 10 s | 47 s |
+## What was found
 
-The other six took about as long as planned.
+- In the three runs before, those tests took their usual time: throwing dice by hand 20 to 25 s, jumping 9 to 10 s, hearing a unit 10 to 18 s.
+- They ran right after "a game that was left can be resumed", which never closed its pages. Measured by the browser's own CPU time, drawing in
+  software: an idle page uses 0.1 cores, **a finished game about 4**, and none once closed. A CI machine has about that many.
+- So this is the likely cause. It is not proven until CI shows it. Not to blame: `drag` (two of the three never use it), and the game code of
+  `9f0ac36` (the jump test took as long before it as after).
 
-- **Known:** the new tests have no time in `tests/e2e/times.json`, so `scripts/split.ts` can't share them out well. Others without one that are long:
-  the two about a loss and a scream in `sound.spec.ts` (49 and 50 s, parts 6 and 8).
-- **Not known:** why three older tests took 3 to 5 times as long as planned. It is one run, so it may have been a slow machine. Another suspect is `drag` in
-  `tests/e2e/helpers.ts`, which since `9f0ac36` waits until the camera is still (`table.fly`). Check which of the three use it before blaming it.
+## What was changed, in tests only
+
+- `tidy` in `tests/e2e/helpers.ts` closes such pages after each test in `online.spec.ts`.
+- The resume test sets its saved game to the last round, so it plays one round to the end instead of four.
+- The two scream tests roll 4 fixed attacks instead of 12 random ones. Whether that saves time is not known.
+
+Locally the unit tests pass, and so does every browser test: 74 in one full run, and the two scream tests after their dice were corrected.
 
 ## What to do
 
-1. See whether the three are slow in other runs too. `gh workflow run deploy.yml --ref <branch>` starts one, and
-   `gh run download <run> --pattern 'browser-test-times-*' --dir reports/<run>` gets its times. If they are slow every time, find out why first, or the
-   new times would only hide it.
-2. Write a new `times.json` from about three runs: `npm run test:e2e:part -- times reports`. That alone should even out the parts.
-3. Make the longest new tests shorter without checking less. The resume test plays a whole game to its end only to see that the save is deleted: it could
-   start again from a state close to the end. The two scream tests could share one match, or start closer to the loss.
+1. Look at the CI run started on this branch: `gh run list --branch faster-ci-tests`. Are the three tests back to their usual time?
+2. Get about three runs. Start more with `gh workflow run deploy.yml --ref faster-ci-tests`, **one after the other**: a new run cancels one that
+   is still going on the same branch.
+3. `gh run download <run> --pattern 'browser-test-times-*' --dir reports/<run>` for each, then `npm run test:e2e:part -- times reports`. Don't
+   commit `reports`. Check that the parts come out even.
+4. Delete this file, and ask before merging to `main`.
 
-The user wants CI faster "without sacrificing good testing work", so no test is dropped and there are still no retries.
+No test is dropped and there are no retries: the user wants CI faster "without sacrificing good testing work".
+
+## Afterwards
+
+- A finished game probably keeps a player's computer busy too, while the end screen is open. Find out what keeps drawing. A real graphics card will
+  cope better than the software drawing this was measured with.
+- `ai-difficulty` and `three-teams` are separate branches with worktrees and handovers of their own. Neither is ready to merge.
+- Browser tests in two worktrees at once clash on ports 5199 and 9100, and spoil each other's timings.
