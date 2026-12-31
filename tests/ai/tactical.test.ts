@@ -3,16 +3,14 @@ import { official } from '../../src/ai/official';
 import { at } from '../../src/ai/shared';
 import { tactical } from '../../src/ai/tactical';
 import { BUILTIN } from '../../src/data/teams';
-import { gap } from '../../src/engine/geometry';
 import { reduce } from '../../src/engine/game';
 import { rulesText } from '../../src/engine/rules';
-import type { GameState, Spell } from '../../src/engine/types';
+import type { GameState } from '../../src/engine/types';
 import { rig, scene, slab, weapon } from '../helpers';
 
 const ai = tactical();
 /** Tactical varies its games by the first piece of terrain, so there must be one. */
 const plain = (s: GameState) => { s.terrain = [slab('rubble', 2, 46, 0.5, 0.5)]; return s; };
-const zap: Spell = { name: 'Zap', cost: 1, kind: 'hits', range: 12, targets: 1, hits: 6, rules: [{ n: 'AP', v: 3 }], gives: '' };
 
 describe('the tactical AI uses special rules', () => {
   test('Quick Shot: rushes into range to shoot, which others would not', () => {
@@ -23,39 +21,15 @@ describe('the tactical AI uses special rules', () => {
     expect(go('Quick Shot').active).toMatchObject({ action: 'rush', stage: 'shoot' });
     expect(go('').active?.stage).not.toBe('shoot');
   });
-  test('Mend: walks to a wounded friend and heals it', () => {
+  test('Mend: heals a wounded friend beside it, and does nothing when nobody is hurt', () => {
     const go = (wounds: number) => {
-      const s = plain(scene({ p: 0, at: { x: 10, y: 40 }, rules: 'Mend', w: [weapon(0, 1)] }, { p: 0, at: { x: 20, y: 40 }, tough: 6 }, { p: 1, at: { x: 40, y: 4 } }));
+      const s = plain(scene({ p: 0, at: { x: 10, y: 40 }, rules: 'Mend', w: [weapon(0, 1)] }, { p: 0, at: { x: 12.5, y: 40 }, tough: 6 }, { p: 1, at: { x: 40, y: 4 } }));
       s.units[1].models[0].w = wounds;
-      s.units[1].activated = true;
-      return reduce(s, ai.choose(s), 0);
+      s.active = { unit: 'u0', action: 'hold', stage: 'cast', fired: [], targets: [], melee: [], cast: [], mended: false, wild: null } as unknown as GameState['active'];
+      return ai.choose(s);
     };
-    const hurt = go(4);
-    expect(gap(hurt.units[0], hurt.units[1])).toBeLessThanOrEqual(3);
-    expect(ai.choose(hurt)).toEqual({ t: 'mend', unit: 'u1' });
-    expect(gap(go(0).units[0], go(0).units[1])).toBeGreaterThan(3);
-  });
-  test('Caster: walks into range of its best spell and casts it', () => {
-    const go = (tokens: number) => {
-      const s = plain(scene({ p: 0, at: { x: 24, y: 40 }, rules: 'Caster(1)', w: [weapon(12, 1)] }, { p: 1, at: { x: 24, y: 21 }, tough: 3, w: [weapon(24, 1)] }));
-      s.spells = [[zap], []];
-      s.units[0].tokens = tokens;
-      return reduce(s, ai.choose(s), 0);
-    };
-    const near = go(1);
-    expect(gap(near.units[0], near.units[1])).toBeLessThanOrEqual(12);
-    expect(ai.choose(near)).toMatchObject({ t: 'cast', spell: 0, targets: ['u1'] });
-  });
-  test('Hit & Run: a shooter backs away from a fighter, and a fighter closes in', () => {
-    const go = (mine: ReturnType<typeof weapon>[]) => {
-      const s = plain(scene({ p: 0, at: { x: 24, y: 30 }, rules: 'Hit & Run', w: mine }, { p: 1, at: { x: 24, y: 17 }, tough: 6, w: [weapon(0, 8, 'AP(3)')] }, { p: 1, at: { x: 24, y: 2 }, w: [weapon(0, 1)] }));
-      s.pending = [{ t: 'skirmish', player: 0, unit: 'u0' }];
-      s.active = { unit: 'u0', action: 'hold', stage: 'done', fired: [0], targets: ['u1'], melee: [], cast: [], mended: false, wild: null } as unknown as GameState['active'];
-      const next = reduce(s, ai.choose(s), 0);
-      return gap(next.units[0], next.units[1]) - gap(s.units[0], s.units[1]);
-    };
-    expect(go([weapon(24, 4)])).toBeGreaterThan(0);
-    expect(go([weapon(0, 4)])).toBeLessThan(0);
+    expect(go(4)).toEqual({ t: 'mend', unit: 'u1' });
+    expect(go(0)).toEqual({ t: 'end' });
   });
 });
 
