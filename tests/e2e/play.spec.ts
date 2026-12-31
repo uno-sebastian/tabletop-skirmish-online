@@ -1072,6 +1072,9 @@ for (const [w, h, panel] of [[1280, 800, 'open'], [1280, 800, 'shut'], [1000, 76
   // A unit's card leaves the choices in view.
   if (w > 960) {
     await tap(page, 24, 30);
+    // Pressing closes the card, so it takes a move after the click to open it, however the frames fall.
+    const p = await spot(page, 24, 30);
+    await page.mouse.move(p.x + 2, p.y);
     await expect(page.locator('.peek')).toBeVisible();
     const [card, dock] = [(await page.locator('.peek').boundingBox())!, (await page.locator('.dock').boundingBox())!];
     expect(card.y + card.height <= dock.y || card.x >= dock.x + dock.width || card.x + card.width <= dock.x).toBe(true);
