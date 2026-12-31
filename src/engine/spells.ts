@@ -22,7 +22,7 @@ export function spellTargets(s: GameState, u: Unit, x: Spell): Unit[] {
   return s.units.filter(t => t.status === 'board' && (t.owner === u.owner) === ally
     && (t.id === u.id || gap(u, t) <= x.range)
     && (x.kind === 'hits' || !unitHas(t, x.gives))
-    && (ally || u.models.some(m => t.models.some(n => visiblePoints(m, n, baseRadius(t.def), s.terrain, u.inside, t.inside) > 0))));
+    && (ally || u.models.some(m => t.models.some(n => visiblePoints(m, n, baseRadius(t.def), s.terrain, u, t) > 0))));
 }
 
 /** Is there any point in trying this spell now? */

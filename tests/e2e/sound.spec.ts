@@ -96,7 +96,7 @@ test('climbing up goes straight up the wall, rung by rung', async ({ page }) => 
   await page.goto('/');
   await page.getByRole('button', { name: 'Single device' }).click();
   await page.getByRole('button', { name: 'Start game' }).click();
-  await scene(page, { '0-0': [24, 34], '1-0': [6, 4] }, [{ kind: 'high', x: 24, y: 28, hw: 3, hh: 3, round: false, h: 4 }]);
+  await scene(page, { '0-0': [24, 34], '1-0': [6, 4] }, [{ kind: 'high', x: 24, y: 28, hw: 3, hh: 3, round: false, h: 3 }]);
   await tap(page, 24, 34);
   await page.getByRole('button', { name: /^Rush/ }).click();
   await tap(page, 24, 29);
@@ -113,7 +113,7 @@ test('climbing up goes straight up the wall, rung by rung', async ({ page }) => 
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect.poll(async () => (await heard(page)).filter(s => s === 'climb.wood').length, { timeout: long(15_000) }).toBeGreaterThan(2);
   await page.evaluate(() => (window as any).table.settled());
-  const track: number[][] = await page.evaluate(() => (window as any).track), half = track.filter(([y]) => y > 0.8 && y < 3.8);
+  const track: number[][] = await page.evaluate(() => (window as any).track), half = track.filter(([y]) => y > 0.8 && y < 2.8);
   expect(half.length).toBeGreaterThan(3);
   // Halfway up it is outside, in one spot.
   const walk = half.filter(([, z]) => z > 30.5), zs = walk.map(([, z]) => z);

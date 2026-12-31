@@ -3,11 +3,11 @@ import {
   type Action, type ActionKind, type GameState, type LogEntry, type Player, type Pt, type Unit,
 } from '../engine/types';
 import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
-import { dist, gap, gapTo, inBoard, ptInside, visiblePoints } from '../engine/geometry';
+import { dist, gap, gapTo, inBoard, levelAt, ptInside, segTerrain, visiblePoints } from '../engine/geometry';
 import { infoOf, nameOf } from '../engine/terrain';
-import { canDeploy, canPlaceObjective, chargePath, depth, dropTo, enterPath, foesOf, inMines, pathTo, reach, type Path } from '../engine/movement';
+import { access, berths, canDeploy, canPlaceObjective, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, type Access, type Path } from '../engine/movement';
 import { edge } from '../engine/challenge';
-import { doorsOf, enterable, type Door } from '../engine/buildings';
+import { LEVEL, doorsOf, enterable, floorsOf, openingsOf, type Door } from '../engine/buildings';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
 import { MARKERS, NUDGE, RuleError, actor, arranging, canNudge, counting, placeable, score } from '../engine/game';
 import { MOST_WORDS, cleanWords, type Live, type Plan } from '../net/live';
@@ -17,6 +17,7 @@ import { speaker, type Sound } from './sound';
 import { loadClip } from './sound/clip';
 import { openMixer, wireMixer } from './sound/window';
 import { wear } from './colors';
+import { measures, switchMeasures } from './measures';
 import { onTop, openDialog, settle } from './top';
 import { unitLabel } from './label';
 import { cryHtml, ponderHtml, type Cry, type Ponder } from './ponder';
@@ -29,7 +30,7 @@ import { ROWS, deal, featsOf, readingTime, viewOf, type Feat, type Sign, type Vi
 import { clashHtml, clashTime, ending, fallHtml, fallTime, featHtml, finaleHtml, introHtml, roundHtml, roundTime } from './pomp';
 import { explaining, openAt } from './glossary';
 import { MOST, Stage, type Cast, type Mood } from './table/stage';
-import { MARK, OBJECTIVE, TICK, Table, type Fight, type Marks, type Ring, type Tape } from './table/table';
+import { MARK, OBJECTIVE, TICK, Table, type Climb, type Fight, type Marks, type Ring, type Tape } from './table/table';
 import { DiceTray } from './table/dice';
 import { canCast, castNeed, mendable, spare, spellTargets } from '../engine/spells';
 
@@ -63,7 +64,13 @@ const screams = () => { const t = import.meta.env.DEV ? recall('test.scream') : 
 const CRY_TIME = 1500;
 
 /** A move that has been planned but not confirmed. */
-interface Ghost { to: Pt; path: Path | null; action: Action; note: string }
+interface Ghost { to: Pt; path: Path | null; action: Action; note: string; /** Where the player clicked, if that isn't quite where it goes. */ asked?: Pt }
+/** The storey of a building that the player chose for a unit. The roof counts as one more. It is forgotten some time after the unit leaves the building. */
+interface Storey { unit: string; b: number; f: number; until: number }
+/** How long that is, in milliseconds. */
+const REMEMBER = 4000;
+/** How close to a building a unit must be to be offered its ladder, and how far it is moved aside to fit on another floor, in inches. */
+const BESIDE = 1, ASIDE = 1;
 /** Two clicks this close together, in milliseconds, are a double click. */
 const DOUBLE = 450;
 /** With dice off, the time between the sounds of two log lines, in seconds, and how many are heard. */
@@ -129,7 +136,7 @@ export class GameView {
   /** Whose dice are on show, if they aren't this player's. */
   private thrower: string | null = null;
   /** What to go back to if the drag is called off. */
-  private before: { ghost: Ghost | null; mode: Exclude<ActionKind, 'hold'> | null; loose: boolean; sel: string | null } | null = null;
+  private before: { ghost: Ghost | null; mode: Exclude<ActionKind, 'hold'> | null; loose: boolean; sel: string | null; storey: Storey | null } | null = null;
   /** What the table shows while a step is played out, when that isn't simply the state on show. */
   private staged: { state: GameState; pose: Marks['pose'] } | null = null;
   /** The fight on show: outlined on the table, with an arrow from a shooter to its target. */
@@ -162,6 +169,9 @@ export class GameView {
   private layouts = new Map<number, Map<string, Pt>>();
   private reaches = new Map<string, Pt[]>();
   private ways = new Map<string, { i: number; path: Path }[]>();
+  private doorways = new Map<string, Access | null>();
+  private spots = new Map<string, Pt[][]>();
+  private storey: Storey | null = null;
   private readonly dice = diceMode();
   /** The player wants to be able to take moves back. */
   private practice = recall('undo') === 'on';
@@ -225,6 +235,7 @@ export class GameView {
         tap: (p, id) => this.onBoard(p, this.unit(id)),
         hover: (p, id, x, y) => this.onHover(p, this.unit(id), x, y),
         canDrag: id => this.canDrag(id),
+        storey: p => this.storeyAt(p),
         drag: (id, p, over, done) => this.onDrag(id, p, over, done),
         undrag: () => this.undrag(),
         measure: (a, b, from, to) => this.onMeasure(a, b, this.unit(from), this.unit(to)),
@@ -324,12 +335,12 @@ export class GameView {
   }
   /** The route of the other player's plan, worked out here, so that it always follows the rules. */
   private routeOf(r: Plan): Path | null {
-    const key = JSON.stringify([r.seq, r.unit, r.to, r.act, r.at, r.into]);
+    const key = JSON.stringify([r.seq, r.unit, r.to, r.act, r.at, r.into, r.floor]);
     if (this.traced.key === key) return this.traced.path;
     const s = this.s, u = this.unit(r.unit), foe = this.unit(r.at[0] ?? null);
     let path: Path | null = null;
     if (u && r.act && r.to && s.phase === 'play' && !s.active && !s.pending.length && u.status === 'board' && u.owner === actor(s))
-      path = r.act !== 'charge' ? r.into === undefined ? pathTo(s, u, r.to, moveOf(u, r.act)) : enterPath(s, u, r.into, moveOf(u, r.act)) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveOf(u, 'charge')) : null;
+      path = r.act !== 'charge' ? r.into === undefined ? pathTo(s, u, r.to, moveOf(u, r.act)) : enterPath(s, u, r.into, moveOf(u, r.act), r.floor, r.to) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveOf(u, 'charge')) : null;
     this.traced = { key, path };
     return path;
   }
@@ -343,8 +354,8 @@ export class GameView {
     out.rings.set(u.id, 'sel');
     if (!r.to) return;
     const path = r.bad ? null : this.routeOf(r), foe = r.act === 'charge' ? this.unit(r.at[0] ?? null) : null;
-    out.pose = { unit: u.id, to: r.to, route: path?.pts ?? null, bad: r.bad, held: r.held, far: true, lanes: path?.lanes, into: path?.into };
-    if (path && !out.tape) out.tape = { pts: path.pts, inside: path.into ?? u.inside, text: `${r.act![0].toUpperCase()}${r.act!.slice(1)} ${path.len.toFixed(1)}"` };
+    out.pose = { unit: u.id, to: r.to, route: path?.pts ?? null, bad: r.bad, held: r.held, far: true, lanes: path?.lanes, into: path?.into, floor: path?.floor };
+    if (path && !out.tape) out.tape = { pts: path.pts, text: `${r.act![0].toUpperCase()}${r.act!.slice(1)} ${path.len.toFixed(1)}"` };
     if (foe?.models.length) out.aim = { unit: u.id, at: foe.models[0] };
   }
 
@@ -358,7 +369,7 @@ export class GameView {
     const plan: Plan = {
       k: 'plan', seq: s.seq, unit: flag ? null : h?.unit ?? s.pending[0]?.unit ?? this.sel, to: h?.to ?? g?.to ?? null, held: !!h, bad: !!h?.bad,
       act: a?.t === 'activate' && a.action !== 'hold' ? a.action : null, at: a?.t === 'activate' && a.action === 'charge' ? [a.target] : this.picks,
-      ...(a?.t === 'activate' && 'into' in a && a.into !== undefined ? { into: a.into } : {}),
+      ...(a?.t === 'activate' && 'into' in a && a.into !== undefined ? { into: a.into, ...(a.floor ? { floor: a.floor } : {}) } : {}),
     };
     const text = JSON.stringify(plan), wait = this.toldAt + TELL - performance.now();
     if (text === this.told) return;
@@ -773,13 +784,13 @@ export class GameView {
     this.rolling = 'walk';
     this.ghost = this.held = this.tape = this.rival = null;
     // Whoever moves it has already put the unit there by hand. It goes back, and then makes the move for real.
-    if (trip && (plan || posed)) table.putBack(trip.unit.id, trip.unit.models, trip.unit.inside);
+    if (trip && (plan || posed)) table.putBack(trip.unit.id, trip.unit.models, trip.unit.inside, trip.unit.floor);
     const walk = async (to: Pt, route: Pt[] | null) => {
-      this.staged = { state: now, pose: { unit: trip!.unit.id, to, route, bad: false, held: false, walk: true, lanes: trip!.path.lanes, into: trip!.path.into } };
+      this.staged = { state: now, pose: { unit: trip!.unit.id, to, route, bad: false, held: false, walk: true, lanes: trip!.path.lanes, into: trip!.path.into, floor: trip!.path.floor } };
       this.drawTable();
       await table.settled();
     };
-    const settle = async (put?: { unit: string; to: Pt; into?: number }) => {
+    const settle = async (put?: { unit: string; to: Pt; into?: number; floor?: number }) => {
       walking = false;
       // Units step apart after a melee, so not until its dice have been seen.
       now = was.pending[0]?.t === 'strikeBack' ? was : moved(was, next, put);
@@ -790,7 +801,7 @@ export class GameView {
     const arrive = async () => {
       if (now !== was || was.pending[0]?.t === 'strikeBack') return;
       if (walking) await walk(pts[pts.length - 1], pts.slice(at));
-      await settle(trip ? { unit: trip.unit.id, to: pts[pts.length - 1], into: trip.path.into } : undefined);
+      await settle(trip ? { unit: trip.unit.id, to: pts[pts.length - 1], into: trip.path.into, floor: trip.path.floor } : undefined);
     };
     this.drawText();
     for (const l of lines) {
@@ -975,7 +986,7 @@ export class GameView {
       this.lastSeq = s.seq;
       this.ghost = null; this.held = null; this.mode = null; this.loose = false; this.error = ''; this.weapon = -1; this.look = null; this.tape = null;
       this.spell = -1; this.picks = []; this.boost = 0; this.before = null; this.lastClick = null;
-      this.reaches.clear(); this.ways.clear();
+      this.reaches.clear(); this.ways.clear(); this.doorways.clear(); this.spots.clear(); this.storey = null;
       const u = this.unit(this.sel);
       if (s.active) this.sel = s.active.unit;
       else if (!u || u.owner !== actor(s) || u.activated || u.status === 'dead' || s.phase !== 'play') this.sel = null;
@@ -1024,6 +1035,7 @@ export class GameView {
 
   private cancel() {
     if (this.table?.dragging) return this.table.undrag();
+    if (!this.table?.measuring) this.storey = null;
     if (this.table?.measuring) { this.table.measuring = false; this.tape = null; }
     else if (this.ghost && this.loose) { this.ghost = null; this.mode = null; this.loose = false; }
     else if (this.ghost) this.ghost = null;
@@ -1069,7 +1081,7 @@ export class GameView {
   /** A unit is being carried over the table. Nothing is final until Confirm. */
   private onDrag(id: string, p: Pt, over: string | null, done: boolean) {
     if (!this.canDrag(id)) return;
-    this.before ??= { ghost: this.ghost, mode: this.mode, loose: this.loose, sel: this.sel };
+    this.before ??= { ghost: this.ghost, mode: this.mode, loose: this.loose, sel: this.sel, storey: this.storey };
     if (id === OBJECTIVE) return this.dragObjective(p, done);
     const s = this.s, u = this.unit(id);
     if (!u) return;
@@ -1137,10 +1149,7 @@ export class GameView {
     if (this.mode === 'charge' && !free) { this.error = 'Drop it on an enemy to charge.'; return; }
     for (const m of free ? ['advance', 'rush'] as const : [this.mode as 'advance' | 'rush']) {
       this.mode = m; this.loose ||= free;
-      const room = this.roomAt(u, p, m);
-      if (room !== null && this.aimInto(u, room, m)) return;
-      // The shaded area is already worked out, so use it to rule places out quickly.
-      if (this.reachOf(u, m).some(n => dist(n, p) < 0.8) && this.aimMove(u, p, m)) return;
+      if (this.aimAt(u, p, m)) return;
     }
     this.error = 'Out of reach, or too close to something.';
   }
@@ -1163,7 +1172,7 @@ export class GameView {
     this.drawTable();
   }
   private sees(a: Unit, b: Unit) {
-    return a.models.some(m => b.models.some(n => visiblePoints(m, n, baseRadius(b.def), this.s.terrain, a.inside, b.inside) > 0));
+    return a.models.some(m => b.models.some(n => visiblePoints(m, n, baseRadius(b.def), this.s.terrain, a, b) > 0));
   }
 
   private onHover(p: Pt | null, u: Unit | null, x: number, y: number) {
@@ -1314,8 +1323,7 @@ export class GameView {
       return true;
     }
     // A second click on the same spot confirms, so a stray first click never commits.
-    if (g && 'into' in g.action && g.action.into !== undefined && this.entrance(p, g.action.into)) { this.send(g.action); return true; }
-    if (g && !('target' in g.action) && dist(g.to, p) < 0.7) { this.send(g.action); return true; }
+    if (g && !('target' in g.action) && Math.min(dist(g.to, p), g.asked ? dist(g.asked, p) : Infinity) < 0.7) { this.send(g.action); return true; }
     const pend = s.pending[0];
     if (pend) {
       if (pend.t === 'strikeBack' || pend.t === 'dispel') return false;
@@ -1356,9 +1364,7 @@ export class GameView {
     }
     if (hit && hit.id !== u.id) return false;
     this.loose = false;
-    const room = this.roomAt(u, p, this.mode);
-    if (room !== null && this.aimInto(u, room, this.mode)) return true;
-    if (!this.aimMove(u, p, this.mode)) { this.error = 'Out of reach, or too close to something.'; this.ghost = null; }
+    if (!this.aimAt(u, p, this.mode)) { this.error = 'Out of reach, or too close to something.'; this.ghost = null; }
     return true;
   }
 
@@ -1368,8 +1374,10 @@ export class GameView {
     let path = pathTo(s, u, p, max);
     if (!path) {
       // Forgive near misses: snap to the closest legal spot within an inch or so.
-      const near = this.reachOf(u, mode).map(n => ({ n, d: dist(n, p) })).sort((a, b) => a.d - b.d)[0];
-      if (near && near.d <= 1.25) {
+      // Never onto a roof that the player isn't pointing at, but anywhere on one that they are.
+      const b = this.buildingAt(p);
+      const near = this.reachOf(u, mode).filter(n => this.buildingAt(n) === b).map(n => ({ n, d: dist(n, p) })).sort((a, b) => a.d - b.d)[0];
+      if (near && (b !== null || near.d <= 1.25)) {
         p = { x: near.n.x, y: near.n.y };
         path = pathTo(s, u, p, max);
       }
@@ -1382,41 +1390,146 @@ export class GameView {
     return true;
   }
 
-  /** Is this point on a building, or right in front of one of its doors? */
-  private entrance(p: Pt, i: number): boolean {
-    const t = this.s.terrain[i];
-    return ptInside(p, t) || doorsOf(t, this.s.terrain).some(d => dist(p, { x: d.x + d.nx * 0.8, y: d.y + d.ny * 0.8 }) < 0.7);
+  // ---- Storeys ----
+
+  /** The building at a point, by its place in the terrain. */
+  private buildingAt(p: Pt): number | null { const i = this.s.terrain.findIndex(t => enterable(t) && ptInside(p, t)); return i < 0 ? null : i; }
+  private accessOf(u: Unit, b: number, mode: 'advance' | 'rush'): Access | null {
+    const k = `${u.id}/${mode}/${b}`;
+    if (!this.doorways.has(k)) this.doorways.set(k, unitHas(u, 'Immobile') || u.shaken ? null : access(this.s, u, b, moveOf(u, mode)));
+    return this.doorways.get(k)!;
   }
-  /** The ways into buildings that a unit has with this action. */
+  /** `empty` is as if nobody else were there. */
+  private spotsOf(u: Unit, b: number, f: number, empty = false): Pt[][] {
+    const k = `${u.id}/${b}/${f}/${empty}`;
+    if (!this.spots.has(k)) this.spots.set(k, berths(empty ? { ...this.s, units: [u] } : this.s, u, b, f));
+    return this.spots.get(k)!;
+  }
+  /** Can the unit get to this storey with this action? The one after the last floor is the roof. */
+  private canReach(u: Unit, b: number, f: number, mode: 'advance' | 'rush'): boolean {
+    const k = `${u.id}/${mode}/${b}/${f}`;
+    if (!this.reaches.has(k)) {
+      const a = f < floorsOf(this.s.terrain[b]) ? this.accessOf(u, b, mode) : null;
+      this.reaches.set(k, f >= floorsOf(this.s.terrain[b]) ? this.reachOf(u, mode).filter(n => this.buildingAt(n) === b).slice(0, 1) : a ? this.spotsOf(u, b, f).filter(at => settleIn(this.s, a, at, f)).map(at => at[0]) : []);
+    }
+    return this.reaches.get(k)!.length > 0;
+  }
+  /** The actions a move may still turn out to be. */
+  private modes(): ('advance' | 'rush')[] { return !this.mode || this.loose ? ['advance', 'rush'] : this.mode === 'charge' ? [] : [this.mode]; }
+  /** The storey that a unit is on, or would be on, in or on a building. */
+  private storeyOf(u: Unit, b: number): number | null {
+    return u.inside === b ? u.floor ?? 0 : u.inside === undefined && ptInside(u.models[0], this.s.terrain[b]) ? floorsOf(this.s.terrain[b]) : null;
+  }
+  /**
+   * Which storey of a building a unit goes to when it is moved there: the one the player chose, or else the one it is on already,
+   * or else the lowest it can get to. So nobody is asked about places that are out of reach.
+   */
+  private storeyFor(u: Unit, b: number): number {
+    const t = this.s.terrain[b], top = floorsOf(t), k = this.storey;
+    if (k && k.unit === u.id && k.b === b && performance.now() < k.until) return k.f;
+    if (!mayEnter(this.s, u, b)) return top;
+    const modes = this.modes(), can = (f: number) => modes.some(m => this.canReach(u, b, f, m)), here = this.storeyOf(u, b);
+    if (here !== null && can(here)) return here;
+    // From a roof or a floor next door it stays on the same level.
+    const level = u.inside !== undefined ? u.floor ?? 0 : Math.round(levelAt(u.models[0], this.s.terrain) / LEVEL);
+    if (level && level < top && openingsOf(t, this.s.terrain).some(o => o.floor === level) && can(level)) return level;
+    for (let f = 0; f <= top; f++) if (can(f)) return f;
+    return here ?? 0;
+  }
+  /** What the pointer touches at a point while a unit is being moved: a floor of a building, or null for whatever is on top there. */
+  private storeyAt(p: Pt): number | null {
+    const u = this.unit(this.held?.unit ?? this.sel), s = this.s;
+    if (!u || !this.mine || s.phase !== 'play' || s.active || s.pending.length || u.status !== 'board' || u.activated || !(this.mode || this.table?.dragging) || this.mode === 'charge' && !this.loose) return null;
+    const b = this.buildingAt(p);
+    if (b === null) return null;
+    const f = this.storeyFor(u, b);
+    return f < floorsOf(s.terrain[b]) ? f : null;
+  }
+
+  /** Plans a move to a point: on the storey of a building that the unit would go to, or else on the ground or whatever is there. */
+  private aimAt(u: Unit, p: Pt, mode: 'advance' | 'rush'): boolean {
+    const b = this.buildingAt(p), k = this.storey;
+    if (k && k.b !== b && k.until === Infinity) k.until = performance.now() + REMEMBER;
+    if (b === null) {
+      // The shaded area is already worked out, so use it to rule places out quickly.
+      return this.reachOf(u, mode).some(n => dist(n, p) < 1.3) && this.aimMove(u, p, mode);
+    }
+    const f = this.storeyFor(u, b);
+    if (k && k.b === b && performance.now() < k.until) k.until = Infinity;
+    if (!this.canReach(u, b, f, mode)) return false;
+    return f < floorsOf(this.s.terrain[b]) ? this.aimInto(u, b, f, mode, p) : this.aimMove(u, p, mode);
+  }
+  /** Plans a move to the free spot on a floor that is closest to `p`, no further away than `far`. */
+  private aimInto(u: Unit, b: number, f: number, mode: 'advance' | 'rush', p: Pt, far = Infinity): boolean {
+    const a = this.accessOf(u, b, mode);
+    if (!a) return false;
+    for (const { at } of this.spotsOf(u, b, f).map(at => ({ at, d: dist(at[0], p) })).filter(e => e.d <= far).sort((x, y) => x.d - y.d)) {
+      const path = settleIn(this.s, a, at, f);
+      if (!path) continue;
+      const to = { x: at[0].x, y: at[0].y }, from = u.inside === b ? u.floor ?? 0 : null;
+      this.ghost = {
+        to, path, asked: p, action: { t: 'activate', unit: u.id, action: mode, to, into: b, ...(f ? { floor: f } : {}) },
+        note: `${mode === 'rush' ? 'Rush' : 'Advance'} ${path.len.toFixed(1)}"${from === f ? '' : from === null ? ` into the building${f ? `, floor ${f + 1}` : ''}` : f > from ? ' up the stairs' : ' down the stairs'}${path.difficult ? ', difficult ground' : ''}${path.dangerous || inMines(this.s, u) ? ', dangerous ground' : ''}`,
+      };
+      return true;
+    }
+    return false;
+  }
+  /** Moves the planned spot to another storey right above or below, or up a ladder. Tells what is in the way, or '' if it worked. With `test` nothing changes. */
+  private changeStorey(u: Unit, b: number, f: number, test = false): string {
+    const { ghost, mode, loose, storey } = this, p = ghost?.to ?? u.models[0], roof = f >= floorsOf(this.s.terrain[b]), modes = this.modes();
+    let why = 'Not enough movement', ok = false;
+    // The same spot, or the closest one between the walls. Units there may push it aside a little.
+    const same = roof ? p : this.spotsOf(u, b, f, true).reduce<Pt | null>((n, at) => (!n || dist(at[0], p) < dist(n, p) ? at[0] : n), null);
+    this.storey = { unit: u.id, b, f, until: Infinity };
+    for (const m of modes) {
+      if (!roof) { if (!same || !this.spotsOf(u, b, f).some(at => dist(at[0], same) <= ASIDE)) { why = 'No room there'; break; } ok = this.aimInto(u, b, f, m, same, ASIDE); }
+      else {
+        // From beside the building it goes to the closest part of the roof.
+        const near = this.reachOf(u, m).filter(n => this.buildingAt(n) === b).map(n => ({ n, d: dist(n, p) })).sort((x, y) => x.d - y.d)[0];
+        ok = (this.buildingAt(p) === b && this.aimMove(u, p, m)) || (!!near && this.aimMove(u, { x: near.n.x, y: near.n.y }, m));
+      }
+      if (ok) { this.loose = loose || !mode; this.mode = m; break; }
+    }
+    if (test || !ok) Object.assign(this, { ghost, mode, loose, storey });
+    return ok ? '' : why;
+  }
+  /** The buttons beside a unit that is being moved: up and down the stairs, and up the ladder. */
+  private climbs(): Climb[] {
+    const u = this.unit(this.held?.unit ?? this.sel), g = this.ghost, s = this.s;
+    if (!u || !g || g.action.t !== 'activate' || g.action.action === 'hold' || g.action.action === 'charge') return [];
+    const in1 = g.action.into, on = in1 ?? this.buildingAt(g.to), out: Climb[] = [];
+    const add = (kind: Climb['kind'], b: number, f: number) => out.push({ kind, id: `${b}:${f}`, why: this.changeStorey(u, b, f, true) });
+    if (on === null) {
+      const r = baseRadius(u.def), near = s.terrain.map((t, i) => ({ i, d: enterable(t) ? segTerrain(g.to, g.to, t) - r : Infinity })).sort((a, b) => a.d - b.d)[0];
+      if (near && near.d <= BESIDE) add('ladder', near.i, floorsOf(s.terrain[near.i]));
+      return out;
+    }
+    const top = floorsOf(s.terrain[on]), f = in1 === undefined ? top : g.action.floor ?? 0;
+    if (f < top) add('ladder', on, top);
+    if (f + 1 < top) add('up', on, f + 1);
+    if (f > 0 && mayEnter(s, u, on)) add('down', on, f - 1);
+    return out;
+  }
+
+  /** The ways into buildings that a unit has with this action, each to the lowest floor it can get to. */
   private rooms(u: Unit, mode: 'advance' | 'rush'): { i: number; path: Path }[] {
     const k = `${u.id}/${mode}/in`;
-    if (!this.ways.has(k)) this.ways.set(k, unitHas(u, 'Immobile') || u.shaken ? [] : this.s.terrain.flatMap((t, i) => {
-      const path = enterable(t) ? enterPath(this.s, u, i, moveOf(u, mode)) : null;
-      return path ? [{ i, path }] : [];
+    if (!this.ways.has(k)) this.ways.set(k, this.s.terrain.flatMap((t, i) => {
+      const a = enterable(t) && u.inside !== i ? this.accessOf(u, i, mode) : null;
+      for (let f = 0; a && f < floorsOf(t); f++) {
+        const at = this.spotsOf(u, i, f).map(at => ({ at, d: dist(at[0], t) })).sort((x, y) => x.d - y.d);
+        for (const e of at) { const path = settleIn(this.s, a, e.at, f); if (path) return [{ i, path }]; }
+      }
+      return [];
     }));
     return this.ways.get(k)!;
   }
-  private roomAt(u: Unit, p: Pt, mode: 'advance' | 'rush'): number | null { return this.rooms(u, mode).find(r => this.entrance(p, r.i))?.i ?? null; }
   /** Every building the unit could go into, at a walk if that is enough. */
   private allRooms(u: Unit): { i: number; path: Path; mode: 'advance' | 'rush' }[] {
     if (this.mode === 'charge') return [];
     const near = this.mode === 'rush' ? [] : this.rooms(u, 'advance').map(r => ({ ...r, mode: 'advance' as const }));
     return this.mode === 'advance' ? near : [...near, ...this.rooms(u, 'rush').filter(r => !near.some(n => n.i === r.i)).map(r => ({ ...r, mode: 'rush' as const }))];
-  }
-  private aimInto(u: Unit, i: number, mode: 'advance' | 'rush'): boolean {
-    const path = this.rooms(u, mode).find(r => r.i === i)?.path;
-    if (!path) return false;
-    const to = path.pts[path.pts.length - 1];
-    this.ghost = {
-      to, path, action: { t: 'activate', unit: u.id, action: mode, to, into: i },
-      note: `${mode === 'rush' ? 'Rush' : 'Advance'} ${path.len.toFixed(1)}" into the building${path.difficult ? ', difficult ground' : ''}${path.dangerous || inMines(this.s, u) ? ', dangerous ground' : ''}`,
-    };
-    return true;
-  }
-  /** The spot on a roof closest to its middle, for those who would rather be up there. */
-  private roofOf(u: Unit, i: number, mode: 'advance' | 'rush'): Pt | null {
-    const t = this.s.terrain[i];
-    return this.reachOf(u, mode).filter(n => ptInside(n, t)).sort((a, b) => dist(a, t) - dist(b, t))[0] ?? null;
   }
 
   private aimCharge(u: Unit, t: Unit) {
@@ -1468,6 +1581,7 @@ export class GameView {
       case 'home': return this.table?.home();
       case 'practice': this.practice = !this.practice; keep('undo', this.practice ? 'on' : 'off'); break;
       case 'undo': if (this.canUndo) this.ses.undo!.go(); return;
+      case 'measures': switchMeasures(); break;
       case 'sound': speaker.toggle(); if (!this.mixer.hidden) openMixer(this.mixer); break;
       case 'mixer': if (this.mixer.hidden) openMixer(this.mixer); else this.mixer.hidden = true; break;
       case 'mixer-reset': speaker.resetLevels(); openMixer(this.mixer); break;
@@ -1491,8 +1605,8 @@ export class GameView {
             if (u && list.length === 1) { this.loose = true; this.aimCharge(u, list[0]); }
             break;
           }
-          case 'into': { const r = u && this.allRooms(u).find(k => k.i === +id); if (u && r) { this.loose ||= !this.mode; this.mode = r.mode; this.error = ''; this.aimInto(u, r.i, r.mode); } break; }
-          case 'roof': { const m = this.mode, to = u && m && m !== 'charge' ? this.roofOf(u, +id, m) : null; if (to) this.aimMove(u!, to, m as 'advance' | 'rush'); break; }
+          case 'into': { const r = u && this.allRooms(u).find(k => k.i === +id); if (u && r) { this.loose ||= !this.mode; this.mode = r.mode; this.error = ''; this.aimInto(u, r.i, r.path.floor ?? 0, r.mode, r.path.pts[r.path.pts.length - 1]); } break; }
+          case 'storey': { const [b, f] = id.split(':').map(Number); if (u && this.ghost && b in this.s.terrain) { this.error = ''; if (!this.changeStorey(u, b, f)) speaker.play('select'); } break; }
           case 'aim': { const t = this.unit(id); if (u && t) this.aimCharge(u, t); break; }
           case 'confirm': if (this.ghost) return this.send(this.ghost.action); break;
           case 'cancel': return this.cancel();
@@ -1579,6 +1693,7 @@ export class GameView {
       + b('above', 'From above', 'Look straight down (T)') + b('home', 'Reset view', 'Back to your seat (R)')
       + (this.ses.undo ? `<span class="pair">${b('practice', `Undo: ${this.practice ? 'On' : 'Off'}`, 'For learning and testing: lets you take your moves back')}${this.practice ? `<button data-act="undo" title="Take back your last move, and what the computer did after it (Ctrl+Z)" ${this.canUndo ? '' : 'disabled'}>Take back</button>` : ''}</span>` : '')
       + `<span class="pair sound"><button data-act="sound" class="icon" title="${speaker.muted ? 'Turn the sound on' : 'Turn the sound off'}" aria-label="Mute sound" aria-pressed="${speaker.muted}">${speaker.muted ? HUSH : LOUD}</button><button data-act="mixer" class="icon" title="Sound levels" aria-label="Sound levels" aria-expanded="${!this.mixer.hidden}">${SLIDERS}</button></span>`
+      + b('measures', `Units: ${measures() === 'cm' ? 'cm' : 'inches'}`, `Show distances in ${measures() === 'cm' ? 'inches' : 'centimetres'}`)
       + `<details class="keys"><summary>Controls</summary><dl><dt>Drag a unit</dt><dd>Move or deploy it</dd><dt>${MARK.ranged}</dt><dd>Could be shot from there</dd><dt>${MARK.melee}</dt><dd>Could be charged instead</dd><dt class="acted">${TICK}</dt><dd>Has acted this round</dd><dt>Drag the table</dt><dd>Turn</dd>
         <dt>Right-drag, WASD</dt><dd>Slide</dd><dt>Right-click while dragging</dt><dd>Put it back</dd><dt>Wheel, pinch</dt><dd>Zoom</dd><dt>Q and E</dt><dd>Turn</dd><dt>Space</dt><dd>Throw dice, or skip</dd></dl></details>`);
   }
@@ -1622,7 +1737,7 @@ export class GameView {
       else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
       else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && k.status === 'board' && !k.activated)) rings.set(k.id, 'can');
     }
-    const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray };
+    const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray, climbs: [] };
     if (s.phase === 'objectives' && !counting(s)) out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
     if (this.mine && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
       out.threats = this.threats(u, h, g);
@@ -1631,7 +1746,11 @@ export class GameView {
         out.circles.push({ at: g?.to ?? u.models[0], r: num(r + baseRadius(u.def)), color: '#ffcf5c' });
     }
     if (this.mine && u && !s.active && s.phase === 'play' && this.mode && this.mode !== 'charge') {
-      out.reach.push({ at: this.reachOf(u, this.mode), color: this.mode === 'rush' ? '#f0a860' : '#fff0b8' });
+      const color = this.mode === 'rush' ? '#f0a860' : '#fff0b8', m = this.mode;
+      // Roofs only while the unit would go there, and floors only where it is.
+      out.reach.push({ at: this.reachOf(u, m).filter(n => { const b = this.buildingAt(n); return b === null || this.storeyFor(u, b) === floorsOf(s.terrain[b]); }), color });
+      const b = g?.path ? g.path.into : u.inside, f = b === undefined ? 0 : g?.path ? g.path.floor ?? 0 : this.storeyFor(u, b);
+      if (b !== undefined && f < floorsOf(s.terrain[b]) && this.canReach(u, b, f, m)) out.reach.push({ at: this.reaches.get(`${u.id}/${m}/${b}/${f}`)!, color, floor: f });
     }
     if (this.mine && act && s.active!.stage === 'shoot' && this.weapon >= 0)
       out.circles.push({ at: act.models[0], r: num(act.def.weapons[this.weapon].range + baseRadius(act.def)), color: '#ffcf5c' });
@@ -1651,9 +1770,10 @@ export class GameView {
     const id = (h?.unit === OBJECTIVE ? null : h?.unit) ?? (g && g.action.t !== 'objective' ? s.pending[0]?.unit ?? this.sel : null), mover = this.unit(id);
     if (mover) {
       const to = h?.to ?? g!.to, from = mover.models[0];
-      out.pose = { unit: mover.id, to, route: g?.path?.pts ?? null, bad: !!h?.bad, held: !!h, lanes: g?.path?.lanes, into: g?.path?.into };
+      out.pose = { unit: mover.id, to, route: g?.path?.pts ?? null, bad: !!h?.bad, held: !!h, lanes: g?.path?.lanes, into: g?.path?.into, floor: g?.path?.floor };
+      out.climbs = this.climbs();
       if (h?.bad) out.tape = { pts: [from ?? to, to], text: h.bad, bad: true, taut: true };
-      else if (g && from) out.tape = { pts: g.path?.pts ?? [from, to], text: g.note, inside: g.path?.into ?? mover.inside };
+      else if (g && from) out.tape = { pts: g.path?.pts ?? [from, to], text: g.note };
       if (g && this.mode === 'charge' && this.look) { const t = this.unit(this.look); if (t?.models.length) out.aim = { unit: mover.id, at: t.models[0] }; }
     }
     return out;
@@ -1670,7 +1790,7 @@ export class GameView {
    */
   private threats(u: Unit, h: Held | null, g: Ghost | null): Marks['threats'] {
     const out: Marks['threats'] = new Map(), fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
-    const as = this.firing(u, h), shots = as ? targetsFrom(this.s, u, g?.to ?? u.models[0], as, g?.path?.into) : [];
+    const as = this.firing(u, h), shots = as ? targetsFrom(this.s, u, g?.to ?? u.models[0], as, g ? g.path?.into : u.inside, g ? g.path?.floor : u.floor) : [];
     for (const t of foesOf(this.s, u)) {
       const melee = fights && !unitHas(u, 'Immobile') && this.chargeable(u, t), ranged = shots.includes(t.id);
       if (melee || ranged) out.set(t.id, { melee, ranged });
@@ -1772,9 +1892,8 @@ export class GameView {
         return `<button data-act="aim" data-id="${esc(t.id)}">${unitLabel(t)}</button>`;
       }).join('')}</div>`;
     } else if (this.mode) hint = 'Click a shaded spot, or drag the unit there.';
-    const into = g?.path?.into, rooms = g ? [] : this.allRooms(u), moving = this.mode;
+    const rooms = g ? [] : this.allRooms(u);
     if (rooms.length) targets += `<div class="pick">${rooms.map(r => `<button data-act="into" data-id="${r.i}">Go inside the building <small>${r.mode === 'rush' ? 'Rush ' : ''}${r.path.len.toFixed(1)}"</small></button>`).join('')}</div>`;
-    if (into !== undefined && moving && moving !== 'charge' && this.roofOf(u, into, moving)) targets += `<div class="pick"><button data-act="roof" data-id="${into}">Climb onto the roof instead</button></div>`;
     return head(unitLabel(u), hint) + menu + err + targets + confirm;
   }
 

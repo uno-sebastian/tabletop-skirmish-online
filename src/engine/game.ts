@@ -337,10 +337,12 @@ function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Playe
       path = chargePath(s, u, foe, max);
     } else if (a.into !== undefined) {
       must(Number.isInteger(a.into), 'That is not a building');
-      path = enterPath(s, u, a.into, max);
+      must(a.to && Number.isFinite(a.to.x) && Number.isFinite(a.to.y), 'That is not a place');
+      path = enterPath(s, u, a.into, max, a.floor ?? 0, a.to);
     } else path = pathTo(s, u, a.to, max);
     must(path, a.action === 'charge' ? 'Out of charge reach' : 'Out of reach');
-    const indoors = path.into === undefined ? u.inside === undefined ? '' : `, out of the ${nameOf(s.terrain[u.inside]).toLowerCase()}` : `, into the ${nameOf(s.terrain[path.into]).toLowerCase()}`;
+    const climbed = (path.floor ?? 0) - (u.floor ?? 0);
+    const indoors = path.into !== undefined && path.into === u.inside ? climbed ? `, ${climbed > 0 ? 'up' : 'down'} the stairs` : '' : path.into === undefined ? u.inside === undefined ? '' : `, out of the ${nameOf(s.terrain[u.inside]).toLowerCase()}` : `, into the ${nameOf(s.terrain[path.into]).toLowerCase()}`;
     const risky = inMines(s, u) || path.dangerous;
     s.log.push({ k: 'info', p: by, text: foe ? `${u.def.name} charges ${foe.def.name}` : `${u.def.name} ${a.action === 'rush' ? 'rushes' : 'advances'} ${path.len.toFixed(1)}"${indoors}` });
     u.moved = true;

@@ -27,7 +27,7 @@ export const landmark = (art: string, x: number, y: number, turn = 0): Terrain =
 
 export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container' | 'pines' | 'landmark' | 'building', { name: string; text: string }> = {
   container: { name: 'Container', text: 'Climb on top for its height in movement. Stops line of sight between units on the ground' },
-  building: { name: 'Building', text: 'Go in through a door for cover, and shoot out of the windows. Or climb onto the roof' },
+  building: { name: 'Building', text: 'Go in through a door or window for cover, and shoot out of the windows. Take the stairs to other floors, or climb onto the roof' },
   woods: { name: 'Fungal woods', text: 'Cover, difficult; no sight through' },
   pines: { name: 'Pine woods', text: 'Cover, difficult; no sight through' },
   landmark: { name: 'Landmark', text: 'Solid: go around it. Stops line of sight, except from higher up' },

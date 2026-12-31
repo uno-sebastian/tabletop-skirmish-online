@@ -11,6 +11,11 @@ export const STOREY = 'storey';
 export const TOO_BIG = 6;
 export const enterable = (t: Terrain | undefined): t is Terrain => t?.kind === 'high' && (t.art === STOREY || TOWERS.includes(t.art ?? ''));
 
+/** The most that can be climbed without a ladder. */
+export const MAX_CLIMB = 3;
+/** Buildings have a ladder all the way up. Anything else that is tall is out of reach. */
+export const hasLadder = enterable;
+
 /** A door in an outer wall, by its middle, and which way is out. */
 export interface Door extends Pt { nx: number; ny: number }
 
@@ -39,20 +44,63 @@ export function doorsOf(t: Terrain, terrain: Terrain[]): Door[] {
     .map(([nx, ny]) => ({ x: t.x + nx * t.hw, y: t.y + ny * t.hh, nx, ny }));
 }
 
-/** Where `n` models with bases of radius `r` stand inside, or null if they don't fit. */
-export function berths(t: Terrain, n: number, r: number): Pt[] | null {
-  let { x, y } = t, hw = t.hw - WALL - 0.05, hh = t.hh - WALL - 0.05;
-  if (t.art !== STOREY) {
-    const [dx, dy] = turned(TOWER_ROOM.x, TOWER_ROOM.y, t.turn), side = (t.turn ?? 0) % 2 !== 0;
-    x += dx; y += dy;
-    [hw, hh] = side ? [TOWER_ROOM.hh, TOWER_ROOM.hw] : [TOWER_ROOM.hw, TOWER_ROOM.hh];
+/** Height of one storey, and the way up or down its stairs: they rise as far as they run, and are measured along the slope. */
+export const LEVEL = 2, STAIR = Math.hypot(LEVEL, LEVEL);
+/** How many floors there are to stand on, without the roof. */
+export const floorsOf = (t: Terrain | undefined) => (enterable(t) ? Math.max(1, Math.min(9, Math.floor((t.h ?? 0) / LEVEL))) : 0);
+
+/** The part of every floor that models can stand on, without the stairs of a house. */
+export function roomOf(t: Terrain): { x: number; y: number; hw: number; hh: number } {
+  if (t.art === STOREY) return { x: t.x, y: t.y, hw: t.hw - WALL - 0.05, hh: t.hh - WALL - 0.05 };
+  const [x, y] = turned(TOWER_ROOM.x, TOWER_ROOM.y, t.turn), side = (t.turn ?? 0) % 2 !== 0;
+  return { x: t.x + x, y: t.y + y, hw: side ? TOWER_ROOM.hh : TOWER_ROOM.hw, hh: side ? TOWER_ROOM.hw : TOWER_ROOM.hh };
+}
+
+/** Half the width of the winding stairs in a house. */
+export const WINDING = 0.42;
+/** The middle of the winding stairs of a house, in a corner. The tallest have two, so that both players find the same. A tower's stairs are outside its rooms. */
+export function stairsOf(t: Terrain): Pt[] {
+  if (t.art !== STOREY || floorsOf(t) < 2) return [];
+  const r = roomOf(t), at = (k: number): Pt => { const [x, y] = turned(-k * (r.hw - WINDING), -k * (r.hh - WINDING), (t.turn ?? 0) & 2); return { x: t.x + x, y: t.y + y }; };
+  return floorsOf(t) > 2 ? [at(1), at(-1)] : [at(1)];
+}
+/** Where feet go between two floors, for showing it only: the foot and the head of a flight, and a spot in front of a tower's. */
+export function flight(t: Terrain, from: Pt): [Pt[], Pt] {
+  if (t.art === STOREY) {
+    const all = stairsOf(t), s = all.length > 1 && Math.hypot(all[1].x - from.x, all[1].y - from.y) < Math.hypot(all[0].x - from.x, all[0].y - from.y) ? all[1] : all[0] ?? from;
+    return [[s], s];
   }
-  if (hw < r || hh < r) return null;
-  const pitch = 2 * r + 0.04, most = (h: number) => Math.floor((2 * h - 2 * r) / pitch + 1e-9) + 1;
-  const cols = Math.min(n, most(hw)), rows = Math.ceil(n / cols);
-  if (rows > most(hh)) return null;
-  return Array.from({ length: n }, (_, i) => {
-    const row = Math.floor(i / cols), wide = Math.min(cols, n - row * cols);
-    return { x: x + (i % cols - (wide - 1) / 2) * pitch, y: y + (row - (rows - 1) / 2) * pitch };
-  });
+  const at = (x: number, y: number): Pt => { const [a, b] = turned(x, y, t.turn); return { x: t.x + a, y: t.y + b }; };
+  return [[at(0, -1.6), at(-1.46, -2.1)], at(-1.46, -0.4)];
+}
+
+/** Somewhere to get through an outer wall: a door, or an open window with its sill below 1". `to` is the building right behind it, if it leads there. */
+export interface Opening extends Door { floor: number; window: boolean; to?: number }
+/** The windows of a tower's room, measured on the model: middle, and which way is out. */
+const TOWER_PANES: [number, number, number, number][] = [[2.25, 0.71, 1, 0], [-2.25, 1.02, -1, 0], [-2.25, 1.97, -1, 0], [-0.97, 3.28, 0, 1], [0, 3.28, 0, 1], [0.98, 3.28, 0, 1]];
+/** The middles of the windows in one wall of a house, from its middle. `door` is whether there is a door below them. */
+export function panes(half: number, floor: number, door: boolean): number[] {
+  const n = Math.floor(half * 2 / 1.4);
+  return Array.from({ length: n }, (_, i) => ((i + 0.5) / n * 2 - 1) * half).filter(x => !door || floor > 0 || Math.abs(x) >= 1.1);
+}
+/** Every way through the walls on every floor. A window counts only if there is something as high as its floor behind it. */
+export function openingsOf(t: Terrain, terrain: Terrain[]): Opening[] {
+  const doors = doorsOf(t, terrain), out: Opening[] = doors.map(d => ({ ...d, floor: 0, window: false })), steps = stairsOf(t);
+  for (let floor = 0; floor < floorsOf(t); floor++) {
+    const list: Door[] = t.art !== STOREY ? TOWER_PANES.map(([a, b, c, d]) => { const [x, y] = turned(a, b, t.turn), [nx, ny] = turned(c, d, t.turn); return { x: t.x + x, y: t.y + y, nx, ny }; })
+      : [[1, 0], [-1, 0], [0, 1], [0, -1]].flatMap(([nx, ny]) => panes(nx ? t.hh : t.hw, floor, doors.some(d => d.nx === nx && d.ny === ny))
+        .map(k => ({ x: t.x + nx * t.hw + (nx ? 0 : k), y: t.y + ny * t.hh + (nx ? k : 0), nx, ny })));
+    // The upper door of a tower leads onto its balcony, so it is a window to the rules.
+    if (floor && t.art !== STOREY) list.push(...doors);
+    for (const w of list) {
+      if (steps.some(k => Math.hypot(k.x - w.x, k.y - w.y) < 1)) continue;
+      const p = { x: w.x + w.nx * 0.3, y: w.y + w.ny * 0.3 };
+      let high = 0, to: number | undefined;
+      terrain.forEach((o, i) => { if (o !== t && o.kind === 'high' && Math.abs(p.x - o.x) <= o.hw && Math.abs(p.y - o.y) <= o.hh && (o.h ?? 0) > high) { high = o.h ?? 0; to = i; } });
+      const level = floor * LEVEL;
+      if (high === level) out.push({ ...w, floor, window: true });
+      else if (high > level && to !== undefined && floorsOf(terrain[to]) > floor && !stairsOf(terrain[to]).some(k => Math.hypot(k.x - w.x, k.y - w.y) < 1)) out.push({ ...w, floor, window: true, to });
+    }
+  }
+  return out;
 }

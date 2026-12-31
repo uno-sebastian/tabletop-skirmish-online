@@ -19,6 +19,7 @@ import { GameView, type Session } from './game';
 import { openEditor } from './editor';
 import { closeGlossary, watchGlossary } from './glossary';
 import { speaker } from './sound';
+import { applyMeasures, measures, switchMeasures } from './measures';
 import { cryFor, moodOf } from './ponder';
 import { crumb, report, reports } from './crash';
 import { onProblems, problemsHtml } from './problems';
@@ -64,6 +65,7 @@ export function startApp(el: HTMLElement) {
   root = el;
   watchGlossary();
   speaker.watch();
+  applyMeasures();
   const fromLink = () => cleanCode(new URLSearchParams(location.hash.slice(1)).get('join') ?? '');
   addEventListener('hashchange', () => { if (fromLink()) join(fromLink()); });
   if (fromLink()) join(fromLink()); else menu();
@@ -86,6 +88,8 @@ function menu() {
       </section><section class="yours"><h2>Your teams</h2>
       ${item('teams', 'Teams', 'Browse, change and import teams')}
       ${item('build', 'Build a new team', 'Pick units, weapons and rules')}
+    </section><section class="settings"><h2>Settings</h2>
+      ${item('measures', `Measurements: ${measures() === 'cm' ? 'centimetres' : 'inches'}`, `Click to switch to ${measures() === 'cm' ? 'inches' : 'centimetres'}`)}
     </section></nav>
     <footer>${reports().length ? `<button class="quiet problems" data-act="problems">Problem reports (${reports().length})</button> ` : ''}Unofficial fan project, not affiliated with or endorsed by OPR Games. Get the
       <a href="https://www.onepagerules.com/games/grimdark-future-firefight" target="_blank" rel="noopener">free official rules</a>.
@@ -102,6 +106,7 @@ function menu() {
     else if (act === 'join') join('');
     else if (act === 'teams') teams();
     else if (act === 'build') edit(blank());
+    else if (act === 'measures') { switchMeasures(); menu(); }
     else if (act === 'problems') problems();
   });
 }

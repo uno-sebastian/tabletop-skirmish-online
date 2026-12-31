@@ -88,15 +88,17 @@ export const gapTo = (u: Unit, p: Pt) =>
  * Can `from` see `to`? Solid blocks and the walls of ruins stop sight; woods can be seen into and out of, not through.
  * Platforms and landmarks stop sight between models that both stand lower than their top.
  * A building can be seen into and out of on every side, through its windows, but not through to the other side, nor through its
- * roof. `a` and `b` are the buildings that `from` and `to` are inside of, if any.
+ * floors. `a` and `b` say which floor of which building `from` and `to` are on, if any.
  */
-export function clearRay(from: Pt, to: Pt, terrain: Terrain[], a?: number, b?: number): boolean {
+export interface Room { inside?: number; floor?: number }
+export function clearRay(from: Pt, to: Pt, terrain: Terrain[], a: Room = {}, b: Room = {}): boolean {
+  if (a.inside !== undefined && a.inside === b.inside) return (a.floor ?? 0) === (b.floor ?? 0);
   let eye = -1;
-  const level = (p: Pt, inside?: number) => (inside === undefined ? levelAt(p, terrain) : 0);
+  const level = (p: Pt, r: Room) => (r.inside === undefined ? levelAt(p, terrain) : (r.floor ?? 0) * 2);
   for (let i = 0; i < terrain.length; i++) {
     const t = terrain[i];
-    if (i === a || i === b) {
-      if (a !== b && ptInside(i === a ? to : from, t)) return false;
+    if (i === a.inside || i === b.inside) {
+      if (ptInside(i === a.inside ? to : from, t)) return false;
     } else if (t.kind === 'high') {
       if (ptInside(from, t) || ptInside(to, t) || !segCrosses(from, to, t)) continue;
       if (eye < 0) eye = Math.max(level(from, a), level(to, b));
@@ -116,7 +118,7 @@ export function clearRay(from: Pt, to: Pt, terrain: Terrain[], a?: number, b?: n
 }
 
 /** Number of the 5 sample points on the target base visible from `from`. */
-export function visiblePoints(from: Pt, to: Pt, r: number, terrain: Terrain[], a?: number, b?: number): number {
+export function visiblePoints(from: Pt, to: Pt, r: number, terrain: Terrain[], a?: Room, b?: Room): number {
   const k = r * 0.9;
   let n = 0;
   for (const [x, y] of [[0, 0], [k, 0], [-k, 0], [0, k], [0, -k]])

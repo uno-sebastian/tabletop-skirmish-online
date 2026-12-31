@@ -133,9 +133,14 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - `high` pieces that touch are storeys of one building: only the height difference costs movement. Each spot has one height to anyone outside.
   Rooms are kept apart from that: a unit in a building has `Unit.inside`, the building's index in `terrain`, and stands on the floor (`FLOOR`), in nobody's way. Keep their edges off the half-inch grid that routes use.
 - Buildings in `engine/terrain.ts` (`RUINS`, `TOWERS`, `LANDMARKS`) use the real size of their models in `src/models/terrain`. `tests/builder/table.test.ts` checks this.
-- `engine/buildings.ts` says which pieces can be entered (`enterable`), where their doors are and where models stand inside (`berths`). `enterPath`, `leavePath` and
-  `leaveCharge` in `movement.ts` send each model through the door by itself, so such a `Path` has `lanes`. `standing` puts a unit somewhere else, inside or out: use it
-  instead of shifting models. Anything that asks for line of sight must pass `inside` on to `visiblePoints`. `Scenery.open` cuts the building open while somebody is in it.
+- `Unit.floor` is the floor it is on there (left out on the ground floor), 2" (`LEVEL`) each. Every floor is a space of its own that several units can share.
+- `engine/buildings.ts` says which pieces can be entered (`enterable`), and where their doors, windows (`openingsOf`) and stairs are. In `movement.ts`,
+  `berths` lists the spots where a unit fits on a floor, `access` finds every way in once, and `settleIn` turns the two into a `Path`. `enterPath` does all
+  three. Each model walks by itself, so such a `Path` has `lanes`, and its steps have a height `h` while inside. `standing` puts a unit
+  somewhere else, inside or out: use it instead of shifting models. Pass whole units on to `visiblePoints`, so that it knows their floors.
+  `Scenery.open` cuts the building open above the floor to look at.
+- Which floor a move goes to is up to `ui/game.ts`: `storeyFor` picks it, `changeStorey` is what the buttons beside the unit do, and `climbs` lists those buttons.
+- The game counts in inches everywhere. `ui/measures.ts` rewrites lengths on the page to centimetres for players who want that, so just write `6"` or `6 inches`.
 - The walls of ruins come from the models: `npm run walls` writes `engine/walls.ts`, and `wallsOf(piece)` places them. They are never stored in
   the state. Use `solids(terrain)` for everything that can't be walked through.
 - A miniature can have several poses (`files` in `data/minis.ts`). A model's place in its unit decides which one it gets. Losses come off the end, so nobody changes pose.
