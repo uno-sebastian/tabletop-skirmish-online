@@ -12,5 +12,8 @@
 - **AIs that jump** between platforms.
 - **Splitting Blast hits.** The official rules let the defender choose, and the game does it by itself. Only if it is wanted: it was
   discussed on 2026-12-30 and not asked for.
+- **A finished game keeps drawing.** With the end screen open, a page used about 4 processor cores, against 0.1 for an idle
+  one. That was measured with software drawing, so a real graphics card will cope better. Find out what keeps drawing.
+- **Browser tests in two worktrees at once** clash on ports 5199 and 9100.
 
 Plans for the AIs are in `docs/ai-roadmap.md`.
