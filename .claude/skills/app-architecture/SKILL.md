@@ -66,7 +66,7 @@ earlier state at once, without playing anything out. The toggle is `wargame.undo
 - Each side sends a `look` (`net/live.ts`): colour, dice size and measurements. The guest's goes along in `hello`, the host's before its first state and again on a rejoin. Colours are fixed for the match; a new dice size or measurement is sent at once (`tellLook`). It isn't part of `GameState`, so an older browser just gets the defaults.
 - Everyone's dice are thrown on their owner's screen. The other browser gets the hand and then the whole throw (`table/replay.ts`), and `DiceTray.watch` waits for it.
   A `done` message says that a player has seen a step to its end, so no more throws for it will come. If they can't come (`over`, `alone`), the dice are thrown locally.
-- `VITE_PEER=localhost:9100` points at a local PeerJS server. The browser tests use this.
+- `VITE_PEER=localhost:9100` points at a local PeerJS server. The browser tests start one, and a dev server, on free ports, so several worktrees can run them at once.
 
 ## The table
 
