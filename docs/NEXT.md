@@ -36,3 +36,9 @@ The other six took about as long as planned.
    start again from a state close to the end. The two scream tests could share one match, or start closer to the loss.
 
 The user wants CI faster "without sacrificing good testing work", so no test is dropped and there are still no retries.
+
+# Also: the scream test has too little time
+
+`sound.spec.ts`: "a loss can come with a scream, once" waits 25 s for the loss screen, which takes about 24 s on this desktop (12 runs, 2026-12-30: 23.3 to
+26.9 s, the same before and after the change to Easy). So it fails now and then: once in the full run, and in 2 of 4 runs on its own. Starting closer to the
+loss, as step 3 above suggests, would fix it. Its twin without a scream has the same limit.
