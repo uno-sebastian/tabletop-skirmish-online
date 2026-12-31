@@ -142,6 +142,33 @@ The user wants a way to save a game and load it again later, for when they play 
   as before). The guest's team comes from the saved state then, not from what they pick.
 - A file, and whatever is in storage, is untrusted: nothing checks a whole `GameState` from outside yet. Mind `STATE_VERSION` too.
 
+### 12. Dice that leave the screen are shown in a small round window
+
+Noted on 2026-12-30, to be done later, **after a render test** (see 13). When dice move off the screen, a little circle at the edge points to where they
+are and shows their value, as dogfight and space games point to what is out of view. In the user's words: "maybe the dice as an overlaid 3d texture
+looking thing so the joy of watching it land on a value is not hidden".
+
+- It must not be so big that it hides the board, and dice windows must not stack over each other or over the other things on the screen. So dice close
+  together probably share one window.
+- The dice should be seen rolling and landing in it, not just a number. A number shown before they lie still would give the result away.
+- "Off screen" is for dice over the battlefield (`table/boarddice.ts`). `Table.seen` gives the place on the page. Dice behind the side panel, the dock or
+  the tray can't be seen either: `GameView.clearing` knows which part of the table is free.
+
+### 13. The same window for a unit that is moved out of view
+
+Noted on 2026-12-30, to be done later. When the other player moves a unit where this player isn't looking, a similar window shows it, so that they
+aren't out of the loop.
+
+- The user's idea for both: a small window that uses the same camera, at the angle the player is looking from now, but panned to where the thing is.
+- **First a render test**, as the user asked: a mock-up of the window with a few sizes and places, to get the look right before building either. Show it to
+  the user.
+- A second view of the same scene can be drawn by the table's own renderer into a part of its canvas (`setViewport`, `setScissor`), without another
+  WebGL context. It costs a second drawing of the scene while it is open, so measure it on a slow device (`weak()`, `easeOff`).
+- Moves come from `Marks.pose` (`far` while held, `walk` when played out). `perform` already moves the camera to a fight, and then no window is needed.
+  The AI's moves probably count as well: ask.
+- Messages and choices belong at the bottom centre. This window is an exception, as it points at a place: add it to the list in the `app-architecture`
+  skill, and mind the test in `play.spec.ts`.
+
 ## CI timings
 
 **Goal:** the GitHub Action passes reliably and takes about 3 to 4 minutes, with every test kept.
