@@ -14,15 +14,18 @@ half, mirror matches are left out, and each figure is +/- 6.
 
 | Team | Official | Tactical |
 | --- | --- | --- |
-| Meridian Wardens | 51% | 50% |
-| Mire Brood | 55% | 54% |
-| Cinder Reclaimers | 48% | 52% |
-| Pale Canopy | 46% | 40% |
-| Saltwind Corsairs | 51% | 56% |
-| Obsidian Foundry | 44% | 47% |
-| Thornmane Pack | 50% | 46% |
-| Verdigris Order | 44% | 47% |
-| Dawnward Vigil | 63% | 58% |
+| Meridian Wardens | 54% | 49% |
+| Mire Brood | 58% | 58% |
+| Cinder Reclaimers | 45% | 52% |
+| Pale Canopy | 44% | 50% |
+| Saltwind Corsairs | 51% | 55% |
+| Obsidian Foundry | 41% | 44% |
+| Thornmane Pack | 50% | 44% |
+| Verdigris Order | 46% | 48% |
+| Dawnward Vigil | 61% | 50% |
+
+The Vigil stays a little strong with Official, which makes good use of its guns. Weakening those guns and changing its Marshal moved it from
+63% only to 61%. Its Fearless sentinels are the next thing to look at.
 
 Single seeds differ by up to 14 points for one team, so confirm on a second seed.
 
@@ -78,8 +81,9 @@ Even with everything on, Official stays weaker than Tactical.
 
 ## Speed
 
-The slowest move is about 220 ms on a desktop with nothing else running, and the average is 10 ms. Nearly all of it is
-route finding. `npm run sim` reports 3 to 4 times that, because it plays 8 games at once.
+The slowest move is 291 ms (Easy), and 136 to 229 ms for the others, on a desktop with nothing else running: 55 single games, measured on
+31 December 2026 in a real build. Running the source with `tsx` is slower, because it adds work of its own. The worst are Mire Brood's large,
+fast units looking for a way to charge, as nearly all of the time is route finding. `npm run sim` reports 3 to 4 times that, because it plays 8 games at once.
 
 ## Measuring
 

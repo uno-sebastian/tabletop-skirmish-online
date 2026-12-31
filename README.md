@@ -14,7 +14,7 @@ OPR Games. The built-in teams are original to this project, and rule summaries a
 npm install
 npm run dev        # http://localhost:5173
 npm test           # rules, AI, connection and team builder tests, about 25 seconds. VITE_PAIRS=all pits every team against every other
-npm run test:e2e   # real browsers, including a full online game, about 45 seconds. Needs Chrome, or set E2E_BROWSER=msedge
+npm run test:e2e   # real browsers, including a full online game, about 3 minutes. Needs Chrome, or set E2E_BROWSER=msedge
 npm run sim        # AI against AI, see docs/ai-roadmap.md
 npm run build      # type-check and build to dist/
 ```

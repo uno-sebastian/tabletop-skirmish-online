@@ -32,7 +32,8 @@ in this branch (471 unit tests pass, in 30 s). `STATE_VERSION` is 11. Nothing is
 
 ## To do
 
-1. Difficulty levels and challenge bonuses again, with `--games 324 --seed 12`.
-2. Update README.md, the skills, docs/ai-roadmap.md and TODO.md.
-3. `npm test`, `npm run build` and `npm run test:e2e -- --workers=6`, then delete this file.
-4. Ask the user about pushing.
+1. Difficulty levels and challenge bonuses again, with `--games 324 --seed 12`. Running; the other docs are already updated.
+2. Put those figures in `docs/ai-roadmap.md`, and time the slowest moves once more with the final teams.
+3. The user asked: when that is done, merge the branch `dice-window-margin` too (its work is separate from this).
+4. `npm test`, `npm run build` and `npm run test:e2e -- --workers=6`, then delete this file.
+5. Ask the user about pushing.

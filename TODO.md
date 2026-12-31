@@ -1,6 +1,7 @@
 # Backlog
 
-- **Dawnward Vigil and Pale Canopy balance.** The Vigil wins a little too often and the Canopy too rarely, see `docs/ai-roadmap.md`.
+- **Dawnward Vigil balance.** It still wins a little too often with the Official AI (61%), see `docs/ai-roadmap.md`.
+- **Easy's slowest moves** come close to the 300 ms aim, because it looks for a charge route with every unit and not only the promising ones.
 - **Auras** and the rarer army book rules, marked `missing` in `rules/army.json`.
 - **AIs that jump** between platforms.
 - **Splitting Blast hits.** The official rules let the defender choose, and the game does it by itself. Only if it is wanted: it was
