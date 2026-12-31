@@ -1,4 +1,4 @@
-# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, then CI timings
+# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, simpler charges, then CI timings
 
 Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
 
@@ -67,6 +67,19 @@ to roll in the dice box".
 - Players choose their colours, so don't rely on colour alone. With two players on one device there is no enemy: say whose roll it is by name.
 - It stays at the bottom centre, like everything a player is told or asked. "Separate" is about its look, not its place.
 - A block roll follows a hit roll at once, so the change from one side to the other must be easy to see within a fight too.
+
+### 6. Once a charge has a target, only ask to confirm it
+
+The user asked why charging offers other enemies to attack, when the charge itself already says who is attacked. They are right: a charge is made at
+one enemy, and its `activate` action already holds the `target`. The engine and the rules need no change, only the prompt.
+
+- Cause, from reading the code: `promptHtml` in `game.ts` lists every enemy within reach whenever `mode` is `charge`, also once one has been picked
+  (`ghost` is set), right above Confirm. Dragging the unit onto an enemy sets the same mode, so the list shows up there too.
+- With a target picked: no list and no "Choose who to charge", only who is charged, Confirm and Cancel. Cancel, or clicking or dragging to another
+  enemy, still changes the target.
+- With the Charge button and no target yet, the list is needed if several enemies are within reach. If there is only one, pick it at once and go
+  straight to Confirm. That last part is a suggestion.
+- Keep Confirm: the first click previews, and it prevents misclicks on phones.
 
 ## CI timings
 
