@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial } from 'three';
 import { MINIS, PAINTS, type Paint } from '../../data/minis';
-import { DECK, LANDMARKS, PINES, RUINS, STEP, TOWERS } from '../../engine/terrain';
+import { DECK, PINES, STEP, TOWERS } from '../../engine/terrain';
 
 /**
  * Loads the OBJ files in `src/models` and paints them. They have no materials, UVs or normals, so colour is worked
@@ -124,7 +124,7 @@ const paintMine = (g: BufferGeometry) => coloured(g, () => TIP, 0.9);
 export const MINES = ['mine-1', 'mine-2', 'mine-3'];
 /** The container this long and wide, in inches. `scripts/models/container.py` makes them. */
 export const containerOf = (long: number, wide: number) => `container-${long}x${wide}`;
-const CONTAINERS = Object.keys(urls).flatMap(k => k.match(/(container-[\d.x]+)\.obj$/)?.[1] ?? []);
+export const CONTAINERS = Object.keys(urls).flatMap(k => k.match(/(container-[\d.x]+)\.obj$/)?.[1] ?? []);
 export const PLANTS = ['flora-1', 'flora-2', 'flora-3', 'flora-4', 'flora-5'], ROCKS = ['rubble-1', 'rubble-2', 'rubble-3', 'rubble-4'];
 export const PAINTED = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.82, metalness: 0.05 });
 /** The same for units that have had their turn this round. */
@@ -188,16 +188,21 @@ export async function unpack(r: Response): Promise<string> {
   return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
 }
 
-let loading: Promise<void> | null = null;
-/** Fetches every model once. Never rejects: a file that fails is left out. */
-export function loadModels(): Promise<void> {
-  const files = [...Object.values(MINIS).flatMap(m => m.files), ...Object.keys(RUINS), ...TOWERS, ...Object.keys(LANDMARKS), DECK, PINES, ...PLANTS, ...ROCKS, ...MINES, ...CONTAINERS];
-  return loading ??= Promise.all(files.map(async f => {
-    const url = urlOf(f);
-    if (!url) return;
-    try {
-      const r = await fetch(url);
-      if (r.ok) raw.set(f, parseObj(await unpack(r)));
-    } catch (e) { console.warn(`Could not load ${f}`, e); }
-  })).then(() => {});
+async function load(file: string) {
+  const url = urlOf(file);
+  if (!url) return;
+  try {
+    const r = await fetch(url);
+    if (r.ok) { raw.set(file, parseObj(await unpack(r))); return; }
+  } catch (e) { console.warn(`Could not load ${file}`, e); }
+  // The next match may have better luck.
+  loading.delete(file);
+}
+const loading = new Map<string, Promise<void>>();
+/** Fetches these models, each only once however many matches need it. Never rejects: a file that fails is left out. */
+export async function loadModels(files: string[]): Promise<void> {
+  await Promise.all(files.map(f => {
+    if (!loading.has(f)) loading.set(f, load(f));
+    return loading.get(f);
+  }));
 }

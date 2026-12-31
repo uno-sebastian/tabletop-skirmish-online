@@ -76,7 +76,8 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `table/table.ts` | Scene, camera, picking, dragging, labels. Draws only when something changed: call `touch()` |
 | `maps.ts` | The map picker and its previews |
 | `table/terrain.ts` | A model for each piece of terrain, and how high a miniature stands on it |
-| `table/assets.ts` | Loads and paints the OBJ files. A missing file becomes a stand-in shape |
+| `table/assets.ts` | Loads and paints the OBJ files. A missing file becomes a stand-in shape. The build publishes them gzipped (`vite.config.ts`) |
+| `table/needs.ts` | `modelsFor`: which model files a match needs. Only those are fetched, so whatever draws a new model must be listed here. `tests/builder/needs.test.ts` compares the two |
 | `table/tops.ts` | How high a ruin reaches at each point, so that dice can knock it over. Never use rays for this: the models are detailed, and play would halt |
 | `table/dice.ts`, `table/throw.ts` | The dice tray. `Dice` in `throw.ts` is live physics while the dice lie or are held. `fling` then works out the whole throw at once, and gives each die an extra turn as it leaves the hand so it lands on the engine's roll. Dice thrown for the player (`simulate`) whirl about three times as much as by hand; "Throw for me" shakes them first (`shaking`, `Dice.jolt`). Physics never sees the rolled values, which is why `Dice.toss` may pick the tidiest of three goes. `tests/rules/dice.test.ts` checks that the rolls themselves are fair |
 | `table/peep.ts` | Round windows at the edge of the page, for each die that flies out of view and for enemy units that move there (`Table.watchOut`). They look straight down, with up away from the player. `place` finds room: never over each other, the choices, the panel or the buttons. They are drawn in a corner of the table's own canvas just before the table is, and copied out |

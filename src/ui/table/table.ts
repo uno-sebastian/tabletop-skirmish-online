@@ -13,6 +13,7 @@ import { esc, num } from '../dom';
 import { PAINTED, SPENT, loadModels } from './assets';
 import { SIDES } from '../colors';
 import { look } from './figure';
+import { modelsFor } from './needs';
 import { STEP, calm, weak } from './device';
 import { BoardDice } from './boarddice';
 import { Peeps, whole, type Box, type Thing } from './peep';
@@ -393,7 +394,7 @@ export class Table {
     this.watch = new ResizeObserver(() => this.resize());
     this.watch.observe(box);
     this.resize();
-    loadModels().then(() => {
+    loadModels(modelsFor(state)).then(() => {
       if (this.abort.signal.aborted) return;
       this.scenery.build();
       for (const m of this.minis.values()) this.scene.remove(m.group);

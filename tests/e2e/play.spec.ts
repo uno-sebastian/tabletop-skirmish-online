@@ -905,6 +905,32 @@ test('choose a map with the mouse or the keyboard, and keep it after a reload', 
   clean();
 });
 
+test('a match fetches only its own models, and the next one only what is new', async ({ page }) => {
+  const clean = strict(page), got: string[] = [];
+  page.on('request', r => { const f = r.resourceType() === 'fetch' && new URL(r.url()).pathname.match(/\/models\/(.+)\.obj$/); if (f) got.push(f[1]); });
+  const play = async (a: string, b: string) => {
+    await page.getByRole('button', { name: 'Single device' }).click();
+    await page.locator('#t0').selectOption(a);
+    await page.locator('#t1').selectOption(b);
+    await page.locator('.maps label', { hasText: 'Crash site' }).click();
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await page.locator('.table[data-ready]').waitFor();
+    // Everything had arrived by the time the table said it was ready.
+    expect(await page.evaluate(() => { const t = (window as any).table, all = [...t.minis.values()]; return all.length > 5 && all.every((m: any) => m.group.children.every((o: any) => o.geometry !== t.shared.pawn)); })).toBe(true);
+    return got.splice(0).sort();
+  };
+  await page.goto('/');
+  expect(await play('meridian', 'mire')).toEqual([
+    'enforcer-1', 'enforcer-2', 'enforcer-3', 'exoknight', 'krogg', 'mytoan-1', 'mytoan-2', 'mytoan-3', 'peacekeeper', 'praetor', 'slasher', 'slisk-1', 'slisk-2',
+    ...['container-4x1.5', 'container-5x1.5', 'container-6x1.5', 'deck', 'mine-1', 'mine-2', 'mine-3', 'pine', 'robot', 'rock-b', 'rubble-1', 'rubble-2', 'rubble-3', 'rubble-4',
+      'saucer', 'shell', 'tanks', 'wall'].map(f => `terrain/${f}`)]);
+  await begin(page);
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
+  await page.getByRole('button', { name: 'Leave the match' }).click();
+  expect(await play('mire', 'canopy')).toEqual(['pontiff', 'understrider']);
+  clean();
+});
+
 for (const [name, own] of [['Pine ridge', 'Pine woods'], ['Crash site', 'Container']]) test(`${name} is previewed in its place in the list, and opens with its landmarks`, async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');

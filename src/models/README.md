@@ -95,6 +95,13 @@ add a model, check its licence first: some dutchmogul designs are NoDerivatives 
   adds a hatch over the stairwell and a landing in the missing corner. The door faces +X. The page's `Hab_UpperLevel` has a balcony that
   would stick out of the area the rules use.
 
+## How they get to the player
+
+- The build publishes each file gzipped, as `.bin` (`packedModels` in `vite.config.ts`), because GitHub Pages sends `.obj` uncompressed. Nothing to do for a new one.
+- A match only fetches what it draws: `modelsFor` in `src/ui/table/needs.ts`. A new pose or miniature in `MINIS`, a ruin in `RUINS`, a landmark in `LANDMARKS`,
+  a tower in `TOWERS`, or a new entry in `PLANTS`, `ROCKS` or `MINES` is found by itself. Any other new kind of scenery has to be added there, or players see the
+  plain stand-in. `tests/builder/needs.test.ts` checks that the list and the drawing agree.
+
 ## Adding or changing a model
 
 1. **Download by hand**, in a browser: Thingiverse answers scripts with a 403 that says robots and scraping aren't allowed. "Download as a guest" works
