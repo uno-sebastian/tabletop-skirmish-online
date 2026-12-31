@@ -44,7 +44,7 @@ export function referee(before: GameState, a: Action, after: GameState) {
         if (a.t === 'activate' && a.unit === u.id && a.action !== 'hold') {
           const k = a.action === 'advance' ? 'advance' : 'rush';
           const slowed = old.boons.some(b => b.n === 'Slow') && !has(u, 'Slow');
-          max = V(`action.${a.action}`).move + (has(u, 'Fast') ? V('special.Fast')[k] : 0) - (has(u, 'Slow') ? V('special.Slow')[k] : 0);
+          max = V(`action.${a.action}`).move + (has(u, 'Fast') || old.boons.some(b => b.n === 'Fast') ? V('special.Fast')[k] : 0) - (has(u, 'Slow') ? V('special.Slow')[k] : 0);
           max += (has(u, 'Agile') || old.boons.some(b => b.n === 'Agile') ? V('army.Agile')[k] : 0) - (slowed ? V('special.Slow')[k] : 0);
           ok(!old.shaken, `${u.id} moved while Shaken`);
           const jumped = after.log.slice(-12).some(l => l.text === `${u.def.name} jumps`);
@@ -74,7 +74,7 @@ export function referee(before: GameState, a: Action, after: GameState) {
   }
   if (a.t === 'deploy' && before.phase === 'ambush') {
     const u = after.units.find(x => x.id === a.unit)!;
-    for (const f of before.units) if (f.owner !== by && f.status === 'board') ok(gap(u, f) > V('special.Ambush').gap, 'ambushed too close');
+    for (const f of before.units) if (f.owner !== by && f.status === 'board') ok(gap(u, f) > V(has(f, 'Repel Ambushers') ? 'army.Repel Ambushers' : has(u, 'Infiltrate') ? 'army.Infiltrate' : 'special.Ambush').gap, 'ambushed too close');
   }
 
   for (const e of after.log) for (const d of e.dice ?? []) ok(Number.isInteger(d) && d >= 1 && d <= 6, `rolled a ${d}`);

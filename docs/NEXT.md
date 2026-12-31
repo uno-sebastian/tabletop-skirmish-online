@@ -1,7 +1,6 @@
 # Next: finish the three new teams (branch `three-teams`)
 
 Written 2026-12-30. Work in the worktree `.claude/worktrees/three-teams`. Pushed to GitHub as a branch, not merged: ask before merging or pushing to `main`. Delete this section once it is done.
-The part below, about slow browser tests, is handled on another branch (`faster-ci-tests`): leave it alone here.
 
 The user asked for three more teams "and their correct ai, powers/magic/features", on a new branch from `main`.
 
@@ -14,19 +13,29 @@ The user asked for three more teams "and their correct ai, powers/magic/features
 - `tests/ai/tactical.test.ts` is new, and there is a `games3` to `games5`. Tests that paired teams with `% 3` now use all of them. Two checks in
   `feats.test.ts` were too strict for the new teams: a blessing whose own text says "wound", and Mend, which is only told once it is done.
 
+- `main` is merged in (`2761b1e`), with the faster browser tests.
+- The crash "Out of charge reach" is fixed (`7ef5471`): `at()` in `src/ai/shared.ts` put units back with rounding errors, so an AI could find a route
+  the engine didn't. **`main` still has this bug**, so the published game does too.
+- All tests pass: 468 unit tests, 76 browser tests, and the build. The referee in `tests/ai/referee.ts` now knows Infiltrate, Repel Ambushers and
+  Fast from a spell, which no team used before.
+- `README.md` and the `army-builder` skill name all six teams.
+
 ## To do, in this order
 
-1. **A crash.** `npm run sim -- --a tactical --b tactical --games 160 --seed 21 --teams corsair` is the place to look: the same options, but against the old
-   Tactical, ended in `RuleError: Out of charge reach` (`activate` in `src/engine/game.ts`). An AI chose a charge that the engine refused. Not known: which AI,
-   and whether it is older than this branch. Things to check: the AIs call `chargePath(..., max, false)` and the engine leaves the last argument out, and
-   Following Wind gives Fast, which no other team's spells do. Write a failing test first.
-2. **Is the new Tactical better?** Not shown yet. Against the old one: 49% +/- 8 over 144 games with all teams, 47% +/- 8 over 160 with only the Foundry.
-   Compare by copying `main`'s `tactical.ts` to a temporary file and adding it to `AIS`. Try the `mend` and `magic` weights at 0 one at a time, and drop what doesn't help.
-3. **Speed.** Its slowest move was 1.2 to 1.4 s with 8 games at once on a busy machine (the old one: 0.7 to 1.7 s). Time a single game: the aim is under 300 ms.
-4. **Balance.** One run only, 40 games a team, Tactical: Cinder 27-6, Corsairs 20-15, Mire 17-15, Foundry 14-18, Canopy 12-23, Meridian 7-20. Too few to act on. Run
-   both AIs on two seeds, then adjust.
-5. **All the tests.** The whole unit suite has not been run since the last changes. An earlier run had 5 failures and only 2 were looked at (points and call-outs, both fixed).
-   The browser tests have not been run, and nobody has looked at the new teams on the table.
-6. **Docs.** `README.md`, the `army-builder` skill ("three built-in teams"), and the baseline in `docs/ai-roadmap.md`.
+1. **Is the new Tactical better?** Not shown yet. After the crash fix it scored 53% +/- 12 against the old one (72 games, `--seed 101`, too few). Copy
+   `git show main:src/ai/tactical.ts` to a temporary file and add it to `AIS`, along with one variant per feature. Do not commit these. Then drop
+   what doesn't help. The runs that were planned, none of them started:
+   - `tactical({ mend: 0 })`: `--teams foundry --games 320`
+   - `tactical({ magic: 0 })`: `--teams mire,cinder,canopy,corsair --games 384`
+   - a copy without the `slip` line in `choose`, and a copy with `quick = false`: `--teams corsair --games 320` each
+   - the old one: all teams, `--games 432`. Keep `--games` a multiple of 72 for all teams, so that every pairing is played equally often.
+2. **Speed.** Not timed yet. Time a single game with nothing else running: the aim is under 300 ms for the slowest move.
+3. **Balance.** Both AIs, two seeds each, then adjust. Too few games so far to act on, but two small runs agree that Cinder is strong (27-6 and 14-3)
+   and the Foundry weak (14-18 and 3-13).
+4. **Look at the three new teams on the table** in the browser. Nobody has yet.
+5. **`npm test` got slow:** 76 s or more, where `CLAUDE.md` and `README.md` say 12 s. Six teams make 36 pairings instead of 9. Play fewer of
+   them by default, or correct the times.
+6. **Docs.** The baseline in `docs/ai-roadmap.md`, and what Tactical now does in the `ai-opponents` skill. Then remove this file.
 
-The machine was at full load from this and another session. Run one simulation at a time.
+Run one simulation at a time, and check first that no other session is running one, or the browser tests, which clash on ports 5199 and 9100. A game takes
+about 1.2 s with 8 at once, so 400 games take about 8 minutes. Ask before pushing, opening a pull request or merging.
