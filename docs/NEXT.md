@@ -122,6 +122,26 @@ Today a message only pops up for a while, and the sender just sees "Sent".
   make it look different from what the game says. Limit how many are kept.
 - The pop-up stays. Update the README, which says that a message "isn't kept", and the `app-architecture` skill.
 
+### 10. A banner when a round is over
+
+The user wants some sort of banner that tells the players when a round has ended. Noted on 2026-12-30, to be done later.
+
+- Banners exist already: `GameView.slide` with the `.banner` element, used for fights (`clashHtml` in `pomp.ts`) and losses.
+- The engine logs a `head` line for each new round (`passTurn` in `engine/game.ts` ends one), so the view can tell from the log or from `state.round`.
+- It should come after the round's last dice and losses have been shown, also with dice off, and not get in the way of the end of the match, which has
+  its own slide. Showing the score so far on it is a suggestion, not something the user asked for.
+
+### 11. Save a game against a friend, and load it later
+
+The user wants a way to save a game and load it again later, for when they play against a friend. Noted on 2026-12-30, to be done later.
+
+- Today only games on one device and against the AI are saved (`saveGame` in `data/storage.ts`, called from `playLocal` in `app.ts`). Online games are
+  lost once both have left: `openHost` always starts with `newGame`.
+- The host has the whole state. The guest's copy has the dice seed blanked, so only the host can save a game that can go on.
+- To decide with the user: one saved game or several, kept in the browser or as a file, and how the friend gets their side back (a new code, and joining
+  as before). The guest's team comes from the saved state then, not from what they pick.
+- A file, and whatever is in storage, is untrusted: nothing checks a whole `GameState` from outside yet. Mind `STATE_VERSION` too.
+
 ## CI timings
 
 **Goal:** the GitHub Action passes reliably and takes about 3 to 4 minutes, with every test kept.
