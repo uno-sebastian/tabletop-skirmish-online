@@ -1,4 +1,4 @@
-# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, simpler charges, flags on firm ground that move smoothly, then CI timings
+# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, simpler charges, flags on firm ground that move smoothly, messages in the log, then CI timings
 
 Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
 
@@ -107,6 +107,20 @@ hand, like their units already do.
 - From a quick look, not checked: `table/table.ts` draws the flag from `Marks.objective` anew with each change, so it has nothing to move. Units keep
   their model and move towards their place. The flag probably needs the same.
 - The player's own flag must still follow the pointer at once. With reduced motion (`calm()`), it may jump.
+
+### 9. The conversation is in the battle log too
+
+What players write to each other online should also be in the battle log, both what was sent and what came in, in between what happened in the game.
+Today a message only pops up for a while, and the sender just sees "Sent".
+
+- Taken to mean the messages between players. What the computer calls out ("Ah-ha!") was not mentioned: ask before adding that.
+- `GameView.say` sends and `GameView.note` shows what comes in; `logHtml` draws the log from `state.log`. Messages are never part of the state, on
+  purpose: the host's state is what counts, and `rolls.ts`, `feats.ts` and `sound/cues.ts` read the log's wording. So keep them in the view, each with
+  the place in the log where it came, and mix them in when drawing. Undo doesn't matter here, as it is only for games against the AI.
+- They are gone after a reload. Decide whether that is fine, and say so to the user. Today nothing is stored.
+- Text from another player: `cleanWords`, then `esc()`, and `data-plain` so that no game words are marked in it. Show who said it, in their colour, and
+  make it look different from what the game says. Limit how many are kept.
+- The pop-up stays. Update the README, which says that a message "isn't kept", and the `app-architecture` skill.
 
 ## CI timings
 
