@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { autoplay, begin, fling, long, spot, state, strict } from './helpers';
+import { autoplay, begin, fling, long, spot, state, strict, tidy } from './helpers';
+
+test.afterEach(tidy);
 
 /** Two separate browsers' worth of storage, over real WebRTC, with a local matchmaking server. */
 async function table(browser: Browser, dice: 'off' | 'throw' = 'off') {
@@ -259,6 +261,12 @@ test('a game that was left can be resumed with a new code, and the guest gets th
   await expect(host.locator('.sure')).toContainText('It is saved');
   await host.getByRole('button', { name: 'Leave the match' }).click();
   await expect(guest.locator('.prompt')).toContainText('The host left the game');
+  // From here on it is the last round, so that the end is not far off.
+  was.round = await host.evaluate(async () => {
+    const load = (p: string) => import(/* @vite-ignore */ p), { ROUNDS } = await load('/src/engine/types.ts'), k = 'wargame.online.v1';
+    localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), round: ROUNDS }));
+    return ROUNDS as number;
+  });
   // Even after the page was closed.
   await host.reload();
   const resume = host.getByRole('button', { name: 'Resume online game' });
