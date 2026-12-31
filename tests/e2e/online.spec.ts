@@ -295,3 +295,65 @@ test('a game that was left can be resumed with a new code, and the guest gets th
   expect(await host.evaluate(() => localStorage.getItem('wargame.online.v1'))).toBeNull();
   clean();
 });
+
+for (const [picked, hosts, guests] of [
+  [['Green', 'Violet'], 'rgb(47, 122, 58)', 'rgb(138, 59, 162)'],
+  [['Blue', 'Blue'], 'rgb(73, 94, 117)', 'rgb(34, 102, 180)'],
+  [['Black', 'Black'], 'rgb(18, 20, 23)', 'rgb(80, 85, 93)'],
+] as const) test(`both screens show the same colours, ${picked.join(' against ')}, and each player's own dice size`, async ({ browser }) => {
+  const host = await (await browser.newContext()).newPage(), guest = await (await browser.newContext()).newPage(), checks = [strict(host), strict(guest)];
+  await host.addInitScript(() => localStorage.setItem('wargame.dice', localStorage.getItem('wargame.dice') ?? '50'));
+  await guest.addInitScript(() => localStorage.setItem('wargame.dice', localStorage.getItem('wargame.dice') ?? '12'));
+  await host.goto('/');
+  await host.getByRole('button', { name: 'Host a game' }).click();
+  await host.getByLabel('Your name').fill('Hal');
+  await host.getByTitle(picked[0]).click();
+  await host.getByRole('button', { name: 'Get a code' }).click();
+  const code = (await host.locator('.code').textContent())!;
+  await guest.goto(`/#join=${code}`);
+  await guest.getByLabel('Your name').fill('Gia');
+  await guest.getByTitle(picked[1]).click();
+  await guest.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(guest.locator('.bar')).toContainText('Hal', { timeout: long(20_000) });
+  for (const p of [host, guest]) {
+    await expect(p.locator('.side.p0 b')).toHaveCSS('background-color', hosts);
+    await expect(p.locator('.side.p1 b')).toHaveCSS('background-color', guests);
+  }
+  const sizes = (p: Page) => p.evaluate(() => [0, 1].map(k => (window as any).tray.mm(k)));
+  expect([await sizes(host), await sizes(guest)]).toEqual([[50, 12], [50, 12]]);
+  await begin(guest);
+  await guest.getByRole('button', { name: 'Settings', exact: true }).click();
+  await guest.locator('.settings-box').getByRole('button', { name: 'Normal' }).click();
+  await expect.poll(() => sizes(host)).toEqual([50, 16]);
+  expect(await sizes(guest)).toEqual([50, 16]);
+  if (process.env.SHOTS && picked[0] === picked[1]) { await guest.keyboard.press('Escape'); await guest.screenshot({ path: `${process.env.SHOTS}/same-${picked[0]}.png` }); }
+  checks.forEach(c => c());
+});
+
+test('the host decides on inches or centimetres for both, and the guest gets their own back afterwards', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser), deploy = (p: Page) => p.locator('.either'), open = (p: Page) => p.getByRole('button', { name: 'Settings', exact: true }).click();
+  await guest.addInitScript(() => localStorage.setItem('wargame.measures', 'cm'));
+  await join(guest, code);
+  await begin(host);
+  await begin(guest);
+  // Any length on the page will do.
+  await guest.evaluate(() => { const p = document.createElement('p'); p.className = 'length'; p.textContent = 'It is 6" long'; document.querySelector('.game')!.append(p); });
+  const length = guest.locator('.length');
+  await expect(length).toHaveText('It is 6" long');
+  await open(guest);
+  await expect(guest.getByRole('radio', { name: 'Inches' })).toBeChecked();
+  await expect(guest.getByRole('radio', { name: 'Centimetres' })).toBeDisabled();
+  await expect(deploy(guest)).toContainText('The host chose this');
+  await open(host);
+  await deploy(host).locator('label', { hasText: 'Centimetres' }).click();
+  await expect(length).toHaveText('It is 15 cm long');
+  await expect(guest.getByRole('radio', { name: 'Centimetres' })).toBeChecked();
+  await deploy(host).locator('label', { hasText: 'Inches' }).click();
+  await expect(length).toHaveText('It is 6" long');
+  await guest.keyboard.press('Escape');
+  await guest.getByRole('button', { name: 'Leave' }).click();
+  await guest.getByRole('button', { name: 'Leave the match' }).click();
+  await guest.getByRole('button', { name: 'Change settings' }).click();
+  await expect(guest.getByRole('radio', { name: 'Centimetres' })).toBeChecked();
+  clean();
+});

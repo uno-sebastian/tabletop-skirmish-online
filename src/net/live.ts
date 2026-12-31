@@ -44,7 +44,11 @@ export const MOST_WORDS = 200;
 /** `done` means that this player has seen everything up to that state, so no more throws for it will come. */
 /** A few words from the other player. They stay in the battle log on both screens, but never in the game. */
 export interface Say { k: 'say'; text: string }
-export type Live = Plan | DiceNews | Say | { k: 'done'; seq: number };
+/** Dice go from 12 mm to 50 mm across. 16 mm is the usual size. */
+export const DICE_MM = { least: 12, normal: 16, most: 50 };
+/** What a player's side looks like: the colour picked for the army, and how large the dice are. `units` is how distances are shown: the host's choice counts for both. */
+export interface Look { k: 'look'; color: string; mm: number; units: 'in' | 'cm' }
+export type Live = Look | Plan | DiceNews | Say | { k: 'done'; seq: number };
 
 /** Every how many frames a throw is sent. The ones in between are filled in. */
 export const EVERY = 3;
@@ -64,11 +68,18 @@ export function cleanWords(v: unknown): string | null {
   return typeof v === 'string' && v.length <= 4 * MOST_WORDS ? v.replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim().slice(0, MOST_WORDS) || null : null;
 }
 
+/** The other player's look, or null if there is none. Whether the colour exists is up to `colors.ts`. */
+export function cleanLook(x: unknown): Look | null {
+  const m = x as Record<string, unknown> | null;
+  return m && typeof m === 'object' && m.k === 'look' && id(m.color) && whole(m.mm, DICE_MM.most) && m.mm >= DICE_MM.least ? { k: 'look', color: m.color, mm: m.mm, units: m.units === 'cm' ? 'cm' : 'in' } : null;
+}
+
 /** Rebuilds news from the other player out of only what it should hold, or null if it makes no sense. */
 export function cleanLive(x: unknown): Live | null {
   if (!x || typeof x !== 'object') return null;
   const m = x as Record<string, any>;
   if (m.k === 'done') return whole(m.seq, 1e9) ? { k: 'done', seq: m.seq } : null;
+  if (m.k === 'look') return cleanLook(m);
   if (m.k === 'say') { const text = cleanWords(m.text); return text ? { k: 'say', text } : null; }
   if (m.k === 'plan') {
     if (!whole(m.seq, 1e9)) return null;

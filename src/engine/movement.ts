@@ -513,20 +513,20 @@ function lineups(u: Unit): Pt[][] {
   return out;
 }
 const moveAll = (offs: Pt[], to: Pt) => offs.map(o => ({ x: to.x + o.x, y: to.y + o.y }));
-/** Where the models stand on a floor with the first of them at `to`, or null if they don't fit. */
-function lineUp(s: GameState, u: Unit, i: number, floor: number, to: Pt): Pt[] | null {
+/** Where the models stand on a floor with the first of them at `to`, or null if they don't fit. `also` is what else must be true of their places. */
+function lineUp(s: GameState, u: Unit, i: number, floor: number, to: Pt, also: (at: Pt[]) => boolean = () => true): Pt[] | null {
   const ok = fitsIn(s, u, i, floor);
-  for (const o of lineups(u)) { const at = moveAll(o, to); if (ok(at)) return at; }
+  for (const o of lineups(u)) { const at = moveAll(o, to); if (ok(at) && also(at)) return at; }
   return null;
 }
 /** Every way to stand on a floor, on a quarter-inch grid. The first model of each is where the unit goes. */
-export function berths(s: GameState, u: Unit, i: number, floor: number): Pt[][] {
+export function berths(s: GameState, u: Unit, i: number, floor: number, also: (at: Pt[]) => boolean = () => true): Pt[][] {
   if (!mayEnter(s, u, i) || !(floor >= 0 && floor < floorsOf(s.terrain[i]))) return [];
   const ok = fitsIn(s, u, i, floor), all = lineups(u), room = roomOf(s.terrain[i]), out: Pt[][] = [];
   const nx = Math.floor(room.hw / 0.25), ny = Math.floor(room.hh / 0.25);
   for (let x = -nx; x <= nx; x++) for (let y = -ny; y <= ny; y++) for (const o of all) {
     const at = moveAll(o, { x: room.x + x * 0.25, y: room.y + y * 0.25 });
-    if (ok(at)) { out.push(at); break; }
+    if (ok(at) && also(at)) { out.push(at); break; }
   }
   return out;
 }
@@ -819,19 +819,44 @@ export const depth = (p: Player, y: number) => (p === 0 ? BOARD - y : y);
 const fits = (p: Pt, r: number, solid: Terrain[], high: Terrain[]) =>
   inBoard(p, r) && solid.every(t => !close(p, p, t, r) || segTerrain(p, p, t) >= r) && !pressed(p, r, high);
 
+/** The unit as it is before it is put down: at full strength, and in no building. */
+export function fresh(u: Unit, to: Pt): Unit {
+  const { inside: _, floor: __, ...rest } = u;
+  return { ...rest, models: formation(to, u.def.models, baseRadius(u.def)).map(m => ({ ...m, w: 0 })) };
+}
+/** Are these places close enough to the unit's own edge? */
+function inZone(s: GameState, u: Unit, at: Pt[]): boolean {
+  const r = baseRadius(u.def), limit = s.phase === 'deploy' ? ZONE : s.phase === 'scout' ? ZONE + 9 : BOARD;
+  return at.every(m => inBoard(m, r) && depth(u.owner, m.y) + r <= limit + EPS);
+}
+/** Scouts stay away from enemies, also from those on another floor. */
+const farOff = (s: GameState, ghost: Unit) =>
+  s.phase !== 'scout' || onBoard(s).every(o => o.owner === ghost.owner || unitHas(o, 'Scout') || gap(ghost, o) > 9);
+
+/** Units can start the game in a building, but Ambushers don't arrive in one. */
+const maySettle = (s: GameState) => s.phase === 'deploy' || s.phase === 'scout';
+const settles = (s: GameState, u: Unit) => (at: Pt[]) => inZone(s, u, at) && farOff(s, { ...u, models: at.map(p => ({ ...p, w: 0 })) });
+/** Every way to be deployed on a floor of a building, like `berths`. */
+export const bays = (s: GameState, u: Unit, i: number, floor: number): Pt[][] =>
+  maySettle(s) ? berths(s, fresh(u, { x: 0, y: 0 }), i, floor, settles(s, u)) : [];
+/** Where the models stand when the unit is deployed with the first of them at `to`, on a floor of a building or outside. Null if it can't be there. */
+export function deployAt(s: GameState, u: Unit, to: Pt, into?: number, floor = 0): Pt[] | null {
+  if (into === undefined) return canDeploy(s, u, to) ? formation(to, u.def.models, baseRadius(u.def)) : null;
+  if (!maySettle(s) || !Number.isInteger(into) || !mayEnter(s, u, into) || !(Number.isInteger(floor) && floor >= 0 && floor < floorsOf(s.terrain[into]))) return null;
+  return to && Number.isFinite(to.x) && Number.isFinite(to.y) ? lineUp(s, fresh(u, to), into, floor, to, settles(s, u)) : null;
+}
+
+/** Can the unit be deployed here, on the ground or on a roof? */
 export function canDeploy(s: GameState, u: Unit, to: Pt): boolean {
-  const r = baseRadius(u.def);
-  const models = formation(to, u.def.models, r).map(m => ({ ...m, w: 0 }));
-  const ghost: Unit = { ...u, models };
+  const r = baseRadius(u.def), ghost = fresh(u, to), models = ghost.models;
   // The AIs ask this about every spot on the board, so what is quick to check comes first.
-  const limit = s.phase === 'deploy' ? ZONE : s.phase === 'scout' ? ZONE + 9 : BOARD;
-  if (models.some(m => !inBoard(m, r) || depth(u.owner, m.y) + r > limit + EPS)) return false;
+  if (!inZone(s, u, models)) return false;
   const near = (o: Unit) => gap(ghost, o);
   // A unit that is already down may be moved while its side arranges its army.
   if (outside(s).some(o => o.id !== u.id && near(o) < 1)) return false;
   const foes = onBoard(s).filter(o => o.owner !== u.owner);
   if (s.phase === 'ambush' && !foes.every(o => near(o) > (unitHas(o, 'Repel Ambushers') ? 12 : unitHas(u, 'Infiltrate') ? 3 : 9))) return false;
-  if (s.phase === 'scout' && !foes.every(o => unitHas(o, 'Scout') || near(o) > 9)) return false;
+  if (!farOff(s, ghost)) return false;
   const solid = solids(s.terrain), high = s.terrain.filter(t => t.kind === 'high');
   return models.every(m => fits(m, r, solid, high));
 }

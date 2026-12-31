@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { MOST_WORDS, cleanLive, type Cast } from '../../src/net/live';
+import { MOST_WORDS, cleanLive, cleanLook, type Cast } from '../../src/net/live';
 import { packThrow, unpackThrow } from '../../src/ui/table/replay';
 import { Dice, simulate } from '../../src/ui/table/throw';
 
@@ -55,6 +55,14 @@ test('news from the other player is checked before it is shown', () => {
   for (const props of [5, [5], [[7, good.data]], [['a', [1]]], [['a', Array(14).fill('1')]], Array(41).fill(['a', good.data])]) expect(cleanLive({ ...good, props })).toBeNull();
   for (const x of [null, 5, {}, { k: 'done', seq: 'x' }, { k: 'hand', key: [1, 1], how: 'eat', x: 0, z: 0 }, { k: 'hand', key: 1, how: 'tray', x: 0, z: 0 },
     { ...good, data: [1] }, { ...good, data: Array(14).fill('1') }, { ...good, n: 1e6 }, { ...good, frames: 1e9 }, { ...good, bad: [3, 0] }, { ...good, knocks: [1] }]) expect(cleanLive(x)).toBeNull();
+});
+
+test('the colour and the size of the dice are sent along, and nonsense is not', () => {
+  const look = { k: 'look', color: 'green', mm: 50, units: 'cm' };
+  expect(cleanLive({ ...look, more: 1 })).toEqual(look);
+  expect(cleanLive({ ...look, units: 'miles' })).toEqual({ ...look, units: 'in' });
+  for (const bad of [{ mm: 11 }, { mm: 51 }, { mm: 16.5 }, { mm: '16' }, { color: 7 }, { color: 'x'.repeat(41) }]) expect(cleanLive({ ...look, ...bad })).toBeNull();
+  for (const bad of [undefined, null, 'look', { k: 'plan' }]) expect(cleanLook(bad)).toBeNull();
 });
 
 test('a planned floor is sent along, and nonsense is left out', () => {

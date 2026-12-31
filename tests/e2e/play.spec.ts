@@ -1194,7 +1194,7 @@ test('the enemy rolls in a grey tray, as large as the player\'s own', async ({ p
   const mine = await size();
   const page0 = page.viewportSize()!;
   expect(mine[0] / page0.width).toBeCloseTo(0.33, 2);
-  expect(mine[1] / page0.height).toBeCloseTo(0.4, 2);
+  expect(mine[1] / page0.height).toBeCloseTo(1 / 3, 2);
   await roll(1);
   await expect(tray.locator('strong')).toHaveText('The enemy is rolling');
   await expect(tray).toHaveClass(/foe/);
@@ -1341,11 +1341,58 @@ test('only storeys within reach are offered, and the choice is forgotten after l
   clean();
 });
 
+for (const mode of ['ai', 'hotseat']) test(`a unit is deployed on any floor of a building, ${mode}`, async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: mode === 'ai' ? 'Play the AI' : 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.evaluate(mode => {
+    const s = (window as any).game.state;
+    Object.assign(s, { phase: 'deploy', turn: 0, first: 0, seq: s.seq + 1, objectivesTotal: 3, objectives: [{ x: 24, y: 24, owner: null }], terrain: [{ kind: 'high', x: 24, y: 42, hw: 2.25, hh: 3.28, h: 4, art: 'hab', turn: 0 }] });
+    for (const u of s.units) u.def.rules = [];
+    localStorage.setItem('wargame.save.v1', JSON.stringify({ mode, state: s, ai: 'official' }));
+  }, mode);
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  const id = await page.evaluate(() => (window as any).game.state.units.find((u: any) => u.owner === 0 && u.def.tough < 6).id as string);
+  const mini = () => page.evaluate(id => { const m = (window as any).table.minis.get(`${id}/0`); return { x: m.goal.x, y: m.goal.y, z: m.goal.z, inside: m.inside }; }, id);
+  const unit = async () => (await state(page)).units.find((u: any) => u.id === id), go = (name: string) => page.locator('.climbs').getByRole('button', { name });
+  const h = await mini();
+  await drag(page, [h.x, h.z], [23.5, 43]);
+  await expect.poll(async () => (await mini()).inside).toBe(0);
+  expect((await mini()).y).toBeLessThan(0.3);
+  await go('Go up').click();
+  await expect.poll(async () => (await mini()).y).toBeCloseTo(2.12, 1);
+  if (process.env.SHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.SHOTS}/deploy-${mode}.png` }); }
+  await expect(go('Go up')).toHaveCount(0);
+  await go('Climb').click();
+  await expect.poll(mini).toMatchObject({ y: expect.closeTo(4, 0), inside: null });
+  await go('Go down').click();
+  await expect.poll(async () => (await mini()).y).toBeCloseTo(2.12, 1);
+  if (mode === 'hotseat') {
+    await expect(page.locator('.note')).toContainText('floor 2');
+    expect((await unit()).status).toBe('waiting');
+    await page.getByRole('button', { name: 'Confirm' }).click();
+  }
+  await expect.poll(async () => { const u = await unit(); return [u.status, u.inside, u.floor]; }).toEqual(['board', 0, 1]);
+  if (mode === 'ai') {
+    // Out again, and back on the shelf.
+    await page.waitForTimeout(600);
+    const p = await page.evaluate(id => { const t = (window as any).table, m = t.minis.get(`${id}/0`), v = m.group.position.clone(); v.y += 0.6; const k = t.seen(v); return { x: k.x, y: k.y }; }, id), q = await spot(page, 12, 42);
+    await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(q.x + 20, q.y, { steps: 5 }); await page.mouse.move(q.x, q.y, { steps: 3 }); await page.mouse.up();
+    await expect.poll(async () => { const u = await unit(); return [u.status, 'inside' in u, 'floor' in u]; }).toEqual(['board', false, false]);
+    await expect(page.locator('.climbs button')).toHaveCount(0);
+  }
+  clean();
+});
+
 test('distances can be shown in centimetres, in the menu and during a game', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');
-  await page.getByRole('button', { name: /Measurements: inches/ }).click();
-  await expect(page.getByRole('button', { name: /Measurements: centimetres/ })).toBeVisible();
+  const choose = async (name: string) => { await page.locator('.either label', { hasText: name }).click(); await expect(page.getByRole('radio', { name })).toBeChecked(); await page.getByRole('button', { name: 'Close settings' }).click(); };
+  await page.getByRole('button', { name: 'Change settings' }).click();
+  await choose('Centimetres');
   await page.getByRole('button', { name: 'Single device' }).click();
   await page.getByRole('button', { name: 'Start game' }).click();
   await scene(page, { '0-0': [30, 26], '1-0': [24, 8] });
@@ -1353,8 +1400,8 @@ test('distances can be shown in centimetres, in the menu and during a game', asy
   await expect(page.getByRole('button', { name: /^Advance/ })).toContainText('15 cm');
   await tap(page, 40, 40);
   await expect(page.locator('body')).not.toContainText(/\d"/);
-  await page.getByRole('button', { name: 'Units: cm' }).click();
-  await expect(page.getByRole('button', { name: 'Units: inches' })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await choose('Inches');
   await tap(page, 30, 26);
   await expect(page.getByRole('button', { name: /^Advance/ })).toContainText('6"');
   clean();

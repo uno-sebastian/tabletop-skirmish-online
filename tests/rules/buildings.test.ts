@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import { reduce } from '../../src/engine/game';
 import { STAIR, doorsOf, enterable, floorsOf, openingsOf } from '../../src/engine/buildings';
-import { berths, chargePath, enterPath, pathTo, reach } from '../../src/engine/movement';
+import { bays, berths, chargePath, enterPath, pathTo, reach } from '../../src/engine/movement';
 import { dist, visiblePoints } from '../../src/engine/geometry';
 import { inCover, targetsFrom } from '../../src/engine/combat';
 import { MAPS } from '../../src/engine/maps';
 import { tactical } from '../../src/ai/tactical';
 import { official } from '../../src/ai/official';
 import type { GameState, Terrain } from '../../src/engine/types';
-import { rig, rule, scene, slab, weapon, type Spec } from '../helpers';
+import { V, rig, rule, scene, slab, weapon, type Spec } from '../helpers';
 
 /** A tower at (24, 24), its door facing +x. */
 const hab = (turn = 0): Terrain => ({ ...slab('high', 24, 24, ...(turn % 2 ? [3.28, 2.25] : [2.25, 3.28]) as [number, number]), h: 4, art: 'hab', turn });
@@ -163,6 +163,66 @@ describe('buildings', () => {
     expect(t.units[0].shaken).toBe(true);
     expect(t.pending).toEqual([]);
   });
+  describe('deploying', () => {
+    /** A tower in the zone of player 0, who has u0 to put down. */
+    const setUp = (y = 42, spec: Partial<Spec> = {}, phase: 'deploy' | 'scout' | 'ambush' = 'deploy') => {
+      const s = at([{ ...hab(), y }], { p: 0, at: { x: 5, y: 5 }, n: 3, ...spec }, { p: 0, at: { x: 5, y: 5 } }, { p: 1, at: { x: 44, y: 4 } });
+      s.phase = phase; s.round = phase === 'ambush' ? 2 : 0;
+      for (const u of s.units.slice(0, 2)) { u.status = phase === 'deploy' ? 'waiting' : 'reserve'; u.models = []; }
+      return s;
+    };
+    rule('house.building-deploy', 'a unit starts on any floor, or on the roof', () => {
+      const s = setUp();
+      for (const floor of [0, 1]) {
+        const spots = bays(s, s.units[0], 0, floor);
+        expect(spots.length).toBeGreaterThan(0);
+        for (const spot of spots) {
+          const u = reduce(s, { t: 'deploy', unit: 'u0', to: spot[0], into: 0, floor }, 0).units[0];
+          expect(u).toMatchObject({ status: 'board', inside: 0 });
+          expect(u.floor ?? 0).toBe(floor);
+          expect(u.models.map(m => ({ x: m.x, y: m.y }))).toEqual(spot);
+        }
+      }
+      expect('inside' in reduce(s, { t: 'deploy', unit: 'u0', to: { x: 24, y: 42 } }, 0).units[0]).toBe(false);
+    });
+    rule('house.building-deploy', 'every base is within the zone, and more is open to Scouts', () => {
+      const zone = V('setup.deployment').depth, beyond = V('special.Scout').beyond;
+      // This one reaches over the line, so only its back part will do.
+      const s = setUp(48 - zone), spots = bays(s, s.units[0], 0, 1);
+      expect(spots.length).toBeGreaterThan(0);
+      expect(spots.flat().every(p => p.y - 0.5 >= 48 - zone - 1e-6)).toBe(true);
+      const far = setUp(48 - zone - 5);
+      expect(bays(far, far.units[0], 0, 0)).toEqual([]);
+      expect(() => reduce(far, { t: 'deploy', unit: 'u0', to: { x: 24, y: 48 - zone - 5 + 1.4 }, into: 0 }, 0)).toThrow('Cannot deploy there');
+      const scout = setUp(48 - zone - beyond + 4, { rules: 'Scout' }, 'scout');
+      expect(bays(scout, scout.units[0], 0, 1).length).toBeGreaterThan(0);
+      // An enemy close by keeps them away, also from another floor.
+      Object.assign(scout.units[2], { inside: 0, models: [{ x: 24, y: 48 - zone - beyond + 4, w: 0 }] });
+      expect(bays(scout, scout.units[0], 0, 1)).toEqual([]);
+    });
+    rule('house.building-deploy', 'size and room count, Ambushers stay outside, and nonsense is refused', () => {
+      const big = setUp(42, { n: 1, tough: V('house.building').tooBig });
+      expect(bays(big, big.units[0], 0, 0)).toEqual([]);
+      const s = setUp(), [[to]] = bays(s, s.units[0], 0, 0);
+      const full = structuredClone(s); Object.assign(full.units[1], { status: 'board', inside: 0, models: [{ ...to, w: 0 }] });
+      expect(() => reduce(full, { t: 'deploy', unit: 'u0', to, into: 0 }, 0)).toThrow();
+      expect(reduce(full, { t: 'deploy', unit: 'u0', to, into: 0, floor: 1 }, 0).units[0].floor).toBe(1);
+      const late = setUp(42, { rules: 'Ambush' }, 'ambush');
+      expect(() => reduce(late, { t: 'deploy', unit: 'u0', to, into: 0 }, 0)).toThrow();
+      for (const bad of [{ into: 7 }, { into: -1 }, { into: '0' }, { into: null }, { into: 0, floor: 2 }, { into: 0, floor: 0.5 }, { into: 0, floor: '1' }, { into: 0, to: null }, { into: 0, to: { x: NaN, y: 42 } }])
+        expect(() => reduce(s, { t: 'deploy', unit: 'u0', to, ...bad } as never, 0)).toThrow('Cannot deploy there');
+    });
+    rule('house.building-deploy', 'an army that is being arranged can move out again', () => {
+      const s = setUp(); s.deployLast = 1;
+      const [[to]] = bays(s, s.units[0], 0, 1), up = reduce(s, { t: 'deploy', unit: 'u0', to, into: 0, floor: 1 }, 0);
+      const [[low]] = bays(up, up.units[0], 0, 0), down = reduce(up, { t: 'deploy', unit: 'u0', to: low, into: 0 }, 0);
+      expect(down.units[0].inside).toBe(0);
+      expect('floor' in down.units[0]).toBe(false);
+      for (const next of [reduce(up, { t: 'deploy', unit: 'u0', to: { x: 10, y: 42 } }, 0), reduce(up, { t: 'recall', unit: 'u0' }, 0)])
+        for (const k of ['inside', 'floor']) expect(k in next.units[0]).toBe(false);
+    });
+  });
+
   rule('house.building-charge', 'a unit inside is charged at the door, and everybody fights', () => {
     const s = occupied({ p: 1, at: { x: 33, y: 26 }, n: 3, w: [weapon(0, 1)] }), [u, foe] = s.units, path = chargePath(s, foe, u, 12)!;
     expect(path).not.toBeNull();

@@ -27,7 +27,7 @@ import { HOPS, hold } from './flee';
 import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
 import { surfaceAt } from '../sound/cues';
 import { FLOOR, Scenery } from './terrain';
-import { standing, type Step } from '../../engine/movement';
+import { fresh, standing, type Step } from '../../engine/movement';
 import { LEVEL, type Door } from '../../engine/buildings';
 
 /** How fast a unit runs off the table, in inches a second, and how far past the edge it gets before the hand takes it away. */
@@ -58,6 +58,8 @@ export interface Marks {
   pose: { unit: string; to: Pt; route: Pt[] | null; bad: boolean; held: boolean; /** Someone else's move being played out, so it leaves a trail. */ walk?: boolean; /** The building it goes into, and each model's own way if it goes through a door. */ into?: number; floor?: number; lanes?: Step[][]; /** In the other player's hand. News of it comes in steps, so it glides from one to the next. */ far?: boolean } | null;
   reach: { at: Pt[]; color: string; /** The floor of a building that they are on. */ floor?: number }[];
   climbs: Climb[];
+  /** The unit that they belong to. */
+  climber: string | null;
   /** Doors that the chosen unit could go in through. */
   doors: Door[];
   circles: { at: Pt; r: number; color: string }[];
@@ -1030,8 +1032,8 @@ export class Table {
       const home = u.status === 'board' ? u.models : shelf.get(u.id) ?? [];
       const a = home[0], away = u.status !== 'board';
       const stray = pose ? null : marks.astray.get(u.id) ?? null;
-      const there = pose && !away ? standing(state, u, pose.to, pose.into, pose.floor) : u, inside = away ? null : there.inside ?? null, floor = there.floor ?? 0;
-      const at: Pt[] = stray ? formation(stray, u.def.models, baseRadius(u.def)) : !pose ? home : away ? formation(pose.to, u.def.models, baseRadius(u.def)) : there.models;
+      const placing = !!pose && (away || state.phase === 'deploy'), there = pose ? standing(state, placing ? fresh(u, pose.to) : u, pose.to, pose.into, pose.floor) : u, inside = away && !pose ? null : there.inside ?? null, floor = there.floor ?? 0;
+      const at: Pt[] = stray ? formation(stray, u.def.models, baseRadius(u.def)) : pose ? there.models : home;
       const face = marks.aim?.unit === u.id ? marks.aim.at : null;
       const lead = this.minis.get(`${u.id}/0`), was = lead && { x: lead.goal.x, y: lead.goal.z };
       const step = was && at[0] ? Math.max(dist(was, at[0]), inside === null || lead.inside !== inside || lead.floor === floor ? 0 : LEVEL) : 0;
@@ -1442,12 +1444,12 @@ export class Table {
     for (const [id, el] of this.tags) {
       const at = above(id);
       if (!at) { el.style.visibility = 'hidden'; continue; }
-      const badge = this.badges.get(id), aside = id === f?.from ? -part : id === f?.to ? part : this.climbHtml && id === this.view?.marks.pose?.unit ? el.offsetWidth / 2 - 14 : 0;
+      const badge = this.badges.get(id), aside = id === f?.from ? -part : id === f?.to ? part : this.climbHtml && id === this.view?.marks.climber ? el.offsetWidth / 2 - 14 : 0;
       v.copy(at);
       put(el, undefined, aside);
       if (badge) { v.copy(at); put(badge, 'calc(-100% - 1.5rem)', aside); }
     }
-    const posed = this.view?.marks.pose?.unit;
+    const posed = this.view?.marks.climber;
     if (this.climbHtml && posed) {
       // To the left of all its models, wherever the camera is.
       let left = Infinity, y = 0, n = 0;

@@ -1,5 +1,5 @@
 import { Peer, type DataConnection } from 'peerjs';
-import { cleanLive, type Live } from './live';
+import { cleanLive, type Live, type Look } from './live';
 import { STATE_VERSION, type Action, type GameState, type Team } from '../engine/types';
 
 /**
@@ -9,7 +9,7 @@ import { STATE_VERSION, type Action, type GameState, type Team } from '../engine
  */
 
 export type Msg =
-  | { t: 'hello'; v: number; name: string; team: Team; token: string }
+  | { t: 'hello'; v: number; name: string; team: Team; token: string; look: Look }
   | { t: 'state'; state: GameState }
   | { t: 'action'; a: Action; seq: number }
   | { t: 'reject'; why: string }
@@ -85,8 +85,8 @@ function keepListed(p: Peer) {
 
 export interface HostEvents {
   code(code: string): void;
-  joined(name: unknown, team: unknown): void;
-  rejoined(): void;
+  joined(name: unknown, team: unknown, look: unknown): void;
+  rejoined(look: unknown): void;
   action(a: Action, seq: number): void;
   /** What the other player is doing right now. Only for show. */
   live(m: Live): void;
@@ -131,10 +131,10 @@ export class Host {
         if (this.conn !== c) this.drop?.();
         this.conn = c;
         this.drop = stop;
-        if (back) this.ev.rejoined();
+        if (back) this.ev.rejoined(m.look);
         else {
           this.token = String(m.token);
-          this.ev.joined(m.name, m.team);
+          this.ev.joined(m.name, m.team, m.look);
         }
       } else if (c === this.conn) {
         if (m.t === 'action') this.ev.action(m.a, m.seq);
@@ -174,7 +174,7 @@ export class Guest {
   private playing = false;
   private retryUntil = 0;
 
-  constructor(private code: string, private name: string, private team: Team, private ev: GuestEvents) {
+  constructor(private code: string, private name: string, private team: Team, private look: () => Look, private ev: GuestEvents) {
     const p = (this.peer = new Peer(OPTIONS));
     p.on('open', () => { if (!this.conn) this.connect(); });
     p.on('error', e => {
@@ -200,7 +200,7 @@ export class Guest {
     c.on('open', () => {
       opened = true;
       clearTimeout(timer);
-      post(c, { t: 'hello', v: STATE_VERSION, name: this.name, team: this.team, token: this.token });
+      post(c, { t: 'hello', v: STATE_VERSION, name: this.name, team: this.team, token: this.token, look: this.look() });
     });
     this.drop = wire(c, m => {
       if (this.conn !== c) return;

@@ -58,11 +58,14 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - Towers and houses can be entered through doors and windows: click one, or drag a unit onto it. A moving unit stays on its own floor, or
   goes to the lowest one within reach. The buttons beside it take the stairs or the ladder, and are grey when it can't get there. Next to a
   building there is one for the ladder to the roof. Move out and back within 4 seconds, and it still goes to the floor you chose.
-- Distances are in inches or centimetres (1" = 2.5 cm), as you like: switch in the main menu, or with "Units" at the left of the table.
+- Units can start the game in a building too. Drop one on a building in your deployment zone, then use the same buttons to pick its floor or the roof.
+- Distances are in inches or centimetres (1" = 2.5 cm), as you like. Online, the host's choice counts for both players.
+- "Settings", in the main menu and at the left of the table, has measurements, the size of your dice (12 mm mini to 50 mm jumbo), sound, less motion and simpler graphics. Your name and colour are there too, but only from the main menu.
 - Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
 - Everything makes a sound, and quiet music plays behind it. The speaker button at the top left turns it all off, and stays that way.
   The button next to it opens a slider for each kind of sound.
-- You are blue and the enemy is red, unless you pick other colours before a match. Online, each player sees their own choice.
+- You are blue and the enemy is red, unless you pick other colours before a match. Online, both screens show the same colours. If you both pick the same one, the host's army
+  gets a greyer shade of it. If you both pick black or white, the host keeps it and the other army turns grey. You also see each other's dice size.
 - Every unit is shown with its health on its team's colour, then its name. Units of the same kind get a Greek letter, such as Skitterlings β.
 - A green check mark means that a unit has acted this round. Its miniatures go dull as well.
 - Rest the mouse on any unit, or on a button that names one, to see its weapons, special rules and spells.

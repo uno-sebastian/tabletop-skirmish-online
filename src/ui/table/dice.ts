@@ -5,7 +5,7 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Player } from '../../engine/types';
 import { esc, num } from '../dom';
-import { Dice, FACES, GENTLE, JOLT, PACE, SHAKE, TRAY, UP, earlier, mishap, mould, normalOf, rail, shaking, simulate, wells, type Knock, type Throw } from './throw';
+import { Dice, FACES, GENTLE, JOLT, PACE, SHAKE, TRAY, UP, earlier, mishap, mould, normalOf, rail, shaking, simulate, sortedSize, trayDie, wells, type Knock, type Throw } from './throw';
 import { Grip } from './grip';
 import { broken, part, strikes } from '../rolls';
 import { Duel, pairUp, type Strike } from './duel';
@@ -15,6 +15,7 @@ import { speaker, type Sound } from '../sound';
 import type { Attack } from '../sound/cues';
 import { STEP, calm, weak } from './device';
 import type { Guest } from './boarddice';
+import { DICE_MM } from '../../net/live';
 import { PLACE, packThrow, unpackThrow } from './replay';
 import type { Cast, DiceNews, Hand, RollKey } from '../../net/live';
 
@@ -116,6 +117,8 @@ export class DiceTray {
   private lay: () => void;
   private dice: Mesh[] = [];
   private frame = 0;
+  /** How large each side's dice are, in millimetres. */
+  mm: (p?: Player) => number = () => DICE_MM.normal;
   private now: {
     roll: Roll; values: number[]; stage: 'hand' | 'shake' | 'fly' | 'away' | 'redo' | 'sort' | 'read' | 'duel' | 'told'; t: number; thrown: Throw | null; from: Spot[]; goal: Spot[]; done: () => void; pace: number;
     manual: boolean; /** Dice still to be thrown, by index. The others have landed. */ left: number[]; tries: number; /** The result has been told. */ told: boolean; fought: boolean; /** How far into the flight knocks have been heard, in frames. */ heard: number;
@@ -372,8 +375,9 @@ export class DiceTray {
     const c = n.roll.p ?? 2, turn = new Quaternion().setFromAxisAngle(UP, table.yaw), high = this.loose!.lift;
     const guests = (lift: number) => n.left.map((i): Guest => {
       const d = this.dice[i], at = onPage(d.position, this.camera, this.canvas), y = Math.max(0.7, lift + d.position.y - high), r = table.reach(at.x, at.y, y), p = new Vector3(r.x, y, r.z);
-      return { p, q: turn.clone().multiply(d.quaternion), s: Math.min(4, d.scale.x * at.k / table.seen(p).k) };
+      return { p, q: turn.clone().multiply(d.quaternion), s: Math.min(9, d.scale.x * at.k / table.seen(p).k) };
     });
+    table.dice.mm = this.mm(n.roll.p);
     table.dice.pick(n.left.length, this.geo, this.skins[c] as Material[], this.flag(c), x, z, guests, v);
     n.left.forEach(i => { this.dice[i].visible = false; });
     this.el.classList.add('away');
@@ -387,7 +391,7 @@ export class DiceTray {
       const p = new Vector3(keep(r.x, -TRAY.w / 2 - 3.5, TRAY.w / 2 + 3.5), y, keep(r.z, -TRAY.d / 2 - 4, TRAY.d / 2 + 1.5)), q = turn.clone().multiply(o.q), d = this.dice[n.left[k]];
       loose.put(k, p, q, v);
       d.position.copy(p); d.quaternion.copy(q);
-      d.scale.setScalar(keep(o.s * at.k / onPage(p, this.camera, this.canvas).k, 0.3, 3));
+      d.scale.setScalar(keep(o.s * at.k / onPage(p, this.camera, this.canvas).k, 0.3, 4));
     });
     table.dice.clear();
     n.left.forEach(i => { this.dice[i].visible = true; });
@@ -426,7 +430,7 @@ export class DiceTray {
     this.wall.color.set(foe ? FOE.wall : OWN.wall);
     this.size();
     for (const d of this.dice) this.scene.remove(d);
-    const loose = this.loose = new Dice(values.length), skin = this.skins[roll.p ?? 2];
+    const loose = this.loose = new Dice(values.length, trayDie(values.length, this.mm(roll.p))), skin = this.skins[roll.p ?? 2];
     // Already lying still when the tray opens.
     loose.step(1);
     loose.onKnock = this.rattle;
@@ -455,6 +459,17 @@ export class DiceTray {
     });
   }
 
+  /** A player has picked another size. Dice that still wait in the tray change at once, any others from the next roll. */
+  resize() {
+    const n = this.now;
+    if (!n || n.stage !== 'hand' || this.press || this.table.dice.holding) return;
+    const size = trayDie(n.values.length, this.mm(n.roll.p));
+    if (size === this.loose!.size) return;
+    this.loose = new Dice(n.left.length, size);
+    this.loose.step(1);
+    this.loose.onKnock = this.rattle;
+  }
+
   // ---- The hand ----
 
   /** The spot under the pointer at height `y`, in die widths. Kept within the picture unless `free`. */
@@ -470,8 +485,8 @@ export class DiceTray {
   /** Is the pointer on the dice, or close enough for a finger? */
   private onDice(e: PointerEvent) {
     this.spot(e, 0, true);
-    const near = e.pointerType === 'touch' ? 1.7 : 1.05;
-    return this.dice.some((d, i) => this.now?.left.includes(i) && this.ray.ray.distanceToPoint(d.position) < near);
+    const near = e.pointerType === 'touch' ? 1.7 : 1.05, wide = Math.max(1, this.loose?.size ?? 1);
+    return this.dice.some((d, i) => this.now?.left.includes(i) && this.ray.ray.distanceToPoint(d.position) < near * wide);
   }
 
   /** Where on the page a die is, for the tests. */
@@ -593,7 +608,8 @@ export class DiceTray {
     n.from = this.dice.map(d => ({ p: d.position.clone(), q: d.quaternion.clone(), s: d.scale.x }));
     n.t = 0;
     if (!again.length) {
-      n.goal = wells(n.values, this.loose!.size).map((p, i) => ({ p, q: new Quaternion().setFromUnitVectors(normalOf(n.values[i]), UP), s: this.loose!.size }));
+      const s = sortedSize(n.values, this.loose!.size);
+      n.goal = wells(n.values, s).map((p, i) => ({ p, q: new Quaternion().setFromUnitVectors(normalOf(n.values[i]), UP), s }));
       n.stage = 'sort';
       return;
     }
@@ -694,11 +710,11 @@ export class DiceTray {
   /** Puts every die in its box. `tell` gives away what came of it. */
   private place(n: NonNullable<typeof this.now>, tell = true) {
     this.endDuel();
-    const to = wells(n.values, this.loose!.size);
+    const size = sortedSize(n.values, this.loose!.size), to = wells(n.values, size);
     this.dice.forEach((d, i) => {
       d.visible = true;
       d.material = this.skins[n.roll.p ?? 2];
-      d.scale.setScalar(this.loose!.size);
+      d.scale.setScalar(size);
       d.position.copy(to[i]);
       d.quaternion.setFromUnitVectors(normalOf(n.values[i]), UP);
     });
