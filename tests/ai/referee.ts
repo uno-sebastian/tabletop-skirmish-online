@@ -24,10 +24,12 @@ export function referee(before: GameState, a: Action, after: GameState) {
     ok(u.models.length > 0, `${u.id} has no models`);
     if (u.inside !== undefined) {
       const b = after.terrain[u.inside];
-      ok(live.filter(v => v.inside === u.inside).length === 1, `${u.id} shares a building`);
+      const floor = u.floor ?? 0;
+      ok(Number.isInteger(floor) && floor >= 0 && floor < b.h! / V('house.stairs').storey, `${u.id} is on floor ${floor}`);
       ok(u.models.every(m => Math.abs(m.x - b.x) < b.hw - r && Math.abs(m.y - b.y) < b.hh - r), `${u.id} sticks out of its building`);
     }
-    if (old.inside !== u.inside) ok(a.t === 'activate' && a.unit === u.id && a.action !== 'hold', `${u.id} went through a door without moving`);
+    ok(u.inside !== undefined || u.floor === undefined, `${u.id} is on a floor of nothing`);
+    if (old.inside !== u.inside || old.floor !== u.floor) ok(a.t === 'activate' && a.unit === u.id && a.action !== 'hold', `${u.id} went through a door without moving`);
     ok(old.status !== 'board' || u.models.length <= old.models.length, `${u.id} gained models`);
     ok(u.models.filter(m => m.w > 0).length <= 1, `${u.id} has several wounded models`);
     for (const m of u.models) {
@@ -38,7 +40,7 @@ export function referee(before: GameState, a: Action, after: GameState) {
       const others = u.models.filter(n => n !== m).map(n => Math.hypot(m.x - n.x, m.y - n.y) - 2 * r);
       if (others.length) ok(Math.min(...others) <= V('move.coherency').link + E && Math.max(...others) <= V('move.coherency').spread + E, `${u.id} is out of coherency`);
     }
-    for (const v of live) if (u.id < v.id && u.inside === v.inside) ok(gap(u, v) > 0, `${u.id} overlaps ${v.id}`);
+    for (const v of live) if (u.id < v.id && u.inside === v.inside && u.floor === v.floor) ok(gap(u, v) > 0, `${u.id} overlaps ${v.id}`);
 
     // Who may move, and how far. Routes are longer than straight lines, so this is a floor on honesty.
     if (old.status === 'board') {
@@ -70,8 +72,8 @@ export function referee(before: GameState, a: Action, after: GameState) {
 
   if (a.t === 'activate' && (a.action === 'advance' || a.action === 'rush')) {
     const u = after.units.find(x => x.id === a.unit)!, old = before.units.find(x => x.id === a.unit)!;
-    if (u.status === 'board') for (const v of live) if (v.id !== u.id && u.inside === undefined && v.inside === undefined)
-      ok(gap(u, v) >= Math.min(V('move.spacing').gap, gap(old, before.units.find(x => x.id === v.id)!)) - E, `${u.id} stopped too close to ${v.id}`);
+    if (u.status === 'board') for (const v of live) if (v.id !== u.id && u.inside === v.inside && u.floor === v.floor)
+      ok(gap(u, v) >= Math.min(V('move.spacing').gap, old.inside === u.inside && old.floor === u.floor ? gap(old, before.units.find(x => x.id === v.id)!) : 9) - E, `${u.id} stopped too close to ${v.id}`);
   }
   if (a.t === 'activate') {
     const old = before.units.find(x => x.id === a.unit)!;

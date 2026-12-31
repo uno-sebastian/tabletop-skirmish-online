@@ -1,5 +1,5 @@
 import type { GameState, LogEntry, Player, Pt, Unit } from '../engine/types';
-import { chargePath, enterPath, pathTo, standing, type Path } from '../engine/movement';
+import { chargePath, enterPath, pathTo, sameRoom, standing, type Path } from '../engine/movement';
 import { moveOf } from '../engine/rules';
 
 /** Log lines in `next` that `prev` doesn't have. The log is cut to 250 lines, so its length says nothing. */
@@ -30,18 +30,18 @@ export function part(text: string): 'start' | 'answer' | 'other' {
 export const strikes = (text: string) => /, \d+ hits?$| ravages /.test(text);
 
 /** `prev` with units moved to where `next` has them, but no losses yet. Shown while the dice decide. `put` places one unit elsewhere. */
-export function moved(prev: GameState, next: GameState, put?: { unit: string; to: Pt; into?: number }): GameState {
+export function moved(prev: GameState, next: GameState, put?: { unit: string; to: Pt; into?: number; floor?: number }): GameState {
   return {
     ...prev,
     units: prev.units.map(u => {
-      const n = next.units.find(x => x.id === u.id), a = u.models[0], b = put?.unit === u.id ? put.to : n?.models[0], into = put?.unit === u.id ? put.into : n?.inside;
-      return a && b && (a.x !== b.x || a.y !== b.y) ? standing(prev, u, b, into) : u;
+      const n = next.units.find(x => x.id === u.id), a = u.models[0], b = put?.unit === u.id ? put.to : n?.models[0], at = put?.unit === u.id ? { inside: put.into, floor: put.floor } : n ?? {};
+      return a && b && (a.x !== b.x || a.y !== b.y || !sameRoom(u, at)) ? standing(prev, u, b, at.inside, at.floor) : u;
     }),
   };
 }
 
 const near = (list: Unit[], next: GameState) => list.find(u => u.id === next.active?.unit)
-  ?? list.find(u => { const n = next.units.find(k => k.id === u.id)?.models[0]; return !n || n.x !== u.models[0].x || n.y !== u.models[0].y; }) ?? list[0];
+  ?? list.find(u => { const k = next.units.find(k => k.id === u.id), n = k?.models[0]; return !k || !n || n.x !== u.models[0].x || n.y !== u.models[0].y || !sameRoom(u, k); }) ?? list[0];
 
 /** The activation that `next` begins, if its unit moves. The log is the only record of what a finished activation did. */
 function setOff(prev: GameState, next: GameState, lines: LogEntry[]) {
@@ -64,7 +64,7 @@ export function journey(prev: GameState, next: GameState, plan: { unit: string; 
   if (plan?.unit === unit.id) return { unit, path: plan.path };
   // Where a failed jump was headed is not known, and neither is where a dead unit stood.
   if (!end || lines.some(l => l.text === `${unit.def.name} jumps and falls`)) return null;
-  const path = kind === 'charge' ? foe && chargePath(prev, unit, foe, moveOf(unit, 'charge')) : then?.inside !== undefined ? enterPath(prev, unit, then.inside, moveOf(unit, kind)) : pathTo(prev, unit, end, moveOf(unit, kind));
+  const path = kind === 'charge' ? foe && chargePath(prev, unit, foe, moveOf(unit, 'charge')) : then?.inside !== undefined ? enterPath(prev, unit, then.inside, moveOf(unit, kind), then.floor, end) : pathTo(prev, unit, end, moveOf(unit, kind));
   return path ? { unit, path } : null;
 }
 

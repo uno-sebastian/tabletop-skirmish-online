@@ -2,7 +2,7 @@ import type { Action, GameState, Pt, Unit } from '../engine/types';
 import { baseRadius, isMelee, val } from '../engine/rules';
 import { formation, gapTo } from '../engine/geometry';
 import { NUDGE, canNudge, unitOf } from '../engine/game';
-import { dropTo, shift, standing } from '../engine/movement';
+import { dropTo, follow, shift, type Path } from '../engine/movement';
 import { carriers, expected } from '../engine/combat';
 import { edge } from '../engine/challenge';
 
@@ -32,21 +32,21 @@ export function noise(s: GameState, salt: string, perTurn = true): () => number 
  * rounding errors, and then the AI could find a route that the engine doesn't.
  */
 export function at<T>(u: Unit, p: Pt, f: () => T): T {
-  const old = u.models.map(m => ({ x: m.x, y: m.y })), { inside } = u;
+  const old = u.models.map(m => ({ x: m.x, y: m.y })), { inside, floor } = u;
   if (inside === undefined) shift(u, p);
   // Anywhere else is outside.
   else if (p.x !== old[0].x || p.y !== old[0].y) {
-    delete u.inside;
+    delete u.inside; delete u.floor;
     formation(p, old.length, baseRadius(u.def)).forEach((q, i) => { u.models[i].x = q.x; u.models[i].y = q.y; });
   }
-  try { return f(); } finally { u.models.forEach((m, i) => { m.x = old[i].x; m.y = old[i].y; }); if (inside !== undefined) u.inside = inside; }
+  try { return f(); } finally { u.models.forEach((m, i) => { m.x = old[i].x; m.y = old[i].y; }); if (inside !== undefined) { u.inside = inside; if (floor) u.floor = floor; } }
 }
-/** The same for a unit that is outside, as if it were in a building. */
-export function within<T>(s: GameState, u: Unit, into: number, f: () => T): T {
-  const old = u.models, there = standing(s, u, old[0], into);
-  u.models = there.models;
-  u.inside = there.inside;
-  try { return f(); } finally { u.models = old; delete u.inside; }
+/** The same as if it stood at the end of a route into a building. */
+export function within<T>(u: Unit, path: Path, f: () => T): T {
+  const { models: old, inside, floor } = u;
+  u.models = old.map(m => ({ ...m }));
+  follow(u, path);
+  try { return f(); } finally { u.models = old; delete u.inside; delete u.floor; if (inside !== undefined) { u.inside = inside; if (floor) u.floor = floor; } }
 }
 
 /** Average wounds `u` deals to `t` in melee. */

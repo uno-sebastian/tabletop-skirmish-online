@@ -4,7 +4,7 @@ import {
 } from 'three';
 import type { Pt, Terrain } from '../../engine/types';
 import { DECK, LANDMARKS, PINES, RUINS, TOWERS, isContainer } from '../../engine/terrain';
-import { doorsOf, enterable, STOREY, WALL } from '../../engine/buildings';
+import { LEVEL, MAX_CLIMB, STOREY, WALL, WINDING, doorsOf, enterable, floorsOf, openingsOf, panes, stairsOf } from '../../engine/buildings';
 import { levelAt, ptInside } from '../../engine/geometry';
 import { num } from '../dom';
 import type { Prop, Solid } from './throw';
@@ -17,7 +17,7 @@ const PLATE = 0.12;
 export const FLOOR = 0.12;
 const DOOR = 1.5, CUT = 1.3;
 /** What lies below the cut, and what lies above it. */
-const LOW = [new Plane(new Vector3(0, -1, 0), CUT)], HIGH = [new Plane(new Vector3(0, 1, 0), -CUT)];
+const cuts = (floor: number) => { const y = CUT + floor * LEVEL; return { low: [new Plane(new Vector3(0, -1, 0), y)], high: [new Plane(new Vector3(0, 1, 0), -y)] }; };
 /** Height of a container, the same as the rules use. */
 const CARGO = 2;
 const has = (list: string[] | object, k: unknown): k is string => typeof k === 'string' && (Array.isArray(list) ? list.includes(k) : Object.hasOwn(list, k));
@@ -98,8 +98,8 @@ export class Scenery {
 
   private things: Movable[] | null = null;
   /** The buildings that are open, and the ghost of the part that was lifted off. */
-  private lids = new Map<number, Group>();
-  private sliced = new Map<Material, { low: Material; high: Material }>();
+  private lids = new Map<number, { lid: Group; floor: number }>();
+  private sliced = new Map<Material, Map<number, { low: Material; high: Material }>>();
 
   constructor(private pieces: Terrain[]) { this.build(); }
 
@@ -123,32 +123,34 @@ export class Scenery {
     }
   }
 
-  private slice(m: Material) {
-    let s = this.sliced.get(m);
+  private slice(m: Material, floor: number) {
+    const all = this.sliced.get(m) ?? new Map<number, { low: Material; high: Material }>();
+    this.sliced.set(m, all);
+    let s = all.get(floor);
     if (!s) {
-      const low = m.clone(), high = m.clone();
-      Object.assign(low, { clippingPlanes: LOW, clipShadows: true, side: DoubleSide });
-      Object.assign(high, { clippingPlanes: HIGH, transparent: true, opacity: 0.13, depthWrite: false });
-      this.sliced.set(m, s = { low, high });
+      const low = m.clone(), high = m.clone(), cut = cuts(floor);
+      Object.assign(low, { clippingPlanes: cut.low, clipShadows: true, side: DoubleSide });
+      Object.assign(high, { clippingPlanes: cut.high, transparent: true, opacity: 0.13, depthWrite: false });
+      all.set(floor, s = { low, high });
     }
     return s;
   }
-  /** Lifts everything above the ground floor off these buildings, so that whoever is inside can be seen. All others are whole. */
-  open(list: Set<number>) {
-    for (const [i, lid] of this.lids) if (!list.has(i)) {
+  /** Lifts everything above one floor off these buildings, so that whoever is there can be seen. All others are whole. */
+  open(list: Map<number, number>) {
+    for (const [i, { lid, floor }] of this.lids) if (list.get(i) !== floor) {
       lid.removeFromParent();
       lid.traverse(o => { if (o instanceof InstancedMesh) o.dispose(); });
       this.lids.delete(i);
       this.group.children[i]?.traverse(o => { if (o instanceof Mesh && o.userData.whole) { o.material = o.userData.whole; delete o.userData.whole; } });
     }
-    for (const i of list) {
+    for (const [i, floor] of list) {
       const g = this.group.children[i];
       if (!g || this.lids.has(i) || !enterable(this.pieces[i])) continue;
       const lid = new Group().add(...g.children.map(c => c.clone()));
-      lid.traverse(o => { if (o instanceof Mesh) { o.material = this.slice(o.material as Material).high; o.castShadow = o.receiveShadow = false; } });
-      g.traverse(o => { if (o instanceof Mesh) { o.userData.whole = o.material; o.material = this.slice(o.material as Material).low; } });
+      lid.traverse(o => { if (o instanceof Mesh) { o.material = this.slice(o.material as Material, floor).high; o.castShadow = o.receiveShadow = false; } });
+      g.traverse(o => { if (o instanceof Mesh) { o.userData.whole = o.material; o.material = this.slice(o.material as Material, floor).low; } });
       g.add(lid);
-      this.lids.set(i, lid);
+      this.lids.set(i, { lid, floor });
     }
   }
 
@@ -188,41 +190,46 @@ export class Scenery {
   private house(g: Group, t: Terrain) {
     const hw = num(t.hw), hh = num(t.hh), h = num(t.h), r = dice(t), box = this.geos.box;
     const wall = shade(h > 4 ? '#b9a58c' : h > 2 ? '#a9785c' : '#8d9088', (r() - 0.5) * 0.04), trim = new Color('#4b4a4c');
-    // Hollow, with a floor to stand on.
-    const items: Item[] = [{ at: [0, FLOOR / 2, 0], size: [2 * hw - WALL, FLOOR, 2 * hh - WALL], color: shade('#7a5c40', 0) }, { at: [0, h - 0.16, 0], size: [2 * hw - 0.02, 0.12, 2 * hh - 0.02], color: trim }, { at: [0, h - 0.1, 0], size: [2 * hw + 0.12, 0.14, 2 * hh + 0.12], color: trim }];
+    // Hollow, with floors to stand on.
+    const items: Item[] = [...Array.from({ length: floorsOf(t) }, (_, f): Item => ({ at: [0, f * LEVEL + FLOOR / 2, 0], size: [2 * hw - WALL, FLOOR, 2 * hh - WALL], color: shade('#7a5c40', f * 0.05) })), { at: [0, h - 0.16, 0], size: [2 * hw - 0.02, 0.12, 2 * hh - 0.02], color: trim }, { at: [0, h - 0.1, 0], size: [2 * hw + 0.12, 0.14, 2 * hh + 0.12], color: trim }];
     // Roof tiles, up to exactly the height the rules use.
     const nx = Math.round(2 * hw / 0.9), nz = Math.round(2 * hh / 0.9);
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) items.push({
       at: [((i + 0.5) / nx * 2 - 1) * hw, h - 0.03, ((j + 0.5) / nz * 2 - 1) * hh], size: [2 * hw / nx - 0.05, 0.06, 2 * hh / nz - 0.05], color: shade('#a7a196', (r() - 0.5) * 0.08),
     });
-    const doors = doorsOf(t, this.pieces);
+    const doors = doorsOf(t, this.pieces), me = this.pieces.indexOf(t), next = this.pieces.flatMap(o => (o !== t && o.art === STOREY && Math.abs(o.x - t.x) < num(o.hw) + hw + 0.2 && Math.abs(o.y - t.y) < num(o.hh) + hh + 0.2 ? openingsOf(o, this.pieces).filter(w => w.to === me) : []));
+    this.winding(items, t);
+    let street = false;
     // The four walls: direction outwards, half their length and how far out they are.
     for (const [dx, dz, half, out] of [[1, 0, hh, hw], [-1, 0, hh, hw], [0, 1, hw, hh], [0, -1, hw, hh]]) {
       const put = (along: number, y: number, long: number, tall: number, thick: number, color: Color) =>
         items.push({ at: dx ? [dx * out, y, along] : [along, y, dz * out], size: dx ? [thick, tall, long] : [long, tall, thick], color });
-      const n = Math.floor(half * 2 / 1.4), door = doors.some(d => d.nx === dx && d.ny === dz), wide = 0.6, tall = h - 0.1;
-      const slab = (along: number, y: number, long: number, high: number) => items.push({ at: dx ? [dx * (out - WALL / 2), y, along] : [along, y, dz * (out - WALL / 2)], size: dx ? [WALL, high, long] : [long, high, WALL], color: wall });
-      if (door) {
-        for (const s of [-1, 1]) { slab(s * (half + wide) / 2, tall / 2, half - wide, tall); put(s * (wide + 0.06), DOOR / 2, 0.12, DOOR, 0.12, trim); }
-        slab(0, (tall + DOOR) / 2, 2 * wide, tall - DOOR);
-        put(0, DOOR + 0.06, 2 * wide + 0.24, 0.14, 0.16, trim);
-        put(0, FLOOR / 2, 2 * wide, FLOOR, 0.3, shade('#a7a196', 0.05));
-      } else slab(0, tall / 2, 2 * half, tall);
-      for (let y = 0; y < h; y += 2) {
-        if (y) put(0, y, 2 * half, 0.12, 0.1, trim);
-        for (let i = 0; i < n; i++) {
-          const x = ((i + 0.5) / n * 2 - 1) * half, lit = r() < 0.2;
-          if (door && !y && Math.abs(x) < wide + 0.5) continue;
-          put(x, y + 1.05, 0.78, 1.02, 0.08, trim);
-          put(x, y + 1.05, 0.6, 0.84, 0.12, new Color(lit ? '#e8b765' : '#26323b'));
-          put(x, y + 0.5, 0.9, 0.09, 0.24, shade('#a7a196', 0.05));
+      const door = doors.some(d => d.nx === dx && d.ny === dz), tall = h - 0.1;
+      const slab = (from: number, to: number, y0: number, y1: number) => { if (to - from > 0.01 && y1 - y0 > 0.01) items.push({ at: dx ? [dx * (out - WALL / 2), (y0 + y1) / 2, (from + to) / 2] : [(from + to) / 2, (y0 + y1) / 2, dz * (out - WALL / 2)], size: dx ? [WALL, y1 - y0, to - from] : [to - from, y1 - y0, WALL], color: wall }); };
+      for (let f = 0; f < floorsOf(t); f++) {
+        const y = f * LEVEL, end = f === floorsOf(t) - 1 ? tall : y + LEVEL;
+        const holes = panes(half, f, door).map(x => ({ x, w: 0.33, lo: y + 0.55, hi: y + 1.5 }));
+        // Windows that lead here from the house next door.
+        for (const w of next) if (w.floor === f && w.nx === -dx && w.ny === -dz) { const x = dx ? w.y - t.y : w.x - t.x; if (Math.abs(x) < half - 0.4 && holes.every(k => Math.abs(k.x - x) > 0.7)) holes.push({ x, w: 0.33, lo: y + 0.55, hi: y + 1.5 }); }
+        if (door && !f) holes.push({ x: 0, w: 0.6, lo: 0, hi: DOOR });
+        holes.sort((a, b) => a.x - b.x);
+        let at = -half;
+        for (const k of holes) {
+          slab(at, k.x - k.w, y, end); slab(k.x - k.w, k.x + k.w, y, k.lo); slab(k.x - k.w, k.x + k.w, k.hi, end);
+          at = k.x + k.w;
+          for (const s of [-1, 1]) put(k.x + s * (k.w + 0.05), (k.lo + k.hi) / 2, 0.1, k.hi - k.lo, 0.1, trim);
+          put(k.x, k.hi + 0.05, 2 * k.w + 0.2, 0.1, 0.12, trim);
+          put(k.x, k.lo ? k.lo - 0.05 : FLOOR / 2, 2 * k.w + 0.2, k.lo ? 0.1 : FLOOR, 0.24, shade('#a7a196', 0.05));
         }
+        slab(at, half, y, end);
+        if (f) put(0, y, 2 * half, 0.12, 0.1, trim);
       }
       // A ladder up from the next storey down, or from the street to the lowest one.
       const beside = this.pieces.find(o => o !== t && o.kind === 'high' && Math.abs((dx ? o.x - t.x : o.y - t.y) - (dx || dz) * (out + num(dx ? o.hw : o.hh))) < 0.1
         && Math.abs(dx ? o.y - t.y : o.x - t.x) < half + num(dx ? o.hh : o.hw) - 1);
       const foot = beside ? num(beside.h) : 0;
-      if (foot >= h || (!beside && h > 2)) continue;
+      if (foot >= h || (!beside && (h > 2 && street))) continue;
+      if (!beside && h > 2) street = true;
       const side = new Group();
       // Between two windows, and in the part of the wall that the neighbour touches.
       const lo = beside ? Math.max(-half, num(dx ? beside.y - t.y : beside.x - t.x) - num(dx ? beside.hh : beside.hw)) : -half;
@@ -233,6 +240,20 @@ export class Scenery {
       g.add(side);
     }
     g.add(many(box, this.mats.metal, items));
+  }
+
+  /** Winding stairs from floor to floor, and a ladder with a hatch from the last one to the roof. */
+  private winding(items: Item[], t: Terrain) {
+    const top = floorsOf(t) - 1, wood = new Color('#8a6a48'), dark = new Color('#4b4a4c');
+    for (const s of stairsOf(t)) {
+      const x = s.x - num(t.x), z = s.y - num(t.y), n = 9;
+      items.push({ at: [x, (top * LEVEL + 0.9) / 2, z], size: [0.09, top * LEVEL + 0.9, 0.09], color: dark });
+      for (let k = 1; k <= top * n; k++) { const a = (k / n) * 1.6 * Math.PI, d = WINDING / 2; items.push({ at: [x + Math.cos(a) * d, (k / n) * LEVEL + FLOOR - 0.05, z + Math.sin(a) * d], size: [WINDING * 0.95, 0.07, WINDING * 0.95], color: wood }); }
+      const low = top * LEVEL + FLOOR, high = num(t.h);
+      for (const i of [-1, 1]) items.push({ at: [x + i * 0.25, (low + high) / 2, z], size: [0.07, high - low, 0.07], color: wood });
+      for (let y = low + 0.3; y < high; y += 0.35) items.push({ at: [x, y, z], size: [0.5, 0.06, 0.06], color: wood });
+      items.push({ at: [x, high + 0.02, z], size: [0.8, 0.06, 0.8], color: dark });
+    }
   }
 
   /** A steel platform: as many pieces as fit best, slightly stretched. Its inside is closed, because the rules let nobody walk or see through. */
@@ -251,7 +272,7 @@ export class Scenery {
     for (const [len, out, x] of [[w - 0.7, d / 2 - 0.35, true], [d - 0.7, w / 2 - 0.35, false]] as const) for (const s of [-1, 1])
       for (let i = 0, n = Math.max(1, Math.min(40, Math.round(len / 0.4))); i < n; i++) { const o = ((i + 0.5) / n - 0.5) * len; core.push({ at: x ? [o, h / 2 - 0.12, s * out] : [s * out, h / 2 - 0.12, o], size: x ? [0.16, h - 0.3, 0.08] : [0.08, h - 0.3, 0.16], color: shade('#4b5357', 0.07) }); }
     g.add(spin, many(this.geos.box, this.mats.metal, core));
-    this.ladder(g, -w / 2 - 0.06, h, '#8b969a');
+    if (h <= MAX_CLIMB) this.ladder(g, -w / 2 - 0.06, h, '#8b969a');
     return true;
   }
 
@@ -284,7 +305,7 @@ export class Scenery {
       const base = new Mesh(wallBox(w - 0.2, h - 0.1, d - 0.2), this.mats.brick);
       base.position.y = (h - 0.1) / 2;
       g.add(base);
-      this.ladder(g, -w / 2 - 0.02, h);
+      if (h <= MAX_CLIMB) this.ladder(g, -w / 2 - 0.02, h);
       this.planks(g, w, d, h, r);
     }
   }
@@ -425,16 +446,16 @@ export class Scenery {
   /** Is this point in that building? */
   within(p: Pt, inside?: number | null) { const t = inside == null ? null : this.pieces[inside]; return !!t && ptInside(p, t); }
   /** Height of whatever is under a point: ground, floor, roof or the top of a container. For somebody `inside` a building that is its floor. */
-  surface(p: Pt, inside?: number | null): number {
-    if (this.within(p, inside)) return FLOOR;
+  surface(p: Pt, inside?: number | null, floor = 0): number {
+    if (this.within(p, inside)) return FLOOR + floor * LEVEL;
     let h = levelAt(p, this.pieces);
     for (const t of this.pieces) if (t.kind === 'ruin') h = Math.max(h, this.floor(p, t));
       else if (t.kind === 'mines' && ptInside(p, t)) h = Math.max(h, PLATE);
     return num(h);
   }
   /** Height a base rests at. Its highest support counts, as on a real table. */
-  stand(p: Pt, r: number, inside?: number | null): number {
-    if (this.within(p, inside)) return FLOOR;
+  stand(p: Pt, r: number, inside?: number | null, floor = 0): number {
+    if (this.within(p, inside)) return FLOOR + floor * LEVEL;
     let h = levelAt(p, this.pieces);
     if (h > 0) return num(h);
     for (const t of this.pieces) if (t.kind === 'mines' && Math.hypot(p.x - t.x, p.y - t.y) < num(t.hw) + r * 0.9) h = Math.max(h, PLATE);
@@ -527,6 +548,6 @@ export class Scenery {
   dispose() {
     this.clear();
     this.mats.brick.map?.dispose();
-    for (const x of [...Object.values(this.mats), ...Object.values(this.geos), ...[...this.sliced.values()].flatMap(s => [s.low, s.high])]) x.dispose();
+    for (const x of [...Object.values(this.mats), ...Object.values(this.geos), ...[...this.sliced.values()].flatMap(all => [...all.values()].flatMap(s => [s.low, s.high]))]) x.dispose();
   }
 }

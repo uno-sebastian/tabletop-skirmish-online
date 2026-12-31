@@ -34,7 +34,7 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
   const spellHtml = (x: Spell, i: number) => `<div class="row weapon">${inp(`spell.${i}.name`, 'Spell', x.name, 'maxlength="32"')}
       ${nums(`spell.${i}.cost`, 'Tokens', x.cost, 1, LIMITS.cost)}
       ${choice(`spell.${i}.kind`, 'Type', x.kind, [['hits', 'Hits enemies'], ['bless', 'Helps friends'], ['curse', 'Hinders enemies']])}
-      ${nums(`spell.${i}.range`, 'Range', x.range, 1, LIMITS.range)}${nums(`spell.${i}.targets`, 'Targets', x.targets, 1, 3)}
+      ${nums(`spell.${i}.range`, 'Range in inches', x.range, 1, LIMITS.range)}${nums(`spell.${i}.targets`, 'Targets', x.targets, 1, 3)}
       ${x.kind === 'hits' ? nums(`spell.${i}.hits`, 'Hits', x.hits, 1, LIMITS.spellHits) + inp(`spell.${i}.rules`, 'Rules', rulesText(x.rules), 'placeholder="AP(1)"')
       : choice(`spell.${i}.gives`, 'Gives', x.gives, spellGifts(x.kind).map(n => [n, `${n}: ${RULES[n].text}`]))}
       <button data-ed="dels" data-i="${i}" aria-label="Remove ${esc(x.name)}">Remove</button></div>
@@ -59,7 +59,7 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
       <button data-ed="suggest" data-i="${i}">Suggest points: <span data-sug="${i}">${price(d)}</span></button></div>
     <p class="error" data-err="${i}.rules"></p>
     ${d.weapons.map((w, j) => `<div class="row weapon">${inp(`${i}.${j}.name`, 'Weapon', w.name, 'maxlength="32"')}
-      ${nums(`${i}.${j}.range`, 'Range, 0 for melee', w.range, 0, LIMITS.range)}${nums(`${i}.${j}.attacks`, 'Attacks', w.attacks, 1, LIMITS.attacks)}
+      ${nums(`${i}.${j}.range`, 'Range in inches, 0 for melee', w.range, 0, LIMITS.range)}${nums(`${i}.${j}.attacks`, 'Attacks', w.attacks, 1, LIMITS.attacks)}
       ${d.models > 1 ? nums(`${i}.${j}.count`, 'Carried by', w.count ?? d.models, 1, d.models) : ''}
       ${inp(`${i}.${j}.rules`, 'Rules', rulesText(w.rules), 'placeholder="AP(1), Rending"')}
       <button data-ed="delw" data-i="${i}" data-j="${j}" aria-label="Remove ${esc(w.name)}">Remove</button></div>

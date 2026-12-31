@@ -50,7 +50,7 @@
     {"term": "Dangerous ground", "also": ["dangerous terrain"], "text": "Crossing it or starting there may hurt. Roll one die for each wound the unit has left: every 1 is a wound."},
     {"term": "Solid terrain", "text": "Things that can't be walked through: the walls of Ruins."},
     {"term": "Container", "also": ["Containers"], "exact": true, "text": "A steel shipping container, 2 inches high. It works like a Platform: climb on top, jump off it, or use it to stay out of sight."},
-    {"term": "Building", "also": ["building", "buildings"], "text": "A tower or a house. Units can go in through a door by Advancing or Rushing, one unit at a time. Whoever is inside is in cover, and can shoot and be shot through the windows on every side. It is charged at the door. Units can also climb onto the roof. Models with Tough(6) or more are too big for the door."},
+    {"term": "Building", "also": ["building", "buildings"], "text": "A tower or a house. Units can go in through a door or window by Advancing or Rushing. Each floor is a space of its own, and stairs cost 2.8 inches of movement for each floor. Whoever is inside is in cover, and can shoot and be shot through the windows on every side. Units can also climb onto the roof. Models with Tough(6) or more are too big for the door."},
     {"term": "Ruins", "exact": true, "text": "A broken building. Being inside gives cover. Walls that still stand can't be walked through and stop line of sight, but you can see through windows and use doors and gaps. Low rubble is stepped over."},
     {"term": "Pine woods", "text": "Dark evergreens. They give cover and are difficult ground. You can see into and out of them, but not through to the other side."},
     {"term": "Landmark", "text": "A tall rock, a wreck, tanks or a thick wall. Nobody can enter or climb it. It blocks line of sight, unless one of the two units stands at least as high as its top."},
@@ -58,7 +58,7 @@
     {"term": "Rubble", "exact": true, "text": "Loose stones: difficult ground without cover."},
     {"term": "Minefield", "text": "Mines everywhere: dangerous ground."},
     {"term": "Platform", "also": ["platforms"], "text": "Raised ground. Climbing up costs its height in movement. Units on top see over anything that isn't taller, except solid terrain, and can jump to the next one if it is close."},
-    {"term": "Climb", "also": ["climbing", "climbs"], "text": "Going up costs as many inches of movement as the platform is high, or only the difference from a lower one that touches it. Going down more than 3 inches costs the same; smaller drops are free."},
+    {"term": "Climb", "also": ["climbing", "climbs"], "text": "Going up costs as many inches of movement as the platform is high, or only the difference from a lower one that touches it. Going down more than 3 inches costs the same; smaller drops are free. Anything over 3 inches needs a ladder or stairs, so tall rocks and pillars can't be climbed."},
     {"term": "Jump", "also": ["jumps", "jumping"], "text": "Crossing a gap between platforms of up to 6 inches. Roll one die per inch: any 1 and the unit falls. Gaps of up to 1 inch are free."},
     {"term": "Falls", "also": ["fall"], "text": "A drop of 2 inches or more. Roll one die per inch: each 1, 2 or 3 is a wound. The unit lands at the bottom and its activation ends."},
 

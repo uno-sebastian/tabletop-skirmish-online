@@ -1,7 +1,8 @@
 import { BOARD, ROUNDS, ZONE, type Action, type GameState, type Player, type Pt, type Spell, type Unit } from '../engine/types';
 import { BOONS, ambusher, has, isRanged, moveOf, totalWounds, unitHas, woundsLeft } from '../engine/rules';
 import { dist, gap, gapTo, ptInside } from '../engine/geometry';
-import { canDeploy, canPlaceObjective, chargePath, depth, enterPath, foesOf, inMines, reach, type Node } from '../engine/movement';
+import { enterable, floorsOf, roomOf } from '../engine/buildings';
+import { canDeploy, canPlaceObjective, chargePath, access, berths, depth, foesOf, inMines, reach, settleIn, type Node, type Path } from '../engine/movement';
 import { canShoot, carriers, expected, shooters, spellWounds } from '../engine/combat';
 import { actor, counting, placeable, ready, unitOf } from '../engine/game';
 import { canCast, mendable, spare, spellTargets } from '../engine/spells';
@@ -120,15 +121,27 @@ function bestActivation(s: GameState, u: Unit, k: Weights, floor: number, all: O
   for (const rush of quick ? spread(far) : far.slice(0, 1))
     consider(rush.v + (quick ? at(u, rush.n, () => shotValue(s, u, false)) : 0), { t: 'activate', unit: u.id, action: 'rush', to: { x: rush.n.x, y: rush.n.y } });
 
-  // Into a building, at a walk if that is enough.
+  // Into a building or to another floor, at a walk if that is enough.
   s.terrain.forEach((t, i) => {
-    if (t.kind !== 'high' || u.inside !== undefined || dist(t, u.models[0]) > moveOf(u, 'rush') + t.hw + t.hh) return;
+    if (!enterable(t) || dist(t, u.models[0]) > moveOf(u, 'rush') + t.hw + t.hh) return;
+    const mid = roomOf(t), far = (b: Pt[]) => b.reduce((n, p) => n + dist(p, mid), 0), top = floorsOf(t);
+    /** Every way to stand on a floor, those in the middle first, and what the first of them is worth after each action. */
+    const floors = Array.from({ length: top }, (_, floor) => ({ floor, spots: berths(s, u, i, floor).sort((a, b) => far(a) - far(b)), done: false })).filter(f => f.spots.length);
+    const value = (path: Path, shoots: boolean) => within(u, path, () => standValue(s, u, gun, k) + (shoots ? shotValue(s, u, false) : 0)) - here + mines;
     for (const action of ['advance', 'rush'] as const) {
-      const path = enterPath(s, u, i, moveOf(u, action));
-      if (!path) continue;
-      if (path.dangerous) return;
-      const shoots = hasGun && (action === 'advance' || unitHas(u, 'Quick Shot')), last = path.pts[path.pts.length - 1];
-      return consider(within(s, u, i, () => standValue(s, u, gun, k) + (shoots ? shotValue(s, u, false) : 0)) - here + mines, { t: 'activate', unit: u.id, action, to: { x: last.x, y: last.y }, into: i });
+      const shoots = hasGun && (action === 'advance' || unitHas(u, 'Quick Shot'));
+      // Finding the way in is slow, so only for floors that would be better than what there is.
+      const good = floors.filter(({ floor, spots: [b], done }) => !done && value({ pts: b, len: 0, difficult: false, dangerous: false, jumps: [], lanes: b.map(p => [p]), into: i, ...(floor ? { floor } : {}) }, shoots) > best.score);
+      const way = good.length ? access(s, u, i, moveOf(u, action)) : null;
+      if (way) for (const f of good) {
+        let path: Path | null = null;
+        for (const b of f.spots) if ((path = settleIn(s, way, b, f.floor))) break;
+        if (!path) continue;
+        f.done = true;
+        if (path.dangerous) continue;
+        const last = path.pts[path.pts.length - 1];
+        consider(value(path, shoots), { t: 'activate', unit: u.id, action, to: { x: last.x, y: last.y }, into: i, ...(f.floor ? { floor: f.floor } : {}) });
+      }
     }
   });
 

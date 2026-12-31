@@ -44,7 +44,7 @@ Choose one when you start or host a game. A rematch uses the same choice.
 - **Pine ridge**: dark woods and tall rocks around an alien monolith.
 - **Crash site**: a crashed saucer between chemical tanks, empty housing and steel platforms.
 
-Units can climb on containers and platforms, shoot from them and jump between them. Landmarks (rocks, wrecks, tanks and thick walls) and the walls of ruins are solid.
+Units can climb on containers and platforms, shoot from them and jump between them. Going up or down more than 3" at once takes a ladder or stairs. Landmarks (rocks, wrecks, tanks and thick walls) and the walls of ruins are solid.
 
 ## The table
 
@@ -55,7 +55,10 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - Against the AI you deploy your whole team at once: drag units from the shelf, rearrange them freely, then press Confirm. The AI
   deploys after that. With two players, you take turns placing one unit each.
 - First roll for the number of objectives, or pick it. That goes for matches against the AI too.
-- Towers and houses can be entered: choose "Go inside the building", or click it or drag a unit onto it. Leave through a door again.
+- Towers and houses can be entered through doors and windows: click one, or drag a unit onto it. A moving unit stays on its own floor, or
+  goes to the lowest one within reach. The buttons beside it take the stairs or the ladder, and are grey when it can't get there. Next to a
+  building there is one for the ladder to the roof. Move out and back within 4 seconds, and it still goes to the floor you chose.
+- Distances are in inches or centimetres (1" = 2.5 cm), as you like: switch in the main menu, or with "Units" at the left of the table.
 - Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
 - Everything makes a sound, and quiet music plays behind it. The speaker button at the top left turns it all off, and stays that way.
   The button next to it opens a slider for each kind of sound.

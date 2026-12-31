@@ -1,13 +1,16 @@
 import { describe, expect } from 'vitest';
 import { reduce } from '../../src/engine/game';
 import { FLAG, canPlaceObjective, canStand, chargePath, pathTo, reach } from '../../src/engine/movement';
+import { MAX_CLIMB } from '../../src/engine/buildings';
 import { container, landmark } from '../../src/engine/terrain';
 import { levelAt } from '../../src/engine/geometry';
 import { baseRadius } from '../../src/engine/rules';
 import { V, diceLeft, rig, rule, scene, shoot, slab, wounds, type Spec } from '../helpers';
 import type { GameState, Pt, Terrain } from '../../src/engine/types';
 
-const deck = (x: number, y: number, hw: number, hh: number, h: number) => ({ ...slab('high', x, y, hw, hh), h });
+const deck = (x: number, y: number, hw: number, hh: number, h: number) => ({ ...slab('high', x, y, hw, hh), h, ...(h > MAX_CLIMB ? { art: 'storey' } : {}) });
+/** Just as high, but without a ladder. */
+const pillar = (x: number, y: number, hw: number, hh: number, h: number) => ({ ...slab('high', x, y, hw, hh), h });
 /** u0 at `at`, with platforms. Wide ones, so there is no way round. */
 const on = (at: Pt, decks: Terrain[], a: Partial<Spec> = {}) => {
   const s = scene({ p: 0, at, tough: 6, ...a }, { p: 1, at: { x: 40, y: 45 } });
@@ -27,6 +30,26 @@ describe('climbing', () => {
       // Over the top and down the far side.
       expect(len(s, { x: 20, y: 17 }, 16)).toBeCloseTo(7 + h + (h > V('special-move.jump').freeDrop ? h : 0));
     }
+  });
+  rule('house.climb', 'more than 3" at once needs a ladder', v => {
+    expect(MAX_CLIMB).toBe(v.most);
+    const at = { x: 20, y: 10 }, up = { x: 20, y: 14 };
+    expect(len(on(at, [pillar(20, 14, 19, 2, v.most)]), up, 12)).toBeCloseTo(4 + v.most);
+    const s = on(at, [pillar(20, 14, 19, 2, v.most + 0.1)]);
+    expect(pathTo(s, s.units[0], up, 30)).toBeNull();
+    expect(reach(s, s.units[0], 30).some(n => n.x > 1 && n.x < 39 && n.y > 12 && n.y < 16)).toBe(false);
+    // Nor from a lower roof next to it that has a ladder of its own, unless the rest is low enough.
+    for (const [h, ok] of [[2 + v.most, true], [2.5 + v.most, false]] as const)
+      expect(len(on(at, [{ ...deck(20, 14, 19, 2, 2), art: 'storey' }, pillar(20, 18, 19, 2, h)]), { x: 20, y: 18 }, 30) !== null).toBe(ok);
+    // Whoever is up there can't be charged from below, and gets down only by jumping. Flying still works.
+    const foe = scene({ p: 0, at }, { p: 1, at: { x: 20, y: 13 } });
+    foe.terrain = [pillar(20, 14, 19, 2, 4)];
+    expect(chargePath(foe, foe.units[0], foe.units[1], 30)).toBeNull();
+    s.units[0].models[0] = { ...s.units[0].models[0], ...up };
+    expect(len(s, at, 30)).toBeNull();
+    expect(pathTo(s, s.units[0], at, 12)?.jumps).toHaveLength(1);
+    const f = on(at, [pillar(20, 14, 19, 2, 6)], { rules: 'Flying' });
+    expect(pathTo(f, f.units[0], up, 12)?.len).toBeCloseTo(4);
   });
   rule('house.climb', 'storeys that touch cost only the difference', () => {
     const steps = [deck(20, 14.25, 19, 2, 2), deck(20, 18.25, 19, 2, 4), deck(20, 22.25, 19, 2, 6)];

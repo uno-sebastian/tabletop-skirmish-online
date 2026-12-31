@@ -164,7 +164,7 @@ function sheltered(s: GameState, u: Unit): boolean {
   const foe = foesOf(s, u).sort((a, b) => gap(u, a) - gap(u, b))[0];
   const n = u.models.filter(m =>
     inCoverTerrain(s, u, m)
-    || (foe && visiblePoints(foe.models[0], m, baseRadius(u.def), s.terrain, foe.inside, u.inside) <= 2)).length;
+    || (foe && visiblePoints(foe.models[0], m, baseRadius(u.def), s.terrain, foe, u) <= 2)).length;
   return n * 2 > u.models.length;
 }
 

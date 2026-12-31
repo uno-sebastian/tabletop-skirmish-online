@@ -65,6 +65,8 @@ export interface Unit {
   status: 'waiting' | 'reserve' | 'board' | 'dead';
   /** Which piece of terrain it is inside of, by its place in the list. Only buildings can be entered, see `buildings.ts`. */
   inside?: number;
+  /** Which floor of that building, from 0. Left out on the ground floor. */
+  floor?: number;
   activated: boolean;
   shaken: boolean;
   fatigued: boolean;
@@ -183,8 +185,8 @@ export type Action =
   | { t: 'deployed' }
   | { t: 'pass' }
   | { t: 'activate'; unit: string; action: 'hold' }
-  /** With `into`, the unit goes into that building, and `to` doesn't matter. */
-  | { t: 'activate'; unit: string; action: 'advance' | 'rush'; to: Pt; into?: number }
+  /** With `into`, `to` is in that building, on `floor`, or on the ground floor without one. Otherwise it is outside, or on a roof. */
+  | { t: 'activate'; unit: string; action: 'advance' | 'rush'; to: Pt; into?: number; floor?: number }
   | { t: 'activate'; unit: string; action: 'charge'; target: string }
   | { t: 'shoot'; weapon: number; target: string }
   | { t: 'cast'; spell: number; targets: string[]; boost: number }
@@ -198,6 +200,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 13;
+export const STATE_VERSION = 14;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

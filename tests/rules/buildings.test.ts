@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { reduce } from '../../src/engine/game';
-import { berths, doorsOf, enterable } from '../../src/engine/buildings';
-import { chargePath, enterPath, pathTo, reach } from '../../src/engine/movement';
-import { baseRadius } from '../../src/engine/rules';
+import { STAIR, doorsOf, enterable, floorsOf, openingsOf } from '../../src/engine/buildings';
+import { berths, chargePath, enterPath, pathTo, reach } from '../../src/engine/movement';
 import { dist, visiblePoints } from '../../src/engine/geometry';
 import { inCover, targetsFrom } from '../../src/engine/combat';
 import { MAPS } from '../../src/engine/maps';
@@ -15,7 +14,7 @@ import { rig, rule, scene, slab, weapon, type Spec } from '../helpers';
 const hab = (turn = 0): Terrain => ({ ...slab('high', 24, 24, ...(turn % 2 ? [3.28, 2.25] : [2.25, 3.28]) as [number, number]), h: 4, art: 'hab', turn });
 const door = (turn = 0) => doorsOf(hab(turn), [hab(turn)])[0];
 const at = (terrain: Terrain[], ...specs: Spec[]): GameState => Object.assign(scene(...specs), { terrain });
-const go = (s: GameState, unit = 'u0', by: 0 | 1 = 0, action: 'advance' | 'rush' = 'rush') => reduce(s, { t: 'activate', unit, action, to: { x: 0, y: 0 }, into: 0 }, by);
+const go = (s: GameState, unit = 'u0', by: 0 | 1 = 0, action: 'advance' | 'rush' = 'rush', floor = 0) => { const to = enterPath(s, s.units.find(u => u.id === unit)!, 0, action === 'rush' ? 12 : 6, floor)?.pts.at(-1) ?? { x: 24, y: 25.38 }; return reduce(s, { t: 'activate', unit, action, to: { x: to.x, y: to.y }, into: 0, floor }, by); };
 /** The state after u0 has gone in, with u1 to act. */
 const occupied = (...foes: Spec[]) => { const s = go(at([hab()], { p: 0, at: { x: 30, y: 26 }, n: 3 }, ...foes)); expect(s.units[0].inside).toBe(0); return s; };
 
@@ -29,8 +28,9 @@ describe('buildings', () => {
       const terrain = m.build({ rng: seed });
       for (const t of terrain.filter(enterable)) {
         expect(doorsOf(t, terrain).length).toBeGreaterThan(0);
-        const spots = berths(t, 5, 0.5)!;
-        spots.forEach((p, i) => {
+        { const s = at(terrain, { p: 0, at: { x: 1, y: 1 }, n: 5 }); for (let f = 0; f < floorsOf(t); f++) expect(berths(s, s.units[0], terrain.indexOf(t), f).length, `${m.id} ${t.x},${t.y} floor ${f}`).toBeGreaterThan(0); }
+        const s = at(terrain, { p: 0, at: { x: 1, y: 1 }, n: 5 });
+        for (let f = 0; f < floorsOf(t); f++) for (const spots of berths(s, s.units[0], terrain.indexOf(t), f)) spots.forEach((p, i) => {
           expect(Math.abs(p.x - t.x) + 0.5).toBeLessThan(t.hw);
           expect(Math.abs(p.y - t.y) + 0.5).toBeLessThan(t.hh);
           for (const q of spots.slice(i + 1)) expect(dist(p, q)).toBeGreaterThan(1);
@@ -50,27 +50,64 @@ describe('buildings', () => {
     }
     expect(shut).toEqual([]);
   });
-  rule('house.building', 'every model walks in through the door, and the longest way counts', () => {
-    const s = at([hab()], { p: 0, at: { x: 30, y: 26 }, n: 5 }), u = s.units[0], path = enterPath(s, u, 0, 12)!, d = door();
+  rule('house.building', 'every model walks in by itself, and the longest way counts', () => {
+    const s = at([hab()], { p: 0, at: { x: 30, y: 26 }, n: 5 }), u = s.units[0], path = enterPath(s, u, 0, 12)!;
     path.lanes!.forEach((l, i) => {
       expect(l[0]).toEqual({ x: u.models[i].x, y: u.models[i].y });
-      expect(l.some(p => p.x === d.x && p.y === d.y)).toBe(true);
+      expect(openingsOf(hab(), [hab()]).some(o => l.some(p => p.x === o.x && p.y === o.y))).toBe(true);
       expect(l.slice(1).reduce((a, p, k) => a + dist(p, l[k]), 0)).toBeLessThan(path.len + 0.01);
     });
-    expect(enterPath(s, u, 0, path.len - 0.05)).toBeNull();
+    expect(enterPath(s, u, 0, path.len - 0.05, 0, path.pts.at(-1)!)).toBeNull();
     const t = go(s);
     expect(t.units[0].inside).toBe(0);
-    expect(t.units[0].models.map(({ x, y }) => ({ x, y }))).toEqual(berths(hab(), 5, baseRadius(u.def)));
+    expect(t.units[0].models.map(({ x, y }) => ({ x, y }))).toEqual(path.lanes!.map(l => ({ x: l.at(-1)!.x, y: l.at(-1)!.y })));
     expect(t.log.some(l => l.text.endsWith(', into the building'))).toBe(true);
   });
-  rule('house.building', 'from behind, the way goes round to the door', () => {
-    const s = at([hab()], { p: 0, at: { x: 20, y: 25.9 } });
-    expect(enterPath(s, s.units[0], 0, 9)).toBeNull();
-    expect(enterPath(s, s.units[0], 0, 16)!.len).toBeGreaterThan(9);
+  rule('house.window', 'the windows are ways in and out too, at no extra cost', v => {
+    expect(v.sill).toBe(1);
+    const s = at([hab()], { p: 0, at: { x: 20, y: 25.02 } }), path = enterPath(s, s.units[0], 0, 6, 0, { x: 23, y: 25.02 })!;
+    expect(path.len).toBeCloseTo(3);
+    // A window upstairs leads nowhere without something as high behind it.
+    expect(openingsOf(hab(), [hab()]).every(o => o.floor === 0)).toBe(true);
   });
-  rule('house.building', 'one unit at a time, no big models, no other terrain, and an enemy can bar the door', v => {
-    const s = occupied({ p: 1, at: { x: 34, y: 26 } }), foe = s.units[1];
-    expect(enterPath(s, foe, 0, 12)).toBeNull();
+  rule('house.window', 'upstairs they lead to the roof or the room next door', () => {
+    const low = { ...slab('high', 24, 24, 2.25, 2.25), h: 2, art: 'storey' }, tall = { ...slab('high', 28.5, 24, 2.25, 2.25), h: 4, art: 'storey' }, next = { ...slab('high', 33, 24, 2.25, 2.25), h: 4, art: 'storey' };
+    const s = at([tall, low, next], { p: 0, at: { x: 25, y: 24 } }), u = s.units[0];
+    // From one roof through the window onto the floor beside it, without climbing.
+    const path = enterPath(s, u, 0, 6, 1)!;
+    expect(path.len).toBeLessThan(4.5);
+    const t = reduce(s, { t: 'activate', unit: 'u0', action: 'advance', to: { x: path.pts.at(-1)!.x, y: path.pts.at(-1)!.y }, into: 0, floor: 1 }, 0);
+    expect(t.units[0]).toMatchObject({ inside: 0, floor: 1 });
+    expect(pathTo(t, t.units[0], { x: 25, y: 24 }, 6)!.len).toBeLessThan(4.5);
+    expect(enterPath(t, t.units[0], 2, 6, 1)!.len).toBeLessThan(6);
+  });
+  rule('house.stairs', 'floors are 2.8" apart along the stairs, and the ladder to the roof costs its height', v => {
+    expect(STAIR).toBeCloseTo(Math.hypot(v.storey, v.storey));
+    const s = occupied({ p: 1, at: { x: 40, y: 40 } }), u = s.units[0], here = { x: u.models[0].x, y: u.models[0].y };
+    s.turn = 0; u.activated = false;
+    const up = enterPath(s, u, 0, 6, 1, here)!;
+    expect(up.len).toBeCloseTo(STAIR);
+    expect(enterPath(s, u, 0, STAIR - 0.1, 1, here)).toBeNull();
+    for (const floor of [2, -1, 0.5]) expect(enterPath(s, u, 0, 12, floor, here)).toBeNull();
+    const t = reduce(s, { t: 'activate', unit: 'u0', action: 'advance', to: here, into: 0, floor: 1 }, 0);
+    expect(t.units[0]).toMatchObject({ inside: 0, floor: 1 });
+    expect(t.log.some(l => l.text.endsWith(', up the stairs'))).toBe(true);
+    const roof = pathTo(t, t.units[0], { x: 24, y: 25.38 }, 6)!;
+    expect(roof.into).toBeUndefined();
+    expect(roof.len).toBeLessThan(v.storey + 2);
+    expect(pathTo(s, u, { x: 24, y: 25.38 }, 12)!.len).toBeCloseTo(roof.len + STAIR, 0);
+    Object.assign(t, { turn: 0, active: null }); t.units[0].activated = false;
+    const above = reduce(t, { t: 'activate', unit: 'u0', action: 'advance', to: { x: 24, y: 25.38 } }, 0);
+    expect(above.units[0].inside).toBeUndefined();
+    expect(above.units[0].floor).toBeUndefined();
+    expect(enterPath(above, above.units[0], 0, 6, 1)!.len).toBeLessThan(v.storey + 2);
+  });
+  rule('house.building', 'units share a floor if they fit 1" apart, but no big models and no other terrain', v => {
+    const s = at([hab()], { p: 0, at: { x: 30, y: 26 } }, { p: 1, at: { x: 30, y: 23 } }), first = reduce(s, { t: 'activate', unit: 'u0', action: 'rush', to: { x: 22.75, y: 25.5 }, into: 0 }, 0), foe = first.units[1];
+    expect(first.units[0].inside).toBe(0);
+    expect(enterPath(first, foe, 0, 12, 0, { x: 22.75 + v.gap + 0.9, y: 25.5 })).toBeNull();
+    expect(enterPath(first, foe, 0, 12, 0, { x: 22.75 + v.gap + 1.1, y: 25.5 })).not.toBeNull();
+    expect(enterPath(first, foe, 0, 12, 1, { x: 22.75, y: 25.5 })).not.toBeNull();
     for (const [tough, ok] of [[v.tooBig - 1, true], [v.tooBig, false]] as const) {
       const b = at([hab()], { p: 0, at: { x: 30, y: 26 }, tough });
       expect(!!enterPath(b, b.units[0], 0, 12)).toBe(ok);
@@ -78,8 +115,6 @@ describe('buildings', () => {
     const plain = at([{ ...slab('high', 24, 24, 2, 2), h: 2 }], { p: 0, at: { x: 30, y: 24 } });
     expect(() => go(plain)).toThrow();
     for (const into of [-1, 1, 0.5, '0', null]) expect(() => reduce(at([hab()], { p: 0, at: { x: 30, y: 26 } }), { t: 'activate', unit: 'u0', action: 'rush', to: { x: 0, y: 0 }, into: into as number }, 0)).toThrow();
-    const barred = at([hab()], { p: 0, at: { x: 32, y: 26 } }, { p: 1, at: { x: 27.2, y: 25.9 } });
-    expect(enterPath(barred, barred.units[0], 0, 12)).toBeNull();
   });
   rule('house.building', 'whoever is inside sees out on every side and is in cover', () => {
     for (const [x, y] of [[24, 34], [24, 14], [36, 24], [12, 24]]) {
@@ -105,21 +140,19 @@ describe('buildings', () => {
     expect(pathTo(s, s.units[2], { x: 22, y: 28 }, 6)).not.toBeNull();
     expect(pathTo(s, s.units[2], { x: 24, y: 25 }, 12)).not.toBeNull();
   });
-  rule('house.building', 'a unit leaves through the door and lines up again', () => {
+  rule('house.building', 'a unit leaves and lines up again', () => {
     const s = occupied({ p: 1, at: { x: 40, y: 40 } }), u = s.units[0], list = reach(s, u, 6);
     s.turn = 0; u.activated = false;
     expect(list.length).toBeGreaterThan(5);
     for (const n of list.filter((_, i) => i % 3 === 0)) {
       const p = pathTo(s, u, n, 6)!;
       expect(p.len).toBeCloseTo(n.g);
-      expect(p.lanes!.every(l => l[1].x === door().x)).toBe(true);
+      expect(p.lanes!.every(l => l[0].h === 0 && l.at(-1)!.h === undefined)).toBe(true);
     }
-    const to = list[0], t = reduce(s, { t: 'activate', unit: 'u0', action: 'advance', to }, 0);
+    const to = list.find(n => Math.abs(n.x - 24) > 3)!, t = reduce(s, { t: 'activate', unit: 'u0', action: 'advance', to }, 0);
     expect('inside' in t.units[0]).toBe(false);
     expect(t.units[0].models[0]).toMatchObject({ x: to.x, y: to.y });
     expect(t.log.some(l => l.text.endsWith(', out of the building'))).toBe(true);
-    // Not through the wall at the back.
-    expect(pathTo(s, u, { x: 20.5, y: 25 }, 6)).toBeNull();
   });
   rule('house.building', 'nobody inside is pushed, consolidates or slips away', () => {
     const s = at([hab()], { p: 0, at: { x: 30, y: 26 }, q: 6, d: 6, n: 2, rules: 'Hit & Run' }, { p: 1, at: { x: 24, y: 34 }, w: [weapon(24, 1)] }), inside = go(s);

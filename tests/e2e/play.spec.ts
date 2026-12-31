@@ -1257,13 +1257,28 @@ test('a unit goes into a building, is seen in there, and comes out again', async
   await page.getByRole('button', { name: /^Go inside/ }).click();
   await expect(page.locator('.note')).toContainText('into the building');
   expect(await open()).toBe(1);
-  // From there the roof is offered too. A click on the building leads back inside, and a second one confirms.
-  await page.getByRole('button', { name: /^Climb onto the roof/ }).click();
+  // From there it takes the stairs and the ladder, and stays on the same spot. Whatever can't be reached is grey.
+  const go = (name: string) => page.locator('.climbs').getByRole('button', { name }), shot = (n: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }) : null);
+  const [x0, , z0] = await at();
+  await shot('storey-0');
+  await expect(go('Go down')).toHaveCount(0);
+  await go('Go up').click();
+  expect((await at())[1]).toBeCloseTo(2.12, 1);
+  expect(Math.hypot((await at())[0] - x0, (await at())[2] - z0)).toBeLessThan(1.05);
+  await expect(page.locator('.note')).toContainText('floor 2');
+  await expect(go('Go up')).toHaveCount(0);
+  await shot('storey-1');
+  await go('Climb').click();
   expect((await at())[1]).toBeCloseTo(4, 0);
   expect(await open()).toBe(0);
-  await tap(page, 23, 24);
-  await expect(page.locator('.note')).toContainText('into the building');
-  await tap(page, 23, 24);
+  await shot('storey-2');
+  // The roof is remembered, so dragging or clicking around stays up there.
+  await tap(page, 25, 23.5);
+  expect((await at())[1]).toBeCloseTo(4, 0);
+  await go('Go down').click();
+  await go('Go down').click();
+  await expect(go('Go down')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Confirm' }).click();
   await expect.poll(async () => (await state(page)).units[0].inside).toBe(0);
   await expect(page.locator('.tag', { hasText: 'Inside' })).toHaveCount(1);
   expect((await at())[1]).toBeLessThan(0.3);
@@ -1281,5 +1296,108 @@ test('a unit goes into a building, is seen in there, and comes out again', async
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect.poll(async () => 'inside' in (await state(page)).units[0]).toBe(false);
   expect(await open()).toBe(0);
+  clean();
+});
+
+test('only storeys within reach are offered, and the choice is forgotten after leaving', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  const hab = { kind: 'high', x: 24, y: 24, hw: 2.25, hh: 3.28, h: 4, art: 'hab', turn: 0 };
+  await scene(page, { '0-0': [30, 26], '1-0': [24, 8] }, [hab]);
+  const y = () => page.evaluate(() => (window as any).table.minis.get('0-0/0').goal.y), go = (name: string) => page.locator('.climbs').getByRole('button', { name });
+  await tap(page, 30, 26);
+  await page.getByRole('button', { name: /^Advance/ }).click();
+  // Straight in at the door, with too little left for the stairs.
+  await tap(page, 23.5, 25.5);
+  expect(await y()).toBeLessThan(0.3);
+  await expect(go('Go up')).toHaveAttribute('aria-disabled', 'true');
+  await go('Go up').click({ force: true });
+  expect(await y()).toBeLessThan(0.3);
+  await expect(go('Go up')).toHaveAccessibleName(/Not enough movement/);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/grey.png` });
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: /^Rush/ }).click();
+  await tap(page, 23.5, 25.5);
+  await go('Go up').click();
+  expect(await y()).toBeCloseTo(2.12, 1);
+  await tap(page, 30, 28);
+  expect(await y()).toBeLessThan(0.1);
+  await tap(page, 23.5, 25.5);
+  expect(await y()).toBeCloseTo(2.12, 1);
+  await tap(page, 30, 28);
+  await page.waitForTimeout(4200);
+  await tap(page, 23.5, 25.5);
+  expect(await y()).toBeLessThan(0.3);
+  // Beside the wall, the ladder leads straight to the roof.
+  await tap(page, 27.2, 23);
+  await expect(page.locator('.climbs button')).toHaveCount(1);
+  await go('Climb').click();
+  expect(await y()).toBeCloseTo(4, 0);
+  clean();
+});
+
+test('distances can be shown in centimetres, in the menu and during a game', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Measurements: inches/ }).click();
+  await expect(page.getByRole('button', { name: /Measurements: centimetres/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [30, 26], '1-0': [24, 8] });
+  await tap(page, 30, 26);
+  await expect(page.getByRole('button', { name: /^Advance/ })).toContainText('15 cm');
+  await tap(page, 40, 40);
+  await expect(page.locator('body')).not.toContainText(/\d"/);
+  await page.getByRole('button', { name: 'Units: cm' }).click();
+  await expect(page.getByRole('button', { name: 'Units: inches' })).toBeVisible();
+  await tap(page, 30, 26);
+  await expect(page.getByRole('button', { name: /^Advance/ })).toContainText('6"');
+  clean();
+});
+
+test('another floor is offered only if there is room close to the same spot', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [28.5, 26], '0-1': [24, 24] }, [{ kind: 'high', x: 24, y: 24, hw: 2.25, hh: 3.28, h: 4, art: 'hab', turn: 0 }]);
+  const crowd = (at: number[][]) => page.evaluate(at => {
+    const s = structuredClone((window as any).game.state), u = s.units.find((k: any) => k.id === '0-1');
+    Object.assign(u, { inside: 0, floor: 1, models: at.map(([x, y]) => ({ x, y, w: 0 })) });
+    s.seq++;
+    localStorage.setItem('wargame.save.v1', JSON.stringify({ mode: 'hotseat', state: s }));
+  }, at);
+  const up = page.locator('.climbs').getByRole('button', { name: 'Go up' });
+  for (const [at, why] of [[[[23.2, 25.5], [24.8, 25.5], [24, 23.9]], 'No room there'], [[[24, 21.8]], '']] as const) {
+    await crowd(at as unknown as number[][]);
+    await page.reload();
+    await page.getByRole('button', { name: 'Resume game' }).click();
+    await page.locator('.table[data-ready]').waitFor();
+    await tap(page, 28.5, 26);
+    await page.getByRole('button', { name: /^Rush/ }).click();
+    await tap(page, 24, 25.5);
+    if (why) await expect(up).toHaveAccessibleName(new RegExp(why)); else await expect(up).not.toHaveAttribute('aria-disabled', 'true');
+  }
+  clean();
+});
+
+test('a unit too big for the door only knows the roof', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await page.evaluate(() => { (window as any).game.state.units.find((u: any) => u.id === '0-0').def.tough = 6; });
+  await scene(page, { '0-0': [30.5, 24], '1-0': [24, 8] }, [{ kind: 'high', x: 24, y: 24, hw: 2.25, hh: 3.28, h: 4, art: 'hab', turn: 0 }]);
+  const mini = () => page.evaluate(() => { const m = (window as any).table.minis.get('0-0/0'); return [m.goal.y, m.inside]; });
+  await tap(page, 30.5, 24);
+  await page.getByRole('button', { name: /^Rush/ }).click();
+  const at = await page.evaluate(() => (window as any).table.screen({ x: 24, y: 24 }));
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(mini).toEqual([expect.closeTo(4, 0), null]);
+  await expect(page.locator('.climbs button')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(async () => { const u = (await state(page)).units[0]; return [u.activated, u.inside ?? null]; }).toEqual([true, null]);
   clean();
 });

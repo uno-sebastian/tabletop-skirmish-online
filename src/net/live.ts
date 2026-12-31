@@ -19,6 +19,8 @@ export interface Plan {
   act: 'advance' | 'rush' | 'charge' | null;
   /** The building it would go into, by its place in the terrain. */
   into?: number;
+  /** The floor it would go to there, if that isn't the ground floor. */
+  floor?: number;
   /** Who would be charged, or who a spell is aimed at. */
   at: string[];
 }
@@ -73,7 +75,7 @@ export function cleanLive(x: unknown): Live | null {
     const to = m.to && near(m.to.x) && near(m.to.y) ? { x: m.to.x, y: m.to.y } : null;
     return {
       k: 'plan', seq: m.seq, unit: id(m.unit) ? m.unit : null, to, held: m.held === true, bad: m.bad === true,
-      act: ['advance', 'rush', 'charge'].includes(m.act) ? m.act : null, at: Array.isArray(m.at) ? m.at.slice(0, 6).filter(id) : [], ...(whole(m.into, 200) ? { into: m.into } : {}),
+      act: ['advance', 'rush', 'charge'].includes(m.act) ? m.act : null, at: Array.isArray(m.at) ? m.at.slice(0, 6).filter(id) : [], ...(whole(m.into, 200) ? { into: m.into, ...(whole(m.floor, 9) && m.floor ? { floor: m.floor } : {}) } : {}),
     };
   }
   if (!Array.isArray(m.key) || !whole(m.key[0], 1e9) || !whole(m.key[1], 1e4)) return null;
