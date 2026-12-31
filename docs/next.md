@@ -23,7 +23,7 @@ First match, Meridian Wardens against Mire Brood, measured in Chrome with a loca
 
 ## Still to do
 
-1. **M: only the measurement**, then tell the user whether it is worth doing. Don't build it unasked.
+1. **M: the user decides.** It is measured, see below. Don't build it unasked.
 2. **After a push to main:** check that the live site sends the small size. GitHub Pages itself could not be tested before a push. Take the address
    of a `.bin` from the live script, because a build on Windows gives other hashes than GitHub's. It should be the size of the file, 20 to 210 KB:
 
@@ -33,10 +33,19 @@ curl -s -H "Accept-Encoding: gzip" -o /dev/null -w "%{size_download}" <address o
 
 ## M: a compact binary format
 
-Only worth it if phones are slow to start, or if the number of models doubles. Measure first: time `parseObj` for one match on a slow phone or with
-the browser's processor slowed 6 times. If it takes well under half a second after S, skip this.
-For the measurement: open the dev server in Playwright, slow it with `Emulation.setCPUThrottlingRate` at 6, fetch the files of `modelsFor(newGame(...))` for
-each map, and time `parseObj` on them. Time `computeVertexNormals` and `computeBoundingBox` separately, because M would not save those.
+Measured 2026-12-31 on the dev server in Chrome 159, a fresh page each time, three pairs of teams on each of the six maps. All the models of one match together:
+
+| | Processor as it is | Slowed 6 times |
+| --- | --- | --- |
+| `parseObj` now | 89 to 121 ms | 0.7 to 1.1 s |
+| of which normals and box, which M keeps | 11 to 15 ms | 0.1 to 0.15 s |
+| Reading the trial format instead | 4 to 5 ms | 0.03 to 0.04 s |
+
+- So M would save about 0.6 to 0.9 s of work on a phone that slow, and about a quarter of the models' download (1.2 to 1.6 MB becomes 0.9 to 1.2 MB).
+- The work comes in pieces, one for each file, usually at most about 0.13 s when slowed. The time is spread over the download.
+- It misses the limit set for skipping M, which was well under half a second.
+- A faster parser for the same text gives the same result, but only saves about 14 to 24%, so it does not replace M.
+- Slowing a PC 6 times only stands in for a phone. No real phone was tried.
 
 - Format for each model: a short header (counts, offset, scale), positions as 16-bit whole numbers, triangle corners as 16-bit indices. All 77 models
   have fewer than 65,536 points; make the build fail if one ever has more. Then gzip, as in XS.
