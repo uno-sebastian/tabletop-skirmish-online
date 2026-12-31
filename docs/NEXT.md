@@ -1,4 +1,4 @@
-# Next: flags beside the board, units left where they are dropped, smooth dice, then CI timings
+# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, then CI timings
 
 Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
 
@@ -41,6 +41,18 @@ To look into: measure before changing anything. Not investigated yet. Places to 
   of scenery from `Table.props()`.
 - The tray and the table have a renderer each, so the first dice on the table may need their shaders and textures made there. If it only happens the
   first time, that points here, and warming it up beforehand may help.
+
+### 4. The Wilhelm scream, as a rare Easter egg
+
+The user wants it to happen rarely. When and how often is not decided. A suggestion: about 1 in 50 times that a miniature is lost, falls or runs away,
+and at most once a match.
+
+- It is a real recording, while every sound so far is synthesised (`src/ui/sound/recipes.ts`), so the game would get its first sound file. Check the
+  licence at the source first: the original is believed to be on Freesound as CC0, from the USC archive, but that is from memory. Credit it like the
+  models. If the licence isn't clear, make a scream like it in `recipes.ts` instead, and tell the user.
+- It must follow the volume sliders and mute, and be heard only once the loss is shown, so that it gives nothing away.
+- The chance is only for show, so it stays out of `src/engine/` and its dice. Tests need a way to force it, and it must not upset the sound tests.
+- Don't mention it in the README, or it is no Easter egg.
 
 ## CI timings
 
