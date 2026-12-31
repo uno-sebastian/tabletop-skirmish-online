@@ -1172,24 +1172,28 @@ test('each die that lands out of view gets its own small window, clear of the ot
   clean();
 });
 
-test('the enemy rolls in a smaller grey tray, and the player\'s own is as ever', async ({ page }) => {
+test('the enemy rolls in a grey tray, as large as the player\'s own', async ({ page }) => {
   const clean = strict(page, 'throw');
+  await page.addInitScript(() => localStorage.setItem('wargame.panel', 'shut'));
   await meet(page, { '0-0': [24, 30], '1-0': [24, 20] }, [], 0);
   const roll = (p: number) => page.evaluate(p => { void (window as any).tray.roll({ p, dice: [5, 3, 6], need: 4, who: p ? 'Computer rolls' : 'You roll', why: 'A test', text: 'A test', key: [9999, 1], remote: !!p }, !p); }, p);
-  const tray = page.locator('.tray'), wide = async () => (await tray.boundingBox())!.width;
+  const tray = page.locator('.tray'), size = async () => { const b = (await page.locator('.felt').boundingBox())!; return [b.width, b.height, (await tray.boundingBox())!.width]; };
   await roll(0);
   await expect(tray.locator('strong')).toHaveCount(0);
-  const mine = await wide();
+  const mine = await size();
+  // Much larger than the choices it takes the place of.
+  expect(mine[0]).toBeGreaterThan(720);
+  expect(mine[1]).toBeGreaterThan(325);
   await roll(1);
   await expect(tray.locator('strong')).toHaveText('The enemy is rolling');
   await expect(tray).toHaveClass(/foe/);
-  expect(await wide()).toBeLessThan(mine * 0.8);
+  expect(await size()).toEqual(mine);
   // Grey: no channel stands out in the felt.
   const [r, g, b] = await page.evaluate(() => (window as any).tray.felt.color.toArray() as number[]);
   expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(0.03);
   if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/tray-foe.png` }); }
   await roll(0);
-  expect(await wide()).toBe(mine);
+  expect(await size()).toEqual(mine);
   await expect(tray.locator('strong')).toHaveCount(0);
   await expect(tray).not.toHaveClass(/foe/);
   expect(await page.evaluate(() => (window as any).tray.felt.color.getHexString())).toBe('27352f');

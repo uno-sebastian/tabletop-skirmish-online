@@ -113,8 +113,10 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .wide .panel { display: none; } .show-panel { top: 4.4rem; right: .75rem; min-height: 2.2rem; padding: .3rem .7rem; background: var(--glass); } .game:not(.wide) .show-panel { display: none; }
 /* Everything a player is told or asked happens in one place, at the bottom centre of the page: messages, choices, confirming and throwing dice.
    Whatever is new goes in here too. The side panel makes it narrower, but never moves it. */
-.dock { left: 50%; bottom: .75rem; width: min(38rem, 100vw - 1.5rem); translate: -50% 0; z-index: 3; display: grid; gap: .5rem; pointer-events: none; } .dock > * { pointer-events: auto; }
-@media (min-width: 60.01rem) { .game:not(.wide) .dock { width: min(38rem, 100vw - 2 * var(--side) - 3rem); } }
+.dock { --most: 38rem; left: 50%; bottom: .75rem; width: min(var(--most), 100vw - 1.5rem); translate: -50% 0; z-index: 3; display: grid; gap: .5rem; pointer-events: none; } .dock > * { pointer-events: auto; }
+@media (min-width: 60.01rem) { .game:not(.wide) .dock { width: min(var(--most), 100vw - 2 * var(--side) - 3rem); } }
+/* Rolling dice is what the game is about, so the tray gets more room than words do, as far as the height of the window allows. */
+.dock:has(> .tray:not(.rest, [hidden])) { --most: clamp(38rem, 100dvh, 47.5rem); }
 @media (min-width: 60.01rem) and (max-width: 75rem) { .game:not(.wide) .modes { grid-template-columns: 1fr 1fr; } }
 .tray:not(.rest, [hidden]) + .prompt { display: none; }
 .prompt { max-height: 45dvh; overflow: auto; background: var(--glass); border-radius: 6px; padding: .8rem; }
@@ -190,10 +192,10 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .tray { background: #1b1512f5; border-radius: 8px; padding: .5rem .6rem .4rem; border-top: 4px solid var(--fog); }
 .tray.p0, .tray.p1 { border-color: var(--c); } .tray[hidden] { display: none; }
 .tray header { display: flex; align-items: center; gap: .5rem; min-height: 2.6rem; } .tray header p { flex: 1; line-height: 1.2; } .tray header b { font: 600 1.15rem/1.15 var(--head); } .tray header p > span { color: var(--fog); font-size: .9rem; display: block; }
-/* The enemy's is a smaller box, grey but for the dice. */
-.tray.foe:not(.rest) { justify-self: center; width: max(74%, min(100%, 19rem)); background: #303338f7; border: 2px solid #8a8f98; } .foe header strong { display: block; font: 600 1.4rem/1.1 var(--head); color: #e4e6ea; } .foe .wells .good { color: #fff; }
+/* The enemy's is just as large, but grey except for the dice. */
+.tray.foe:not(.rest) { background: #303338f7; border-color: #8a8f98; box-shadow: 0 0 0 2px #8a8f98; } .foe header strong { display: block; font: 600 1.4rem/1.1 var(--head); color: #e4e6ea; } .foe .wells .good { color: #fff; }
 .tray [data-tray=throw] { display: none; } .tray.hand [data-tray=throw] { display: block; }
-.felt { aspect-ratio: 15 / 6.4; position: relative; touch-action: none; user-select: none; } .felt canvas { position: absolute; z-index: 1; max-width: none; pointer-events: none; } .hand .felt.over { cursor: grab; } :root.gripping, .gripping * { cursor: none !important; }
+.felt { aspect-ratio: 15 / 6.83; position: relative; touch-action: none; user-select: none; } .felt canvas { position: absolute; z-index: 1; max-width: none; pointer-events: none; } .hand .felt.over { cursor: grab; } :root.gripping, .gripping * { cursor: none !important; }
 .hint { display: none; position: absolute; z-index: 2; inset: auto 0 8%; text-align: center; color: var(--fog); pointer-events: none; } .hand:not(.held) .hint, .theirs .hint { display: block; }
 .wells { list-style: none; display: grid; grid-template-columns: repeat(6, 1fr); padding: 0 1.2%; } .wells li { text-align: center; color: var(--fog); font: 600 1rem/1.5 var(--head); } .wells b { font-size: 1.25rem; font-weight: 600; } .wells .good { color: var(--go); } .wells span { margin-left: .3rem; }
 /* The rolls so far in a fight, above the tray. */

@@ -114,7 +114,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Never write a tooltip for a game word. `glossary.ts` marks words in anything the page shows, special rules included. To explain a new
   word, add an entry to `src/data/glossary.json`. Put `data-plain` on text that should stay unmarked, such as names people chose.
 - `rolls.ts` matches the wording of log lines. If you reword one in the engine, run `tests/builder/table.test.ts`.
-- The enemy's tray (`.foe`) is smaller, grey but for the dice, and says so on top (`DiceTray.whose`). The player's own looks the same as ever, on purpose. With two players on one device there is no enemy, so both do.
+- The enemy's tray (`.foe`) is grey but for the dice, and says so on top (`DiceTray.whose`). It is as large as the player's own, on purpose: rolling dice is what the game is about, so don't shrink it. While dice are rolled the dock is wider than for the prompt (`--most`). With two players on one device there is no enemy, so both do.
 - Dice can't leave the table or the tray. Going from one to the other, each die keeps its place on the page, its size and its speed (`takeOut`, `bringBack`).
 - A roll is shown above the tray as it fell (`DiceTray.show`) before anything is done with it. `score` and `settle` then mark each die. In a duel they do so blow by blow.
 - Dice that end tilted (`Throw.bad`) show a random number and are thrown again; the engine's roll is what they
