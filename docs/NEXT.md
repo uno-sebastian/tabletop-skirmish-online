@@ -1,23 +1,65 @@
-# Next: use CI's timings to make it a little faster
+# Next: flags beside the board, units left where they are dropped, smooth dice, then CI timings
 
-Updated 2026-12-30. Delete this file once it is done.
+Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
+
+## The user's requests (nothing started)
+
+The pointers come from a quick search, not from working on it. Line numbers may have moved.
+
+### 1. Objective flags start beside the board
+
+Against the AI and against another player, the match opens with all of its flags standing beside the board. Players drag them on, or place them, and
+the AI's are seen to move from the side to their spot.
+
+**Why:** it shows from the start how many objectives there are. It feels like a tabletop and not just an online game. And players follow what the
+other side does: "I just saw them move a token from the side onto the board, that's why there is a flag there."
+
+- The number is already in the state (`objectivesTotal`, rolled in `newGame`), so the flags still beside the board are that minus `objectives.length`.
+  The state shouldn't need a new shape.
+- `table/table.ts`: units not on the board stand on `shelf()`. Flags are drawn by `objective()`, and the one being placed is `Marks.objective`, dragged
+  as `OBJECTIVE`. Leave room for them in `home()` and `cover()`.
+- `game.ts`: `promptHtml` for the `objectives` phase, `onDrag`, `NOT_THERE`. Clicking the glowing area, adjusting and the double click work today and
+  have a test ("objectives: slow clicks only try spots..."). The user said "drag them or place them", so keep them.
+- Online, the plan sent in `net/live.ts` already says where the next objective is held. The AIs place through `official.ts`, with no movement shown.
+- The welcome covers the table at the start, so the flags must be seen once it closes.
+
+### 2. A unit dropped in a wrong place stays there
+
+While arranging an army at the start, a unit put in an improper place slowly goes back to where it was. Instead it should stay where it was dropped,
+with Confirm disabled and "1 unit in improper place" added to the "X units left to place" line.
+
+- `game.ts`: the arranging branch below `onDrag` (about line 1015) only sends `deploy` if `canDeploy` agrees. `arrangeHtml` has the line and the button.
+- The engine must go on refusing such places, also from a guest. So the misplaced units are probably best kept in the view only, not in the state.
+  Then decide what a reload, Undo and "Hold in reserve" do with them, and how to mark them on the table.
+- Moving one unit can make another right or wrong, so check them all again after each move. Word it for several units too.
+
+### 3. A slight lag when dice are first dragged out of the tray
+
+To look into: measure before changing anything. Not investigated yet. Places to look, as guesses only:
+
+- `takeOut` in `table/dice.ts` hands the dice to `table/boarddice.ts`, which then builds the physics (`new Dice(...)`) with every miniature and piece
+  of scenery from `Table.props()`.
+- The tray and the table have a renderer each, so the first dice on the table may need their shaders and textures made there. If it only happens the
+  first time, that points here, and warming it up beforehand may help.
+
+## CI timings
 
 **Goal:** the GitHub Action passes reliably and takes about 3 to 4 minutes, with every test kept.
 
-## Done
+### Done
 
 - GitHub is back, and three runs in a row on `main` passed and were published: 52859774775 (12 minutes, just after the outage), 52862984641 and
   52865317098 (both a little over 4 minutes). The site is up to date with 286ee53.
 - Every message and choice is at the bottom centre, and nothing is shown there while moves play out ("Watch the table" is gone). The rule and its
   exceptions are in the `app-architecture` skill; a test in `tests/e2e/play.spec.ts` fails if a message box is added elsewhere.
 
-## Left
+### Left
 
 1. Make `tests/e2e/times.json` from those three runs. Their times are kept for 7 days, so until 2027-01-06. For each run:
    `gh run download <run> --pattern 'browser-test-times-*' --dir reports/<run>`, then `npm run test:e2e:part -- times reports`, and delete `reports`.
    The file has times from the home computer, and none yet for the four "every message and choice" tests. Expect a modest gain, and don't chase
    perfectly equal parts.
-2. Run `npm test`, delete this file, commit. **Ask before pushing**: a push to `main` publishes the site.
+2. Run `npm test`, delete this part, commit. **Ask before pushing**: a push to `main` publishes the site.
 
 If a run fails, find the cause and fix it. No retries, and no dropped or shortened tests. For the traces: `gh run download <run>`.
 
