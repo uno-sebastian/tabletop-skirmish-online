@@ -1,4 +1,4 @@
-# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, simpler charges, then CI timings
+# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, simpler charges, flags on firm ground, then CI timings
 
 Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
 
@@ -80,6 +80,20 @@ one enemy, and its `activate` action already holds the `target`. The engine and 
 - With the Charge button and no target yet, the list is needed if several enemies are within reach. If there is only one, pick it at once and go
   straight to Confirm. That last part is a suggestion.
 - Keep Confirm: the first click previews, and it prevents misclicks on phones.
+
+### 7. Objective flags stand only where a miniature could
+
+Flags should follow the same physical limits as miniatures, as on a real table. The user saw one in the forest. Nobody puts a marker half on a crate or
+on a raised edge, but it may stand on anything a unit can move to, such as the flat top of a platform or a container.
+
+- Best done together with request 1, as both change how flags are placed.
+- `canPlaceObjective` in `src/engine/` decides where a flag may go. For miniatures it is `restOk`, which refuses a base in the side of a platform. Use the
+  same check with the size of the flag's base, so that the two can't drift apart.
+- Not clear, so ask the user: may a flag stand in woods? Units can move into them, but the forest was their example of what looks wrong. Perhaps the flag
+  only cuts through the plants of the model there, which could also be solved by how it is drawn.
+- It is a rules change: `rules/*.json` (a house rule if OPR says nothing), the engine and a `rule(...)` test together. Both AIs, the glowing area, the
+  text of `NOT_THERE` and guests' actions must all follow it. `tests/rules/maps.test.ts` checks that every map still has room for all objectives.
+- Saved games may hold flags in places that are no longer allowed. They should stay playable.
 
 ## CI timings
 
