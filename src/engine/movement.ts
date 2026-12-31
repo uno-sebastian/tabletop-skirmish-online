@@ -380,6 +380,20 @@ export function chargePath(s: GameState, u: Unit, target: Unit, max: number, jum
       .find(a => { const f = finish(a.n); return segOk(c, f, f); });
     return alt ? describe(s, u, c, finish(alt.n)) : null;
   }
+  /**
+   * Is there a spot beside the target that could do, if the way there were as short as can be? Looking for one is much
+   * quicker than searching for routes, which is wasted if there is none. A jump can be shorter, so this says nothing about those.
+   */
+  const R = rr + CONTACT + 1.5, xs = c.offs.map(o => o.x), ys = c.offs.map(o => o.y), tx = target.models.map(m => m.x), ty = target.models.map(m => m.y);
+  const from = (t: number[], o: number[]) => Math.max(0, Math.floor((Math.min(...t) - Math.max(...o) - R) / STEP));
+  const upTo = (t: number[], o: number[]) => Math.min(BOARD / STEP, Math.ceil((Math.max(...t) - Math.min(...o) + R) / STEP));
+  const hope = (far: number, ok: (n: Node) => Node | null) => {
+    for (let i = from(tx, xs); i <= upTo(tx, xs); i++) for (let j = from(ty, ys); j <= upTo(ty, ys); j++) {
+      const n = { x: i * STEP, y: j * STEP }, g = dist(root, n) - EPS;
+      if (g <= far + EPS && contact(n).d <= 1.5 && ok({ ...n, g, prev: null })) return true;
+    }
+    return false;
+  };
   for (const p of passes(s, u, max, 'any')) {
     if (p.jump && !jumps) break;
     const ok = (n: Node) => {
@@ -388,8 +402,11 @@ export function chargePath(s: GameState, u: Unit, target: Unit, max: number, jum
     };
     const direct = ok(root);
     if (direct) return describe(s, u, c, direct, p.jump);
+    if (!p.jump && !hope(p.max, ok)) continue;
     let best: Node | null = null;
     for (const n of flood(c, root, p, STEP)) {
+      // They come nearest first, so the rest can only be longer.
+      if (best && n.g >= best.g) break;
       if (contact(n).d > 1.5) continue;
       const e = ok(n);
       if (e && (!best || e.g < best.g)) best = e;

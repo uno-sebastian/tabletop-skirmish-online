@@ -6,8 +6,7 @@ All plug into the same `AI` interface, and `npm run sim` measures any two agains
 
 ## Baseline
 
-Official v Tactical was measured in December 2026 with the first three teams, before the nine teams were balanced:
-Official won 33, lost 151, drew 16 (`--games 200 --seed 5`), a 21% score, +/- 6.
+Official v Tactical, measured 31 December 2026 with all nine teams: Official won 49, lost 246, drew 29 (`--games 324 --seed 12`), a 20% score, +/- 4.
 
 The nine teams, measured 31 December 2026 with `--games 648` on seeds 31 and 32 for each AI against itself. Draws count
 half, mirror matches are left out, and each figure is +/- 6.
@@ -35,33 +34,33 @@ stayed: 53.5% over 640 games, though only 51% +/- 5 in 400 later ones.
 
 Results from before this date for an AI against itself counted every game twice, so ignore them.
 
-Difficulty levels, measured 2026-12-30 with `--games 200 --seed 12`:
+Difficulty levels, measured 31 December 2026 with all nine teams and `--games 324 --seed 12`, which plays every pairing equally often:
 
 | Match | Won, lost, drew | Score of the first |
 | --- | --- | --- |
-| Easy v Official | 59, 109, 32 | 38%, +/- 7 |
-| Cautious v Official | 162, 26, 12 | 84%, +/- 5 |
-| Aggressive v Official | 164, 25, 11 | 85%, +/- 5 |
-| Cautious v Tactical | 72, 85, 43 | 47%, +/- 7 |
-| Aggressive v Tactical | 93, 71, 36 | 56%, +/- 7 |
+| Easy v Official | 74, 188, 62 | 32%, +/- 5 |
+| Cautious v Official | 235, 52, 37 | 78%, +/- 4 |
+| Aggressive v Official | 250, 46, 28 | 81%, +/- 4 |
+| Cautious v Tactical | 100, 148, 76 | 43%, +/- 5 |
+| Aggressive v Tactical | 132, 126, 66 | 51%, +/- 5 |
 
-So there are three strengths: Easy, Official, and the other three. Cautious and Aggressive are styles, about as strong as Tactical.
+So there are three strengths: Easy, Official, and the other three. Aggressive is about as strong as Tactical, and Cautious a little weaker.
 
 Easy picks a random unit and kind of move, and deploys, shoots and casts at random. A move still goes to the best place for its kind, so making that
 random too is the next thing to try if Easy must be weaker still.
 
-Tried for Easy: always taking the second or third best move scored 56% against Official. Random moves alone scored 41% (60 games, seed 11), with random
+Tried for Easy, with the first three teams: always taking the second or third best move scored 56% against Official. Random moves alone scored 41% (60 games, seed 11), with random
 targets as well 44%, and with random deployment and spells too 30%.
 
-OPR's challenge bonuses for Official, measured 2026-12-31 with `--games 200 --seed 12` and `--bonus`. Won, lost, drew, and Official's score:
+OPR's challenge bonuses for Official, measured the same way with `--bonus`. Won, lost, drew, and Official's score, +/- 5:
 
 | Bonus | Against plain Official | Against Tactical |
 | --- | --- | --- |
-| None | 50% by definition | 23, 167, 10: 14%, +/- 5 |
-| Extra activations | 85, 85, 30: 50%, +/- 7 | 34, 152, 14: 21%, +/- 6 |
-| When tied | 92, 81, 27: 53%, +/- 7 | 31, 154, 15: 19%, +/- 5 |
-| When behind | 105, 71, 24: 59%, +/- 7 | 35, 139, 26: 24%, +/- 6 |
-| All three | 110, 59, 31: 63%, +/- 7 | 65, 115, 20: 38%, +/- 7 |
+| None | 50% by definition | 49, 246, 29: 20% |
+| Extra activations | 159, 137, 28: 53% | 48, 247, 29: 19% |
+| When tied | 158, 125, 41: 55% | 63, 231, 30: 24% |
+| When behind | 161, 116, 47: 57% | 89, 193, 42: 34% |
+| All three | 191, 96, 37: 65% | 111, 172, 41: 41% |
 
 All three together clearly help, and so does the bonus when behind. Extra activations and the bonus when tied are too close to call on their own.
 Even with everything on, Official stays weaker than Tactical.
@@ -81,7 +80,7 @@ Even with everything on, Official stays weaker than Tactical.
 
 ## Speed
 
-The slowest move is 291 ms (Easy), and 136 to 229 ms for the others, on a desktop with nothing else running: 55 single games, measured on
+The slowest move is 285 ms (Aggressive), and 97 to 216 ms for the others, on a desktop with nothing else running: 55 single games, measured on
 31 December 2026 in a real build. Running the source with `tsx` is slower, because it adds work of its own. The worst are Mire Brood's large,
 fast units looking for a way to charge, as nearly all of the time is route finding. `npm run sim` reports 3 to 4 times that, because it plays 8 games at once.
 
