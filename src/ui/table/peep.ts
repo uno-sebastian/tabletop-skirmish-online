@@ -2,10 +2,10 @@ import { OrthographicCamera, type Scene, type WebGLRenderer } from 'three';
 
 /** A rectangle on the page. */
 export interface Box { left: number; top: number; right: number; bottom: number }
-/** A round window: its middle and its width. */
+/** Something round, such as a window: its middle and its width. */
 export interface Round { x: number; y: number; size: number }
 /** Something worth watching: where it is on the page, whether it can be seen there, and the spot on the table to look down on. */
-export interface Thing { key: string; die: boolean; seen: boolean; at: { x: number; y: number }; look: { x: number; z: number; /** The top of it: whatever is higher is cut away. */ top: number; /** How far around it can be seen, in inches. */ r: number }; color: string }
+export interface Thing { key: string; die: boolean; /** How wide a die is on the page, in pixels. */ wide?: number; seen: boolean; at: { x: number; y: number }; look: { x: number; z: number; /** The top of it: whatever is higher is cut away. */ top: number; /** How far around it can be seen, in inches. */ r: number }; color: string }
 
 /** How wide a window is, in pixels: the most there is, and what is tried for one of several dice. */
 const FULL = 160, SMALL = [100, 76, 56];
@@ -15,6 +15,14 @@ const RIM = 18, STEP = 10;
 const STAY = 0.9, SHUT = 0.2;
 
 const gap = (b: Box, x: number, y: number) => Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom));
+/** How far a die has to stay from the edge of the page and from what covers it, in pixels, to count as seen. */
+const CLEAR = 16;
+/** Can all of a die be seen: `wide` pixels from side to side, with its middle at `at`? Its number may be on any side, so a part is not enough. */
+export const whole = (at: { x: number; y: number }, wide: number, area: Box, hide: Box[]) => {
+  // From the middle to a corner, however it is turned.
+  const r = wide * Math.sqrt(3) / 2 + CLEAR;
+  return at.x - r >= area.left && at.x + r <= area.right && at.y - r >= area.top && at.y + r <= area.bottom && hide.every(b => gap(b, at.x, at.y) >= r);
+};
 /** Does a window here touch neither the edge, nor anything else on the page, nor another window? */
 export const fits = (w: Round, area: Box, blocks: Box[], taken: Round[]) => {
   const r = w.size / 2 + RIM;
@@ -40,7 +48,7 @@ export function place(to: { x: number; y: number }, size: number, area: Box, blo
   }
 }
 
-interface Open extends Round { el: HTMLElement; arrow: HTMLElement; pic: CanvasRenderingContext2D; thing: Thing; /** For how long it hasn't been needed, in seconds. */ idle: number; shut: boolean }
+interface Open extends Round { el: HTMLElement; arrow: HTMLElement; pic: CanvasRenderingContext2D; thing: Thing; /** There was no room for it but over a die. */ tight: boolean; /** For how long it hasn't been needed, in seconds. */ idle: number; shut: boolean }
 
 /**
  * Small round windows at the edge of the page. Each looks straight down on something that moves where the player can't see it,
@@ -48,6 +56,8 @@ interface Open extends Round { el: HTMLElement; arrow: HTMLElement; pic: CanvasR
  */
 export class Peeps {
   private open = new Map<string, Open>();
+  /** Where each die was on the page a moment ago. */
+  private last = new Map<string, { x: number; y: number }>();
   private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 60);
   private el = document.createElement('div');
 
@@ -61,6 +71,10 @@ export class Peeps {
   update(dt: number, things: Thing[], area: Box, blocks: Box[]): boolean {
     let fresh = false;
     const now = new Map(things.map(t => [t.key, t])), dice = things.filter(t => t.die).length;
+    // What can be seen of a die must not be covered. An open window only makes way for one that lies still, or it would hop about.
+    const lying = things.filter(t => t.wide && gap(area, t.at.x, t.at.y) < t.wide).map(t => ({ x: t.at.x, y: t.at.y, size: t.wide! * Math.sqrt(3), key: t.key }));
+    const still = lying.filter(d => { const l = this.last.get(d.key); return l && Math.hypot(l.x - d.x, l.y - d.y) < 0.5; });
+    this.last = new Map(lying.map(d => [d.key, d]));
     for (const [key, o] of this.open) {
       const t = now.get(key);
       if (t) o.thing = t;
@@ -69,29 +83,29 @@ export class Peeps {
       o.shut = o.idle > (o.thing.die || t?.seen ? 0 : STAY);
       o.el.classList.toggle('shut', o.shut);
       const others = [...this.open.values()].filter(k => k !== o);
-      if (o.idle > (o.thing.die || t?.seen ? SHUT : STAY + SHUT) || !fits(o, area, blocks, others)) { o.el.remove(); this.open.delete(key); }
+      if (o.idle > (o.thing.die || t?.seen ? SHUT : STAY + SHUT) || !fits(o, area, blocks, o.tight ? others : [...others, ...still])) { o.el.remove(); this.open.delete(key); }
     }
     for (const t of things) {
       if (t.seen || this.open.has(t.key)) continue;
       const taken = [...this.open.values()], most = Math.min(FULL, (area.right - area.left) * 0.42);
-      for (const size of t.die && dice > 1 ? SMALL : [most, ...SMALL]) {
-        const at = size <= most ? place(t.at, size, area, blocks, taken) : null;
-        if (!at) continue;
-        this.add(t, at);
-        fresh = true;
-        break;
-      }
+      const sizes = (t.die && dice > 1 ? SMALL : [most, ...SMALL]).filter(s => s <= most);
+      const first = (taken: Round[]) => { for (const s of sizes) { const at = place(t.at, s, area, blocks, taken); if (at) return at; } return null; };
+      // On a full page, a window over a die is better than none.
+      const free = first([...taken, ...lying]), at = free ?? first(taken);
+      if (!at) continue;
+      this.add(t, at, !free);
+      fresh = true;
     }
     for (const o of this.open.values()) if (!o.shut) o.arrow.style.rotate = `${Math.atan2(o.thing.at.y - o.y, o.thing.at.x - o.x).toFixed(3)}rad`;
     return fresh;
   }
-  private add(thing: Thing, at: Round) {
+  private add(thing: Thing, at: Round, tight: boolean) {
     const el = document.createElement('div'), arrow = document.createElement('i'), c = document.createElement('canvas'), page = this.el.getBoundingClientRect();
     el.className = 'peep';
     el.style.cssText = `width:${at.size}px;height:${at.size}px;left:${at.x - at.size / 2 - page.left}px;top:${at.y - at.size / 2 - page.top}px;--rim:${thing.color}`;
     el.append(arrow, c);
     this.el.append(el);
-    this.open.set(thing.key, { ...at, el, arrow, pic: c.getContext('2d')!, thing, idle: 0, shut: false });
+    this.open.set(thing.key, { ...at, el, arrow, pic: c.getContext('2d')!, thing, tight, idle: 0, shut: false });
   }
 
   /**

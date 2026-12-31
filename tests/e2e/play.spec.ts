@@ -997,6 +997,51 @@ test('an enemy unit that moves out of view is shown in a round window, and the p
   clean();
 });
 
+test('a die that is only partly in view gets a window too, and one that is all in view does not', async ({ page }) => {
+  const clean = strict(page, 'throw');
+  await meet(page, { '0-0': [40, 42], '1-0': [6, 8] }, [], 0);
+  await closeTo(page, 24, 24);
+  await page.waitForTimeout(300);
+  // Puts a die where its middle is this far below the top of the table, in pixels, and asks how wide it is there.
+  const lay = (down: number) => page.evaluate(async down => {
+    const { table } = window as any, box = table.renderer.domElement.getBoundingClientRect(), p = table.camera.position.clone();
+    let best = 1e9, z = 0;
+    for (let i = -60; i < 48; i += 0.05) { p.set(24, 0.6, i); const y = table.seen(p).y - box.top; if (Math.abs(y - down) < best) { best = Math.abs(y - down); z = i; } }
+    p.set(24, 0.6, z);
+    Object.defineProperty(table.dice, 'thrown', { configurable: true, get: () => [{ position: p, scale: { x: 1.25 } }] });
+    return 1.25 * table.seen(p).k as number;
+  }, down);
+  const wide = await lay(300);
+  await page.waitForTimeout(400);
+  expect(await peeps(page)).toEqual([]);
+  expect(wide).toBeGreaterThan(20);
+  // Its middle is in view, but its far side is not. The window leaves the rest of it free.
+  await lay(14);
+  await expect.poll(async () => (await peeps(page)).map(p => p.key)).toEqual(['die 0']);
+  /** Is there one window, for the first die, that covers no part of this one? */
+  const clear = (i: number) => page.evaluate(i => {
+    const { table } = window as any, d = table.dice.thrown[i], at = table.seen(d.position), l = table.peeps.list;
+    return l.length === 1 && l[0].key === 'die 0' && Math.hypot(l[0].x - at.x, l[0].y - at.y) > l[0].size / 2 + 0.86 * d.scale.x * at.k;
+  }, i);
+  expect(await clear(0)).toBe(true);
+  // One that comes to lie under an open window makes it move.
+  await page.evaluate(() => {
+    const { table } = window as any, w = table.peeps.list[0], cut = table.dice.thrown[0], p = cut.position.clone();
+    // Under its lower edge, so that all of it is in view.
+    const to = { x: w.x, y: w.y + w.size / 2 };
+    let best = 1e9, x = 0, z = 0;
+    for (let i = -20; i < 68; i += 0.5) for (let j = -60; j < 60; j += 0.5) { p.set(i, 0.6, j); const s = table.seen(p), d = Math.hypot(s.x - to.x, s.y - to.y); if (d < best) { best = d; x = i; z = j; } }
+    p.set(x, 0.6, z);
+    const both = [cut, { position: p, scale: { x: 1.25 } }];
+    Object.defineProperty(table.dice, 'thrown', { configurable: true, get: () => both });
+  });
+  await expect.poll(() => clear(1)).toBe(true);
+  expect(await clear(0)).toBe(true);
+  await lay(300);
+  await expect(page.locator('.peep')).toHaveCount(0);
+  clean();
+});
+
 test('each die that lands out of view gets its own small window, clear of the others and of the choices', async ({ page }) => {
   const clean = strict(page, 'throw');
   await meet(page, { '0-0': [40, 42], '1-0': [6, 8] }, [], 0);

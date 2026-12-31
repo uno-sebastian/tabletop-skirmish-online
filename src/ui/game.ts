@@ -697,7 +697,8 @@ export class GameView {
   private covers() {
     const boxes = (sel: string) => [...this.root.querySelectorAll<HTMLElement>(sel)].map(e => e.getBoundingClientRect()).filter(b => b.width && b.height);
     const hide = boxes('.dock > :not(.away, .ponder), .panel');
-    return { hide, block: [...hide, ...boxes('.dock > :is(.away, .ponder), .bar > *, .tools > *, .show-panel, .notes > *, .mixer, .peek')] };
+    const over = [...hide, ...boxes('.bar > *')];
+    return { hide, over, block: [...over, ...boxes('.dock > :is(.away, .ponder), .tools > *, .show-panel, .notes > *, .mixer, .peek')] };
   }
   private rest() { if (!this.playing && !this.intro && !this.telling) this.idle.splice(0).forEach(f => f()); }
 
