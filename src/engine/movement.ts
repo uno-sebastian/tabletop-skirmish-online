@@ -65,7 +65,12 @@ function segOk(c: Ctx, a: Pt, b: Pt): boolean {
     const p = { x: a.x + o.x, y: a.y + o.y }, q = { x: b.x + o.x, y: b.y + o.y };
     if (!inBoard(q, c.r - EPS)) return false;
     for (const t of c.blocks) if (close(p, q, t, c.r) && segTerrain(p, q, t) < c.r - EPS) return false;
-    for (const m of c.bodies) if (segPt(p, q, m) < m.d) return false;
+    for (const m of c.bodies) {
+      // Most are nowhere near, which a box shows sooner.
+      const d = m.d + EPS;
+      if (Math.min(p.x, q.x) - d > m.x || Math.max(p.x, q.x) + d < m.x || Math.min(p.y, q.y) - d > m.y || Math.max(p.y, q.y) + d < m.y) continue;
+      if (segPt(p, q, m) < m.d) return false;
+    }
   }
   return true;
 }
@@ -100,6 +105,17 @@ const GAP_SLACK = 0.1;
 const met: { t: Terrain; from: number; to: number }[] = [];
 const FLAT = { cost: 0, skip: 0, dice: 0, fall: 0 };
 
+/** What going from one height to another costs. A long drop is a roll instead when jumping, noted in `out`. */
+function climb(from: number, to: number, jump: boolean, out: { dice: number; fall: number }): number {
+  if (to > from) return to - from;
+  const h = from - to;
+  if (h <= FREE_DROP) return 0;
+  if (!jump) return h;
+  out.dice = Math.max(out.dice, Math.ceil(h));
+  out.fall = Math.max(out.fall, h);
+  return 0;
+}
+
 /**
  * The vertical part of a straight step: movement it costs, distance that doesn't count because it
  * is jumped, and the roll needed. Climbing costs the height, up or down. Only a jump may drop
@@ -125,11 +141,6 @@ function vertical(c: Ctx, a: Pt, b: Pt, jump: boolean): { cost: number; skip: nu
       met.push({ t, from: x[0], to: x[1] });
       for (; i && met[i - 1].from > met[i].from; i--) [met[i - 1], met[i]] = [met[i], met[i - 1]];
     }
-    const down = (h: number) => {
-      if (h <= FREE_DROP) return;
-      if (jump) { out.dice = Math.max(out.dice, Math.ceil(h)); out.fall = Math.max(out.fall, h); } else cost += h;
-    };
-    const go = (h: number) => { if (h > level) cost += h - level; else down(level - h); level = h; };
     for (const m of met) {
       const g = (m.from - edge) * len;
       if (level && g > FREE_GAP) {
@@ -138,12 +149,13 @@ function vertical(c: Ctx, a: Pt, b: Pt, jump: boolean): { cost: number; skip: nu
           skip = g;
           out.dice = Math.max(out.dice, Math.ceil(g - GAP_SLACK));
           out.fall = Math.max(out.fall, level);
-        } else go(0);
+        } else { cost += climb(level, 0, jump, out); level = 0; }
       }
-      go(m.t.h!);
+      cost += climb(level, m.t.h!, jump, out);
+      level = m.t.h!;
       edge = m.to;
     }
-    if (level && !c.high.some(t => ptInside(q, t))) go(0);
+    if (level && !c.high.some(t => ptInside(q, t))) cost += climb(level, 0, jump, out);
     out.cost = Math.max(out.cost, cost);
     out.skip = Math.min(out.skip, skip);
   }
@@ -229,8 +241,8 @@ function flood(c: Ctx, start: Pt, pass: Pass, step: number): readonly Node[] {
 
 function search(c: Ctx, start: Pt, pass: Pass, step: number): Node[] {
   const W = Math.round(BOARD / step) + 1;
-  const best = new Map<number, number>();
-  const done = new Set<number>();
+  const best = new Float64Array(W * W).fill(Infinity);
+  const done = new Uint8Array(W * W);
   const out: Node[] = [];
   const heap = new Heap();
   const root: Node = { x: start.x, y: start.y, g: 0, prev: null };
@@ -238,15 +250,17 @@ function search(c: Ctx, start: Pt, pass: Pass, step: number): Node[] {
   const tryEdge = (from: Node, i: number, j: number) => {
     if (i < 0 || j < 0 || i >= W || j >= W) return;
     const k = j * W + i;
-    if (done.has(k)) return;
+    if (done[k]) return;
     const p = { x: i * step, y: j * step };
     // Any-angle: prefer linking straight to the parent when that line is clear.
     for (const via of from.prev ? [from.prev, from] : [from]) {
-      if (via.g + dist(via, p) - (pass.jump ? MAX_JUMP : 0) > pass.max + EPS) continue;
+      // The least it could cost, before looking at heights.
+      const least = via.g + dist(via, p) - (pass.jump ? MAX_JUMP : 0);
+      if (least > pass.max + EPS || least >= best[k] - EPS) continue;
       const g = via.g + spend(c, via, p, pass.jump);
-      if (g > pass.max + EPS || g >= (best.get(k) ?? Infinity) - EPS) continue;
+      if (g > pass.max + EPS || g >= best[k] - EPS) continue;
       if (!ok(via, p)) continue;
-      best.set(k, g);
+      best[k] = g;
       heap.push({ ...p, g, prev: via });
       break;
     }
@@ -258,8 +272,8 @@ function search(c: Ctx, start: Pt, pass: Pass, step: number): Node[] {
   for (const i of [si, si + 1]) for (const j of [sj, sj + 1]) tryEdge(root, i, j);
   for (let n = heap.pop(); n; n = heap.pop()) {
     const i = Math.round(n.x / step), j = Math.round(n.y / step), k = j * W + i;
-    if (done.has(k)) continue;
-    done.add(k);
+    if (done[k]) continue;
+    done[k] = 1;
     out.push(n);
     spread(n, i, j);
   }
