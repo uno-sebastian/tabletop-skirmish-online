@@ -1,4 +1,4 @@
-# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, then CI timings
+# Next: flags beside the board, units left where they are dropped, smooth dice, a scream, whose roll it is, then CI timings
 
 Updated 2026-12-30. Delete each part once it is done, and this file with the last one.
 
@@ -53,6 +53,20 @@ and at most once a match.
 - It must follow the volume sliders and mute, and be heard only once the loss is shown, so that it gives nothing away.
 - The chance is only for show, so it stays out of `src/engine/` and its dice. Tests need a way to force it, and it must not upset the sound tests.
 - Don't mention it in the README, or it is no Easter egg.
+
+### 5. The dice tray shows whose roll it is
+
+When the enemy rolls, the tray should look clearly different from when the player has to roll. The user's ideas: fade the tray's colours, give it the
+enemy's colours, or make it look like a separate box. In their words: "the ui emphasizes that the enemy is rolling in the dice box. okay, now you need
+to roll in the dice box".
+
+- Today only the thin top border has the side's colour (`.tray.p0`, `.tray.p1` in `style.css`), besides the dice and the words in the header.
+  `.tray` also gets `hand` while dice wait for the player, and `theirs` for the other player's dice. Check when each is set in `table/dice.ts`.
+- A suggestion: the enemy's roll tints the whole tray in their colour, a little dimmed, with their name in the header. The player's turn to roll is
+  bright, with "Your roll" and a short highlight. Show the user a picture of two or three looks before building one.
+- Players choose their colours, so don't rely on colour alone. With two players on one device there is no enemy: say whose roll it is by name.
+- It stays at the bottom centre, like everything a player is told or asked. "Separate" is about its look, not its place.
+- A block roll follows a hit roll at once, so the change from one side to the other must be easy to see within a fight too.
 
 ## CI timings
 
