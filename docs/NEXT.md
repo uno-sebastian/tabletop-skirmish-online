@@ -1,6 +1,6 @@
 # Next: finish the three new teams (branch `three-teams`)
 
-Written 2026-12-30. Work in the worktree `.claude/worktrees/three-teams`. Not merged and not pushed: ask first. Delete this section once it is done.
+Written 2026-12-30. Work in the worktree `.claude/worktrees/three-teams`. Pushed to GitHub as a branch, not merged: ask before merging or pushing to `main`. Delete this section once it is done.
 The part below, about slow browser tests, is handled on another branch (`faster-ci-tests`): leave it alone here.
 
 The user asked for three more teams "and their correct ai, powers/magic/features", on a new branch from `main`.
