@@ -125,12 +125,13 @@ test('climbing up goes straight up the wall, rung by rung', async ({ page }) => 
 for (const on of [true, false]) test(`a loss ${on ? 'can come with a scream, once' : 'usually comes without a scream'}`, async ({ page }) => {
   const clean = strict(page, 'auto');
   if (on) await page.addInitScript(() => localStorage.setItem('wargame.test.scream', 'on'));
-  await meet(page, { '0-0': [24, 30], '1-1': [24, 20], '1-0': [44, 4] }, [], 0);
+  await meet(page, { '0-0': [24, 30], '1-1': [24, 20], '1-0': [44, 4] }, [6, 6, 6, 6, 6, 1, 1, 1, 1], 0);
   await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
+  // The first die is for the shooter being unpredictable. Then one hit for each of the four, and none is blocked.
   await page.evaluate(() => {
     const g = (window as any).game, unit = (id: string) => g.state.units.find((u: any) => u.id === id);
     unit('0-0').def.quality = 2;
-    unit('0-0').def.weapons = [{ name: 'Test Rifle', range: 24, attacks: 12, rules: [{ n: 'AP', v: 6 }] }];
+    unit('0-0').def.weapons = [{ name: 'Test Rifle', range: 24, attacks: 4, rules: [{ n: 'AP', v: 6 }] }];
     unit('1-1').def.tough = 1;
     g.send({ t: 'activate', unit: '0-0', action: 'hold' });
     g.send({ t: 'shoot', weapon: 0, target: '1-1' });

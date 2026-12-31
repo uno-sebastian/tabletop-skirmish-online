@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
 
 /**
  * Fails the test on any page error. Dice and movement are shown instantly unless `dice` says otherwise, so tests
@@ -10,6 +10,12 @@ export function strict(page: Page, dice: 'off' | 'auto' | 'throw' = 'off') {
   page.on('pageerror', e => errors.push(e.message));
   return () => expect(errors).toEqual([]);
 }
+
+/**
+ * Closes every page a test opened by itself. Playwright only closes the one it hands out, and the others would go on drawing
+ * their tables behind the tests that follow, which made those several times slower in CI.
+ */
+export const tidy = async ({ browser }: { browser: Browser }) => { await Promise.all(browser.contexts().map(c => c.close())); };
 
 /** Makes this page play its own side with the official AI, through the same session the buttons use. */
 export const autoplay = (page: Page) => page.evaluate(async () => {
