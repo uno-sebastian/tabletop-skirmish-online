@@ -181,6 +181,13 @@ export function heightMap(file: string): HeightMap | null {
   return m;
 }
 
+/** The text of a model. The published ones are gzipped, see `vite.config.ts`, unless the server or the browser has unpacked them already. */
+export async function unpack(r: Response): Promise<string> {
+  const b = await r.arrayBuffer(), [x, y] = new Uint8Array(b);
+  if (x !== 0x1f || y !== 0x8b) return new TextDecoder().decode(b);
+  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+
 let loading: Promise<void> | null = null;
 /** Fetches every model once. Never rejects: a file that fails is left out. */
 export function loadModels(): Promise<void> {
@@ -190,7 +197,7 @@ export function loadModels(): Promise<void> {
     if (!url) return;
     try {
       const r = await fetch(url);
-      if (r.ok) raw.set(f, parseObj(await r.text()));
+      if (r.ok) raw.set(f, parseObj(await unpack(r)));
     } catch (e) { console.warn(`Could not load ${f}`, e); }
   })).then(() => {});
 }

@@ -1,11 +1,13 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { build, type Rollup } from 'vite';
 import { describe, expect, test } from 'vitest';
 import { AIS } from '../../src/ai';
 import { playMatch } from '../../src/ai/match';
 import { MINIS, OLD_MINIS } from '../../src/data/minis';
 import { cleanTeam } from '../../src/data/storage';
 import { BUILTIN } from '../../src/data/teams';
-import { containerOf } from '../../src/ui/table/assets';
+import { containerOf, unpack } from '../../src/ui/table/assets';
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
 import { tops } from '../../src/ui/table/tops';
 import { DECK, LANDMARKS, PINES, RUINS, TOWERS, container, isContainer, makeTerrain, wallsOf } from '../../src/engine/terrain';
@@ -100,6 +102,24 @@ describe('miniatures', () => {
     const clean = (mini: unknown, paint: unknown) => cleanTeam({ name: 't', units: [{ ...u, mini, paint }] })!.units[0];
     expect(clean('krogg', 'moss')).toMatchObject({ mini: 'krogg', paint: 'moss' });
     for (const bad of ['constructor', '../x', 5, null, ['krogg']]) { expect(clean(bad, bad)).not.toHaveProperty('mini'); expect(clean(bad, bad)).not.toHaveProperty('paint'); }
+  });
+});
+
+describe('the published models', () => {
+  test('are gzipped, and the game reads them the same as the files here', async () => {
+    const all = globSync('src/models/**/*.obj'), out = (await build({ logLevel: 'silent', build: { write: false, sourcemap: false } }) as Rollup.RollupOutput).output;
+    const packed = out.filter(o => o.type === 'asset' && o.fileName.endsWith('.bin')) as Rollup.OutputAsset[];
+    expect(packed.length).toBe(all.length);
+    expect(out.filter(o => o.fileName.endsWith('.obj'))).toEqual([]);
+    const code = out.map(o => (o.type === 'chunk' ? o.code : '')).join('');
+    for (const f of all) {
+      const a = packed.find(o => o.names.includes(`${basename(f, '.obj')}.bin`))!, bytes = new Uint8Array(a.source as Uint8Array<ArrayBuffer>), text = readFileSync(f, 'utf8');
+      expect(bytes.length, f).toBeLessThan(text.length / 2);
+      expect(code, f).toContain(basename(a.fileName));
+      expect(await unpack(new Response(bytes)) === text, f).toBe(true);
+      // Some servers, and the dev server, send them unpacked.
+      expect(await unpack(new Response(text)) === text, f).toBe(true);
+    }
   });
 });
 
