@@ -65,6 +65,16 @@ describe('climbing', () => {
     expect(canPlaceObjective(s, { x: FLAG - 0.05, y: 24 })).toBe(false);
     expect(canPlaceObjective(s, { x: FLAG + 0.05, y: 24 })).toBe(true);
   });
+  rule('house.flag-woods', 'an objective stays clear of woods, and a unit need not', () => {
+    const s = on({ x: 20, y: 8 }, [{ ...slab('woods', 20, 24, 3, 3), round: true }]);
+    for (const [x, fine] of [[20, false], [23 + FLAG - 0.05, false], [23 + FLAG + 0.05, true]] as const) {
+      expect(canPlaceObjective(s, { x, y: 24 }), `at ${x}`).toBe(fine);
+      expect(canStand(s, s.units[0], { x, y: 24 }), `at ${x}`).toBe(true);
+    }
+    // Other rough ground is fine.
+    s.terrain = [slab('rubble', 20, 24, 3, 3)];
+    expect(canPlaceObjective(s, { x: 20, y: 24 })).toBe(true);
+  });
   rule('house.edge', 'nothing is put down inside the side of a platform', () => {
     const s = on({ x: 20, y: 8 }, [deck(20, 14, 3, 1, 2)]), u = s.units[0], r = 0.98;
     for (const [y, fine] of [[13 - r - 0.05, true], [13 - r + 0.05, false], [12.95, false], [13.05, true], [15.05, false]] as const) {

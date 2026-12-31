@@ -206,7 +206,7 @@ describe('setting up', () => {
   };
   rule('solo.objectives', 'centre of one of the squares when free', v => {
     const s = newGame([mire, cinder], ['A', 'B'], 4);
-    s.terrain = s.terrain.filter(t => t.kind !== 'block');
+    s.terrain = s.terrain.filter(t => t.kind !== 'block' && t.kind !== 'woods');
     const seen = new Set<string>();
     for (let i = 0; i < 60; i++) {
       s.seq = i;

@@ -6,10 +6,9 @@ Updated 2026-12-30. Delete each part once it is done, and this file with the las
 
 Requests 1, 2, 6, 7, 8 and 9 are done on the branch `next-requests`: flags start beside the board, glide, and stand only where a miniature could; misplaced
 units stay where they are dropped; a charge with a target only asks to confirm; messages are in the battle log. The branch is neither pushed nor merged.
-All 419 unit tests passed. All 67 browser tests passed, one of them (deploying against the AI) only after its own steps were corrected, in a run of its own.
+All 420 unit tests and all 67 browser tests passed. "Dice thrown over the battlefield are seen..." failed once while both suites ran at the same time, and passed 4 times alone.
 
-**Open question about flags (from request 7):** may a flag stand in woods? Units can, but a flag in the forest was the user's example of what looks wrong.
-Today it may. Ask, then either refuse woods in `canPlaceObjective` (with `house.edge` in `rules/house.json` and its test) or change how it is drawn.
+Flags may not stand in woods either: the user decided that on 2026-12-30 (`house.flag-woods`).
 
 ## The user's requests (not started, except for measuring 3)
 
@@ -98,6 +97,17 @@ aren't out of the loop.
   The AI's moves probably count as well: ask.
 - Messages and choices belong at the bottom centre. This window is an exception, as it points at a place: add it to the list in the `app-architecture`
   skill, and mind the test in `play.spec.ts`.
+
+### 14. A subtle sound when it is your turn to roll
+
+Noted on 2026-12-30, to be done later. "Your turn" has a sound and a sign on screen. When the player has to roll, there should be a sound too: a different
+one, and subtle.
+
+- Goes well with request 5, which makes the same moment visible in the tray.
+- `callTurn` in `game.ts` plays `turn`. The dice wait for the player when `DiceTray.roll` is called with `manual`, and again after tilted dice (stage `redo`
+  back to `hand`): decide whether that second time needs the sound.
+- A new recipe in `sound/recipes.ts`, with its `LEVEL` and a group in `levels.ts`. A fight has several rolls, so it must not get tiresome. With two players
+  on one device every roll is thrown by hand: decide whether it should sound for each.
 
 ## CI timings
 

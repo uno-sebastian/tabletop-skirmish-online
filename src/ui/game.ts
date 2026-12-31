@@ -100,7 +100,7 @@ const TELL = 66;
 interface Held { unit: string; to: Pt; bad: string }
 
 const TITLE = document.title;
-const NOT_THERE = 'Objectives go in the glowing area: outside both deployment zones, over 9" apart, and only where a miniature could stand: not in a wall or half against something high.';
+const NOT_THERE = 'Objectives go in the glowing area: outside both deployment zones, over 9" apart, and only where a miniature could stand: not in a wall or half against something high. Woods are out too.';
 
 export class GameView {
   private sel: string | null = null;

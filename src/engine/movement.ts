@@ -454,6 +454,7 @@ export function canDeploy(s: GameState, u: Unit, to: Pt): boolean {
 export const FLAG = 0.85;
 export function canPlaceObjective(s: GameState, to: Pt): boolean {
   return to.y > ZONE && to.y < BOARD - ZONE && s.objectives.every(o => dist(o, to) > 9)
+    && s.terrain.every(t => t.kind !== 'woods' || segTerrain(to, to, t) >= FLAG)
     && fits(to, FLAG, solids(s.terrain), s.terrain.filter(t => t.kind === 'high'));
 }
 
