@@ -124,7 +124,8 @@ describe('climbing', () => {
     expect(len(s, { x: 20, y: 17 }, 12)!).toBeLessThan(7 + tall);
   });
   rule('house.climb', 'charging someone above costs the climb', () => {
-    const s = scene({ p: 0, at: { x: 20, y: 10 } }, { p: 1, at: { x: 20, y: 16 } });
+    // Far enough from the edge for the charger to stand on the roof too.
+    const s = scene({ p: 0, at: { x: 20, y: 10 } }, { p: 1, at: { x: 20, y: 16.5 } });
     const flat = chargePath(s, s.units[0], s.units[1], 12)!.len;
     s.terrain = [deck(20, 17, 19, 2, tall)];
     expect(chargePath(s, s.units[0], s.units[1], 12)!.len).toBeCloseTo(flat + tall);

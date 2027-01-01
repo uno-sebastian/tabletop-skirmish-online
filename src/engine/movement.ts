@@ -2,7 +2,7 @@ import { BOARD, ZONE, other, type GameState, type Player, type Pt, type Terrain,
 import { baseRadius, unitHas } from './rules';
 import { crossing, dist, formation, gap, inBoard, levelAt, ptInside, segCrosses, segPt, segTerrain } from './geometry';
 import { solids } from './terrain';
-import { LEVEL, MAX_CLIMB, STAIR, TOO_BIG, doorsOf, enterable, flight, floorsOf, hasLadder, openingsOf, roomOf, stairsOf, WINDING, type Door, type Opening } from './buildings';
+import { LEVEL, MAX_CLIMB, STAIR, TOO_BIG, doorsOf, enterable, flight, floorsOf, hasLadder, openingsOf, roomOf, stairsOf, storeysApart, WINDING, type Door, type Opening } from './buildings';
 
 /**
  * Units move as a rigid formation anchored on models[0]. Routes are found on a half-inch
@@ -366,7 +366,10 @@ export function pathTo(s: GameState, u: Unit, to: Pt, max: number, jumps = true)
   return null;
 }
 
-/** Straight step from an anchor into contact along the closest pair of models. `up` is any height left between them. A target at a `door` is on the ground. */
+/**
+ * Straight step from an anchor into contact along the closest pair of models. `up` is any height left between them, which is too much if
+ * one of them stands on a building: nobody fights from one storey to another. A target at a `door` is on the ground.
+ */
 function touch(c: Ctx, target: Unit, n: Pt, door = false): Pt & { d: number; up: number } {
   const rr = c.r + baseRadius(target.def);
   let best = { d: Infinity, x: n.x, y: n.y }, pair: [Pt, Pt] | null = null;
@@ -375,20 +378,21 @@ function touch(c: Ctx, target: Unit, n: Pt, door = false): Pt & { d: number; up:
     const full = Math.hypot(m.x - ax, m.y - ay), d = Math.max(0, full - rr - CONTACT);
     if (d < best.d) { best = { d, x: n.x + ((m.x - ax) / full) * d, y: n.y + ((m.y - ay) / full) * d }; pair = [o, m]; }
   }
-  if (!c.high.length || c.fly || !pair) return { ...best, up: 0 };
-  const end = { x: best.x + pair[0].x, y: best.y + pair[0].y }, there = door ? 0 : levelAt(pair[1], c.high), here = levelAt(end, c.high), top = there > here ? pair[1] : end;
-  return { ...best, up: climb(here, there, c.high.some(t => t.h === Math.max(here, there) && hasLadder(t) && ptInside(top, t)), false, { dice: 0, fall: 0 }) };
+  if (!c.high.length || !pair || door) return { ...best, up: 0 };
+  const end = { x: best.x + pair[0].x, y: best.y + pair[0].y };
+  if (storeysApart(end, pair[1], c.high)) return { ...best, up: Infinity };
+  return { ...best, up: c.fly ? 0 : climb(levelAt(end, c.high), levelAt(pair[1], c.high), false, false, { dice: 0, fall: 0 }) };
 }
 
 /**
  * Shortest route that ends in base contact with the target. The AIs never jump, so they skip looking for it. A unit in a building
- * is charged on its own floor if there is room beside it, and otherwise at a door, on the stairs, or through the hatch in the roof.
+ * is charged on its own floor, or at a door if it is on the ground floor and has no room beside it.
  */
 export function chargePath(s: GameState, u: Unit, target: Unit, max: number, jumps = true): Path | null {
   if (gap(u, target) > max + (jumps ? MAX_JUMP : 0)) return null;
   if (target.inside === undefined) {
     if (u.inside === undefined) return chargeTo(s, u, target, max, jumps);
-    return leaveCharge(s, u, target, max) ?? hatch(s, u, target, u, max);
+    return leaveCharge(s, u, target, max);
   }
   const i = target.inside, b = s.terrain[i], r = baseRadius(target.def), g = target.floor ?? 0;
   const inside = chargeIn(s, u, target, max);
@@ -397,7 +401,7 @@ export function chargePath(s: GameState, u: Unit, target: Unit, max: number, jum
     const door = shortest(doorsOf(b, s.terrain).map(k => chargeTo(s, u, { ...target, models: [{ x: k.x - k.nx * r, y: k.y - k.ny * r, w: 0 }] }, max, jumps, b)));
     if (door) return door;
   }
-  return hatch(s, u, target, target, max);
+  return null;
 }
 const shortest = (list: (Path | null)[]) => list.reduce((a, b) => (b && (!a || b.len < a.len) ? b : a), null);
 
@@ -420,7 +424,7 @@ function chargeTo(s: GameState, u: Unit, target: Unit, max: number, jumps: boole
     const alt = flyNodes(c, root, max, STEP)
       .map(n => ({ n, k: contact(n).d })).filter(a => a.k <= STEP && a.n.g + a.k <= max)
       .sort((a, b) => a.n.g + a.k - b.n.g - b.k)
-      .find(a => { const f = finish(a.n); return segOk(c, f, f) && clear(f); });
+      .find(a => { const f = finish(a.n); return f.g <= max && segOk(c, f, f) && clear(f); });
     return alt ? describe(s, u, c, finish(alt.n)) : null;
   }
   /**
@@ -700,7 +704,7 @@ function leaveSpots(s: GameState, u: Unit, max: number, ground: Ground, step: nu
   }
   return [...seen.values()];
 }
-/** Out of a building and into an enemy. */
+/** Out of a building and into an enemy, also up the ladder to its roof. */
 function leaveCharge(s: GameState, u: Unit, target: Unit, max: number): Path | null {
   const c = linedUp(s, u, target), R = 3 + c.r + baseRadius(target.def), spots: (Pt & { up: number })[] = [];
   const lo = (a: number[], o: number[]) => Math.floor((Math.min(...a) - Math.max(...o) - R) / STEP), hi = (a: number[], o: number[]) => Math.ceil((Math.max(...a) - Math.min(...o) + R) / STEP);
@@ -709,6 +713,8 @@ function leaveCharge(s: GameState, u: Unit, target: Unit, max: number): Path | n
     const k = touch(c, target, { x: i * STEP, y: j * STEP });
     if (k.d <= 1.5 && segOk(c, k, k)) spots.push(k);
   }
+  const up = shortest(spots.filter(k => !k.up).map(k => roofPath(s, u, c.offs, k, max)));
+  if (up) return up;
   for (const e of exits(s, u, max, 'any', target)) {
     let best: { ways: Node[]; len: number } | null = null;
     for (const k of spots) {
@@ -733,22 +739,6 @@ function chargeIn(s: GameState, u: Unit, target: Unit, max: number): Path | null
   }
   return best;
 }
-/** Fighting from one storey to the next, when there is no room beside the target: on the stairs, or through the hatch in the roof of the building that `room` is in. */
-function hatch(s: GameState, u: Unit, target: Unit, room: Unit, max: number): Path | null {
-  const i = room.inside!, b = s.terrain[i], top = floorsOf(b), on = (x: Unit) => (x.inside === i ? floorAt(x) : x.inside === undefined && x.models.every(m => ptInside(m, b) && levelAt(m, s.terrain) === b.h) ? top : -9);
-  const from = on(u), to = on(target), a = u.models[0], step = Math.max(from, to) === top ? LEVEL : STAIR;
-  if (to < 0) return null;
-  // Right there already.
-  if (Math.abs(from - to) === 1 && step <= max) {
-    const lanes = u.models.map((m): Step[] => { const p = { x: m.x, y: m.y, ...(from < top ? { h: from * LEVEL } : {}) }; return [p, { ...p }]; });
-    return { pts: lanes[0], len: step, difficult: false, dangerous: false, jumps: [], ...(from < top ? { lanes, into: i, ...(from ? { floor: from } : {}) } : { pts: [{ x: a.x, y: a.y }, { x: a.x, y: a.y }] }) };
-  }
-  const way = access(s, u, i, max - STAIR);
-  let best: Path | null = null;
-  if (way) for (const f of [to - 1, to + 1]) if (f >= 0 && f < top) for (const at of berths(s, u, i, f)) { const p = settleIn(s, way, at, f); if (p && (!best || p.len < best.len)) best = p; }
-  return best && { ...best, len: best.len + STAIR };
-}
-
 /** Can the unit stand at `to`, ignoring how it got there? */
 export function canStand(s: GameState, u: Unit, to: Pt): boolean {
   const c = context(s, u);

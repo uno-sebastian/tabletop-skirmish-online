@@ -424,11 +424,11 @@ function strike(s: GameState, u: Unit, t: Unit, charging: boolean, which: Which)
     .filter(e => isMelee(e.w) && !u.spent.includes(e.i))
     .filter(e => which === 'all' || has(e.w, 'Counter') === (which === 'counter'))
     .sort(deadlyFirst);
-  if (list.length && which !== 'rest') ravage(s, u, t, strikers(u, t, !charging));
+  if (list.length && which !== 'rest') ravage(s, u, t, strikers(s, u, t, !charging));
   const wild = list.length && t.status === 'board' ? rollWild(s, u, true) : null;
   for (const { w, i } of list) {
     if (t.status !== 'board' || u.status !== 'board') return;
-    const n = Math.min(carriers(u, w), strikers(u, t, !charging));
+    const n = Math.min(carriers(u, w), strikers(s, u, t, !charging));
     if (!n) continue;
     if (has(w, 'Limited')) u.spent.push(i);
     const before = t.hurt;
@@ -444,7 +444,7 @@ function startMelee(s: GameState, u: Unit, t: Unit) {
   const act = s.active!;
   act.stage = 'melee';
   act.melee = [u.id, t.id];
-  impact(s, u, t, strikers(u, t, false));
+  impact(s, u, t, strikers(s, u, t, false));
   // Counter weapons go first, but only if their owner is fresh.
   const countered = t.status === 'board' && !t.fatigued && !t.shaken && hasStrikes(t, 'counter');
   if (countered) {
