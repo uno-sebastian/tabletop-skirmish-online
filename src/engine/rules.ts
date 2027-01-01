@@ -42,6 +42,7 @@ export const RULES: Record<string, RuleInfo> = {
   'Melee Slayer': { on: 'unit', text: 'AP(+2) when charging units with Tough 9 or more.' },
   Mend: { on: 'unit', text: 'Before attacking, heals D3 wounds on a friendly model with Tough within 3".' },
   'No Retreat': { on: 'unit', text: 'Passes failed morale tests, but takes a wound for each 1-3 on a die per wound it has left.' },
+  'Melee Shrouding': { on: 'unit', text: 'Until it moves each round, chargers reach 2" less far to it, but never under 6".' },
   'Piercing Charge': { on: 'unit', text: 'AP(+1) when charging.' },
   'Piercing Marksman': { on: 'unit', text: 'AP(+1) when shooting from over 9" away.' },
   Precise: { on: 'unit', text: '+1 to hit.' },
@@ -49,6 +50,7 @@ export const RULES: Record<string, RuleInfo> = {
   Protected: { on: 'unit', text: 'Ignores each wound on a 6.' },
   Quick: { on: 'unit', text: 'Advances, rushes and charges 2" further.' },
   'Quick Shot': { on: 'unit', text: 'Can shoot after rushing.' },
+  'Ranged Shrouding': { on: 'unit', text: 'Until it moves each round, guns reach 4" less far to it, but never under 6".' },
   'Rapid Advance': { on: 'unit', text: 'Advances 4" further.' },
   'Rapid Rush': { on: 'unit', text: 'Rushes 6" further.' },
   Ravage: { on: 'unit', x: true, text: 'Before its melee attacks, rolls X dice per model; each 6 is a wound. Not while fatigued.' },
@@ -56,6 +58,7 @@ export const RULES: Record<string, RuleInfo> = {
   Retaliate: { on: 'unit', x: true, text: 'Attackers take X hits for each wound they cause it in melee.' },
   Screened: { on: 'unit', text: 'Until it moves each round, shooters and chargers get -1 to hit it.' },
   Shielded: { on: 'unit', text: '+1 to defense rolls, except against spells.' },
+  Shrouded: { on: 'unit', text: 'Until it moves each round, guns reach 4" less far to it and chargers 2" less, but never under 6".' },
   Slayer: { on: 'unit', text: 'AP(+2) against Tough 9 or more when charging, or when holding and shooting.' },
   'Spell Resistance': { on: 'unit', text: 'Ignores wounds from spells on a 2+ and others on a 6.' },
   Steadfast: { on: 'unit', text: 'If Shaken when a round starts, recovers on a 4+.' },
@@ -157,6 +160,12 @@ export function moveLimit(d: HasRules, a: Move): number {
 /** The same for a unit in play, including spells on it. */
 export const moveOf = (u: Unit, a: Move) =>
   moveLimit({ rules: [...u.def.rules, ...u.boons.filter(b => !has(u.def, b.n))] }, a);
+
+/** How far a weapon or a charge reaches when it is aimed at `t`. Shrouding shortens it, but not to less than 6". */
+export function rangeOn(range: number, t: Unit, charge = false): number {
+  if (t.moved || range <= 6 || !(unitHas(t, 'Shrouded') || unitHas(t, charge ? 'Melee Shrouding' : 'Ranged Shrouding'))) return range;
+  return Math.max(6, range - (charge ? 2 : 4));
+}
 
 export const woundsLeft = (u: Unit) =>
   u.models.reduce((a, m) => a + u.def.tough - m.w, 0);

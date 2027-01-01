@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { reduce } from '../../src/engine/game';
 import { ALIASES, RULES, moveLimit } from '../../src/engine/rules';
-import { canDeploy } from '../../src/engine/movement';
+import { canDeploy, chargePath } from '../../src/engine/movement';
 import { expected } from '../../src/engine/combat';
 import { parseRules } from '../../src/data/points';
 import { V, charge, hold, rig, rule, scene, shoot, slab, strikeBack, weapon, wounds, type Spec } from '../helpers';
@@ -106,6 +106,38 @@ describe('piercing', () => {
   rule('army.Versatile Expert', 'takes the better bonus', v => {
     needs(5 - v.hit, { q: 5, rules: 'Versatile Expert' }, { d: 5 }); // Accuracy helps a poor shot more.
     blocks(2 + v.ap, { q: 2, rules: 'Versatile Expert' }, { d: 2 }, 2); // A Quality 2+ unit can't hit better.
+  });
+});
+
+describe('shrouding', () => {
+  /** Can a 24" gun, a 7" gun or a 5" gun hit it from this far, and can it be charged? */
+  const shot = (r: string, range: number, gap: number, moved = false) => {
+    const s = scene({ p: 0, at: { x: 10, y: 10 }, w: [weapon(range, 1)] }, { p: 1, at: { x: 10, y: 11 + gap }, rules: r });
+    s.units[1].moved = moved;
+    return hold(s).active?.stage === 'shoot';
+  };
+  const charged = (r: string, gap: number, mine = '', moved = false) => {
+    const s = scene({ p: 0, at: { x: 10, y: 10 }, rules: mine }, { p: 1, at: { x: 10, y: 11 + gap }, rules: r });
+    s.units[1].moved = moved;
+    return !!chargePath(s, s.units[0], s.units[1], moveLimit(s.units[0].def, 'charge'));
+  };
+  const walk = V('action.charge').move, slow = walk - V('special.Slow').rush;
+  for (const id of ['army.Ranged Shrouding', 'army.Shrouded']) test(`${id} shortens guns until it moves`, () => {
+    const v = V(id), r = id.slice(5);
+    expect([shot(r, 24, 24 - v.range - 0.1), shot(r, 24, 24 - v.range + 0.1), shot(r, 24, 23.9, true)]).toEqual([true, false, true]);
+    expect([shot(r, 7, v.least - 0.1), shot(r, 7, v.least + 0.1)], 'never under 6 inches').toEqual([true, false]);
+    expect([shot(r, 5, 4.9), shot(r, 5, 5.1)], 'a shorter gun stays as it is').toEqual([true, false]);
+  });
+  for (const id of ['army.Melee Shrouding', 'army.Shrouded']) test(`${id} shortens charges until it moves`, () => {
+    const v = V(id), r = id.slice(5);
+    expect([charged(r, walk - v.charge - 0.1), charged(r, walk - v.charge + 0.1), charged(r, walk - 0.1, '', true)]).toEqual([true, false, true]);
+    expect([charged(r, v.least - 0.1, 'Slow'), charged(r, Math.max(v.least, slow - v.charge) + 0.1, 'Slow')]).toEqual([true, false]);
+  });
+  rule('army.Ranged Shrouding', 'does nothing against charges', () => expect(charged('Ranged Shrouding', walk - 0.1)).toBe(true));
+  rule('army.Melee Shrouding', 'does nothing against guns', () => expect(shot('Melee Shrouding', 24, 23.9)).toBe(true));
+  rule('army.Shrouded', 'the engine refuses the charge too', v => {
+    const s = scene({ p: 0, at: { x: 10, y: 10 } }, { p: 1, at: { x: 10, y: 11 + walk - v.charge + 0.1 }, rules: 'Shrouded' });
+    expect(() => reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0)).toThrow('Out of charge reach');
   });
 });
 

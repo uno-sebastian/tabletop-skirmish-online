@@ -1,7 +1,7 @@
 # Backlog
 
 - **Dawnward Vigil balance.** It still wins a little too often with the Official AI (61%), see `docs/ai-roadmap.md`.
-- **Auras**, Shrouding, free moves, Takedown and the rarer army book rules, marked `missing` in `rules/army.json`.
+- **Auras**, free moves, Takedown and the rarer army book rules, marked `missing` in `rules/army.json`.
 - **AIs that jump** between platforms.
 - **Splitting Blast hits.** The official rules let the defender choose, and the game does it by itself. Only if it is wanted: it was
   discussed on 2026-12-30 and not asked for.
