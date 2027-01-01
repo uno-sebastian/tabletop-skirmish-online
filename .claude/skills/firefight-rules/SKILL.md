@@ -46,6 +46,7 @@ catches rolls that never happened. Always test both sides of a limit, such as 9.
    `rules/army.json` in our own words. If it only renames an existing rule, add it to `ALIASES` in `rules.ts` instead and stop.
 2. Add it to `RULES` in `src/engine/rules.ts`. That makes it appear in tooltips and the team builder.
 3. Implement it. To-hit and Defense changes go in `profile()` in `combat.ts`; movement in `moveLimit()` or `passes()`.
+   Rules about the closest target use `near` there, and must be listed in `closeHunter`.
 4. Update `expected()` in `combat.ts`, or both AIs will misjudge it.
 5. Give it a price in `src/data/points.ts`. If spells may give it, add it to `BOONS`.
 6. Write the test. `coverage.test.ts` fails until you do.

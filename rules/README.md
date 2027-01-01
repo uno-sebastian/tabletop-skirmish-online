@@ -6,7 +6,7 @@ These files are what the code and tests are checked against, so nobody has to re
 | --- | --- |
 | `core.json` | Core Rules v3.6.1 |
 | `solo.json` | Solo & Co-Op Rules v3.6.0, which the default AI follows |
-| `army.json` | About 50 common special rules from the official army books, and the main ones still missing |
+| `army.json` | About 60 common special rules from the official army books, and the main ones still missing |
 | `house.json` | Decisions of our own where the official rules leave a gap |
 
 Each rule is one line, so `grep` finds a whole rule at once:

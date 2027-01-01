@@ -4,6 +4,8 @@
     {"id": "army.Agile", "name": "Agile", "page": 0, "status": "implemented", "values": {"advance": 1, "rush": 2}, "text": "+1 inch on Advance, +2 on Rush and Charge."},
     {"id": "army.Bad Shot", "name": "Bad Shot", "page": 0, "status": "implemented", "values": {"hit": 1}, "text": "-1 to hit when shooting."},
     {"id": "army.Bravery", "name": "Bravery", "page": 0, "status": "implemented", "values": {"morale": 1}, "text": "+1 to morale tests.", "note": "Our name. The books only have this as an aura or a spell effect."},
+    {"id": "army.Brutal", "name": "Brutal", "page": 0, "status": "implemented", "values": {"extraHits": 1}, "text": "When shooting or charging the closest valid target, each natural 6 to hit is 1 extra hit, which doesn't count as a 6.", "note": "Valid for shooting means this weapon has range and sight to it. Valid for charging means it could be reached. Equally close enemies all count as the closest."},
+    {"id": "army.Brutal Gunner", "name": "Brutal Gunner", "page": 0, "status": "implemented", "values": {"extraHits": 1}, "text": "As Brutal, only when shooting."},
     {"id": "army.Dodge", "name": "Dodge", "page": 0, "status": "implemented", "values": {"hit": 1}, "text": "Enemies get -1 to hit in melee against it, unless it is Fatigued."},
     {"id": "army.Evasive", "name": "Evasive", "page": 0, "status": "implemented", "values": {"hit": 1}, "text": "Enemies get -1 to hit it with any attack."},
     {"id": "army.Exposed", "name": "Exposed", "page": 0, "status": "implemented", "values": {"defense": 1}, "text": "-1 to Defense rolls.", "note": "Our name, used by spells."},
@@ -20,6 +22,7 @@
     {"id": "army.No Retreat", "name": "No Retreat", "page": 0, "status": "implemented", "values": {"woundOn": 3}, "text": "A failed morale test counts as passed. Then rolls a die per wound the unit has left, and each 1-3 is a wound that can't be ignored."},
     {"id": "army.Piercing Charge", "name": "Piercing Charge", "page": 0, "status": "implemented", "values": {"ap": 1}, "text": "AP(+1) when charging."},
     {"id": "army.Piercing Marksman", "name": "Piercing Marksman", "page": 0, "status": "implemented", "values": {"beyond": 9, "ap": 1}, "text": "AP(+1) when shooting from over 9 inches away."},
+    {"id": "army.Piercing Warrior", "name": "Piercing Warrior", "page": 0, "status": "implemented", "values": {"ap": 1}, "text": "AP(+1) when shooting or charging the closest valid target."},
     {"id": "army.Precise", "name": "Precise", "page": 0, "status": "implemented", "values": {"hit": 1}, "text": "+1 to hit with every attack."},
     {"id": "army.Predator", "name": "Predator", "page": 0, "status": "implemented", "values": {}, "text": "Each natural 6 to hit gives one more attack with that weapon. Those attacks give no more."},
     {"id": "army.Protected", "name": "Protected", "page": 0, "status": "implemented", "values": {"ignoreOn": 6}, "text": "Ignores each wound on a 6+."},
@@ -40,6 +43,8 @@
     {"id": "army.Unpredictable Shooter", "name": "Unpredictable Shooter", "page": 0, "status": "implemented", "values": {"apUpTo": 3}, "text": "As Unpredictable, only when shooting."},
     {"id": "army.Valiant", "name": "Valiant", "page": 0, "status": "implemented", "values": {"morale": 1}, "text": "+1 to morale tests until it moves in an activation that round."},
     {"id": "army.Versatile Expert", "name": "Versatile Expert", "page": 0, "status": "simplified", "values": {"ap": 1, "hit": 1}, "text": "On activation, picks AP(+1) or +1 to hit for its attacks.", "note": "The game picks the better one for each attack, so the player is never asked."},
+    {"id": "army.Versatile Warrior", "name": "Versatile Warrior", "page": 0, "status": "simplified", "values": {"ap": 1, "hit": 1}, "text": "On activation, picks AP(+1) or +1 to hit for its attacks on the closest valid target when shooting or charging.", "note": "The game picks the better one for each attack, as for Versatile Expert."},
+    {"id": "army.Violent", "name": "Violent", "page": 0, "status": "implemented", "values": {"extraWounds": 1}, "text": "When shooting or charging the closest valid target, each natural 1 to block is 1 extra wound."},
     {"id": "army.Wavering", "name": "Wavering", "page": 0, "status": "implemented", "values": {"morale": 1}, "text": "-1 to morale tests.", "note": "Our name, used by spells."},
     {"id": "army.Decimate", "name": "Decimate", "page": 0, "status": "implemented", "values": {}, "text": "Units above half strength re-roll natural 6s to block."},
     {"id": "army.Destructive", "name": "Destructive", "page": 0, "status": "implemented", "values": {"ap": 1}, "text": "AP(+1) against units above half strength."},
@@ -56,6 +61,6 @@
     {"id": "army.Takedown", "name": "Takedown", "page": 0, "status": "missing", "values": {}, "text": "Picks out one model in a unit.", "note": "Units here have identical models, so there is nobody to pick out."},
     {"id": "army.Free moves", "name": "Free moves", "page": 0, "status": "missing", "values": {}, "text": "Bounding, Nimble and Teleport move a unit before or after its normal move.", "note": "Needs a second move step."},
     {"id": "army.Shrouding", "name": "Shrouding", "page": 0, "status": "missing", "values": {}, "text": "Shortens the range of enemies who shoot or charge the unit.", "note": "Needs ranges that depend on the target."},
-    {"id": "army.Closest target", "name": "Closest target", "page": 0, "status": "missing", "values": {}, "text": "Brutal, Violent and Versatile Warrior only work on the closest valid target.", "note": "About 300 rarer rules are also missing. Add them as teams need them."}
+    {"id": "army.Rarer rules", "name": "Rarer rules", "page": 0, "status": "missing", "values": {}, "text": "About 300 more rules that only one or a few books use, such as the Enhanced versions of others.", "note": "Add them as teams need them."}
   ]
 }
