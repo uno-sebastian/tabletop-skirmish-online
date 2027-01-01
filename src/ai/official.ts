@@ -1,5 +1,5 @@
 import { BOARD, ZONE, type Action, type GameState, type Objective, type Player, type Pt, type Unit, type Weapon } from '../engine/types';
-import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
+import { ambusher, armed, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
 import { dist, formation, gap, gapTo, ptInside, segTerrain, visiblePoints } from '../engine/geometry';
 import {
   canDeploy, canPlaceObjective, chargePath, depth, foesOf, isDifficult, reach, type Ground, type Path,
@@ -204,7 +204,7 @@ export function decide(s: GameState, u: Unit): Decision {
 
   // solo.special.Indirect, solo.special.Relentless
   const inRange = (w: Weapon, i: number) => isRanged(w) && !u.spent.includes(i) && foesOf(s, u).some(t => shooters(s, u, w, t, true) > 0);
-  if (u.def.weapons.some((w, i) => (has(w, 'Indirect') || unitHas(u, 'Relentless')) && inRange(w, i))) return { step: 'hold', action: hold };
+  if (u.def.weapons.some((w, i) => (has(armed(u, w, false), 'Indirect') || unitHas(u, 'Relentless')) && inRange(w, i))) return { step: 'hold', action: hold };
 
   const advance = (p: Pt): Action => ({ t: 'activate', unit: id, action: 'advance', to: { x: p.x, y: p.y } });
   const rush = (p: Pt): Action => ({ t: 'activate', unit: id, action: 'rush', to: { x: p.x, y: p.y } });

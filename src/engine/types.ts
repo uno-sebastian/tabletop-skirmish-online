@@ -22,10 +22,15 @@ export interface UnitDef {
   points: number;
   rules: Rule[];
   weapons: Weapon[];
+  /** Auras it has, see `AURAS`, and which other units of its team each was picked for, by `id`. */
+  auras?: { n: string; to: string[] }[];
   /** Which miniature and paint scheme stand for it on the table, see `src/data/minis.ts`. Looks only. */
   mini?: string;
   paint?: string;
 }
+
+/** What a unit has from an aura: a unit rule, or with `on` a rule for its weapons. `from` is the unit with the aura. */
+export interface Gift extends Rule { on?: 'melee' | 'shooting'; from: string }
 
 /** A spell either hits enemies or gives units a rule until its next use (see `BOONS`). */
 export interface Spell {
@@ -84,6 +89,8 @@ export interface Unit {
   tokens: number;
   /** Rules from spells, each lost after its next use. */
   boons: { n: string; used?: boolean }[];
+  /** Rules from auras, its own included. */
+  auras: Gift[];
 }
 
 /** `block` is anything solid: landmarks such as rocks, and the walls of ruins, see `wallsOf`. */
@@ -219,6 +226,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 16;
+export const STATE_VERSION = 17;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);
