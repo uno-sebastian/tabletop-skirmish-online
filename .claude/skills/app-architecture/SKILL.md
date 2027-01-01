@@ -143,6 +143,8 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
   three. Each model walks by itself, so such a `Path` has `lanes`, and its steps have a height `h` while inside. `standing` puts a unit
   somewhere else, inside or out: use it instead of shifting models. Pass whole units on to `visiblePoints`, so that it knows their floors.
   `Scenery.open` cuts the building open above the floor to look at.
+- Outside, a unit moves as one formation. Where that doesn't fit or goes a long way round, `singly` walks its models one by one, and the `Path` has `lanes` too.
+  `reach`, `pathTo` and `chargeTo` all do this. `narrows` finds the gaps where it could help, because these searches are slow: time the AIs after changing them.
 - Units can also be deployed on a floor: `bays` lists the spots, `deployAt` checks one, and `canDeploy` is only for the ground and roofs. The AIs don't use this.
 - Which floor a move goes to is up to `ui/game.ts`: `storeyFor` picks it, `changeStorey` is what the buttons beside the unit do, and `climbs` lists those buttons.
   While deploying, `settle` and `restorey` do the same without a route. In an army that is being arranged each step is played at once, so the buttons belong to the unit put down last (`placed`).

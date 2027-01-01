@@ -87,6 +87,7 @@ Units can climb on containers and platforms, shoot from them and jump between th
   it out in the tray.
 - Every miniature that is removed gets a slide of its own, and so does the end of the match. Click to close a slide early.
 - A unit that routs isn't destroyed but runs away: its miniatures hop off the slide, and then off the table.
+- Units keep their formation, but go through narrow gaps one by one: if one base fits through, the whole unit does.
 - Walls of ruins that still stand stop movement and sight. Doors, windows and gaps don't stop sight, and low rubble is stepped over.
 - Dotted words explain themselves: point at one, or click or tap it to keep its box open. Words inside a box open another on top, up
   to five. On a touch screen, hold a word that sits on a button. Tapping terrain explains it too.

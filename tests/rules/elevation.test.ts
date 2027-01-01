@@ -2,7 +2,7 @@ import { describe, expect } from 'vitest';
 import { newGame, reduce } from '../../src/engine/game';
 import { MAPS } from '../../src/engine/maps';
 import { BUILTIN } from '../../src/data/teams';
-import { FLAG, canPlaceObjective, canStand, chargePath, pathTo, reach } from '../../src/engine/movement';
+import { FLAG, canPlaceObjective, canStand, chargePath, DETOUR, pathTo, reach } from '../../src/engine/movement';
 import { MAX_CLIMB } from '../../src/engine/buildings';
 import { container, landmark } from '../../src/engine/terrain';
 import { formation, levelAt } from '../../src/engine/geometry';
@@ -145,9 +145,10 @@ describe('climbing', () => {
       if (!canStand(s, u, at)) continue;
       for (const n of reach(s, u, 12, 'clear').filter((_, i) => i % 41 === 0)) {
         const p = pathTo(s, u, n, 12)!;
-        expect(p.len).toBeLessThanOrEqual(n.g + 1e-6);
+        // Only to stay in formation it goes a little farther than its models would one by one.
+        expect(p.len).toBeLessThanOrEqual(n.g + (n.prev ? 0 : DETOUR) + 1e-6);
         // More movement than it needs doesn't send it another way.
-        expect(pathTo(s, u, n, 16)!.len).toBeLessThanOrEqual(p.len + 1e-6);
+        expect(pathTo(s, u, n, 16)!.len).toBeLessThanOrEqual(p.len + (p.lanes ? DETOUR : 0) + 1e-6);
       }
     }
   });

@@ -1505,3 +1505,34 @@ test('a unit too big for the door only knows the roof', async ({ page }) => {
   await expect.poll(async () => { const u = (await state(page)).units[0]; return [u.activated, u.inside ?? null]; }).toEqual([true, null]);
   clean();
 });
+
+test('a unit that is too wide for a gap goes through it one by one', async ({ page }) => {
+  const clean = strict(page, process.env.SHOTS ? 'auto' : 'off');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  // A rock and a wall 1.5" apart, woods beside them, and five models in front.
+  const wall = { kind: 'block', hw: 0.48, hh: 2.17, h: 2.17, art: 'wall', turn: 1 };
+  await scene(page, { '0-0': [23.5, 27], '1-0': [44, 4] }, [
+    { kind: 'block', x: 21.5, y: 23.5, hw: 1.7, hh: 1.7, h: 3.28, round: true, art: 'robot', turn: 0 },
+    { ...wall, x: 25.18, y: 23.5 }, { ...wall, x: 25.18, y: 27.84 }, { ...wall, x: 25.18, y: 19.16 },
+    { kind: 'woods', x: 17.3, y: 24, hw: 2.5, hh: 2.5, round: true, art: 'pine' },
+  ]);
+  await page.evaluate(() => {
+    const k = 'wargame.save.v1', g = JSON.parse(localStorage.getItem(k)!), u = g.state.units.find((u: any) => u.id === '0-0');
+    Object.assign(u.def, { models: 5, tough: 1, rules: [] });
+    u.models = [[0, 0], [1, 0], [0.5, 0.866], [-0.5, 0.866], [-1, 0]].map(([x, y]) => ({ x: 22.5 + x * 1.2, y: 27.5 + y * 1.2, w: 0 }));
+    localStorage.setItem(k, JSON.stringify(g));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  const shot = (n: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }) : null);
+  await shot('gap-0');
+  await drag(page, [22.5, 27.5], [22.5, 19]);
+  await expect(page.locator('.note')).toContainText('Rush');
+  for (let i = 0; i < 4; i++) { await shot(`gap-walk-${i}`); if (process.env.SHOTS) await page.waitForTimeout(350); }
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(async () => (await state(page)).units[0].models.every((m: any) => m.y < 21.5)).toBe(true);
+  clean();
+});

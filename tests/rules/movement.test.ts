@@ -22,10 +22,26 @@ const can = (s: GameState, to: Pt, max: number) => pathTo(s, s.units[0], to, max
  * every model at every step. Returns what is wrong, or null.
  */
 function walk(s: GameState, u: Unit, path: Path, max: number): string | null {
+  if (!path.lanes) return walkOne(s, u, path, max);
+  // One by one: every model has to get there by its own way, to its own place, and the longest way counts.
+  const a = u.models[0], end = path.lanes[0].at(-1)!;
+  let longest = 0;
+  for (const [i, pts] of path.lanes.entries()) {
+    const m = u.models[i], from = pts[0], to = pts.at(-1)!, len = pts.slice(1).reduce((n, q, k) => n + Math.hypot(q.x - pts[k].x, q.y - pts[k].y), 0);
+    if (Math.hypot(from.x - m.x, from.y - m.y) > 0.001) return `model ${i} starts elsewhere`;
+    if (Math.hypot(to.x - end.x - m.x + a.x, to.y - end.y - m.y + a.y) > 0.001) return `model ${i} ends out of formation`;
+    longest = Math.max(longest, len);
+    // What the others claim is only an upper limit for this one.
+    const bad = walkOne(s, { ...u, models: [m] }, { ...path, pts, lanes: undefined }, max, true);
+    if (bad) return `model ${i} ${bad}`;
+  }
+  return path.len < longest - 0.01 ? `claims ${path.len} but is ${longest}` : null;
+}
+function walkOne(s: GameState, u: Unit, path: Path, max: number, oneOfMany = false): string | null {
   const r = baseRadius(u.def), a = u.models[0], offs = u.models.map(m => ({ x: m.x - a.x, y: m.y - a.y }));
   const flying = u.def.rules.some(x => x.n === 'Flying'), strider = u.def.rules.some(x => x.n === 'Strider');
-  // Height is paid model by model, and the slowest model sets the cost of each straight step.
-  const level = (m: Pt) => Math.max(0, ...s.terrain.filter(t => t.kind === 'high' && Math.abs(m.x - t.x) <= t.hw && Math.abs(m.y - t.y) <= t.hh).map(t => t.h!));
+  // Height is paid model by model, but not for touching the very corner of something, and the slowest model sets the cost of each straight step.
+  const level = (m: Pt) => Math.max(0, ...s.terrain.filter(t => t.kind === 'high' && Math.abs(m.x - t.x) <= t.hw && Math.abs(m.y - t.y) <= t.hh && Math.abs(m.x - t.x) - t.hw + Math.abs(m.y - t.y) - t.hh < -1e-6).map(t => t.h!));
   const free = V('special-move.jump').freeDrop;
   let len = 0, difficult = false, dangerous = false, climb = 0;
   for (let i = 1; i < path.pts.length; i++) {
@@ -49,7 +65,7 @@ function walk(s: GameState, u: Unit, path: Path, max: number): string | null {
         const inside = t.round ? Math.hypot(m.x - t.x, m.y - t.y) < t.hw - 0.01 : Math.abs(m.x - t.x) < t.hw - 0.01 && Math.abs(m.y - t.y) < t.hh - 0.01;
         if (t.kind === 'block' && (!flying || last)) {
           const dx = Math.max(0, Math.abs(m.x - t.x) - t.hw), dy = Math.max(0, Math.abs(m.y - t.y) - t.hh);
-          if ((t.round ? Math.hypot(m.x - t.x, m.y - t.y) - t.hw : Math.hypot(dx, dy)) < r - 0.01) return 'went through a wall';
+          if ((t.round ? Math.hypot(m.x - t.x, m.y - t.y) - t.hw : Math.hypot(dx, dy)) < r - 0.01 - (oneOfMany && !last ? V('house.formation').brush : 0)) return 'went through a wall';
         }
         if (inside && (t.kind === 'woods' || t.kind === 'rubble')) difficult = true;
         if (inside && t.kind === 'mines') dangerous = true;
@@ -60,7 +76,8 @@ function walk(s: GameState, u: Unit, path: Path, max: number): string | null {
   }
   if (path.jumps.length) return null; // Checked by the jump tests.
   // Grazing a corner can be missed when sampling, so only being too cheap is an error there.
-  if (path.len < len + climb - 0.01 || path.len > len + climb + 8) return `claims ${path.len} but is ${len} plus ${climb} climbing`;
+  if (path.len < len + climb - 0.01 || (!oneOfMany && path.len > len + climb + 8)) return `claims ${path.len} but is ${len} plus ${climb} climbing`;
+  // All of them are slowed down together.
   len = path.len;
   if (len > max + 0.01) return 'too long';
   if (!flying && !strider && difficult && len > V('terrain.difficult').max + 0.01) return 'too far through difficult ground';
@@ -134,12 +151,69 @@ describe('spacing', () => {
       });
     }
   });
-  rule('house.formation', 'all models must fit through', () => {
-    const doorway = (n: number) => one([slab('block', 7, 14, 2.3, 0.75), slab('block', 13, 14, 2.3, 0.75)], { n });
-    // A gap 1.4" wide: a single 1" base fits, a group of 3 has to go round.
-    const solo = can(doorway(1), { x: 10, y: 17 }, 12), trio = can(doorway(3), { x: 10, y: 17.5 }, 14);
-    expect(solo!.len).toBeCloseTo(7, 1);
-    expect(trio === null || trio.len > 9).toBe(true);
+  describe('narrow gaps', () => {
+    /** Two walls across the whole table with a gap between them, so that there is no way round. */
+    const wall = (gap: number, x = 10.17): Terrain[] => {
+      const a = x - gap / 2, b = 48 - x - gap / 2;
+      return [slab('block', a / 2, 14, a / 2, 0.3), slab('block', 48 - b / 2, 14, b / 2, 0.3)];
+    };
+    const across = (s: GameState, max = 12) => reach(s, s.units[0], max).filter(p => p.y > 15);
+    const sizes = [1, 3, 6].flatMap(tough => (tough === 6 ? [1] : [1, 2, 3, 4, 5]).map(n => ({ tough, n })));
+
+    rule('house.formation', 'a unit of any size goes through a gap that one of its bases fits', v => {
+      for (const { tough, n } of sizes) for (const x of [10.17, 10.25, 10.4]) {
+        const r = baseRadius({ tough } as Unit['def']), what = `${n} with Tough(${tough}) at ${x}`;
+        const s = one(wall(2 * r + 0.02, x), { n, tough }), u = s.units[0], there = across(s);
+        expect(there.length, what).toBeGreaterThan(0);
+        for (const to of there) {
+          const p = can(s, to, 12);
+          expect(p, what).not.toBeNull();
+          expect(walk(s, u, p!, 12), `${what} to (${to.x}, ${to.y})`).toBeNull();
+        }
+        // Much less than a base is never enough.
+        expect(across(one(wall(2 * (r - v.brush) - 0.02, x), { n, tough })), what).toEqual([]);
+      }
+    });
+    rule('house.formation', 'the unit lines up again behind the gap, and the longest way counts', () => {
+      const s = one(wall(1.4), { n: 5 }), u = s.units[0], to = { x: 10, y: 17.5 }, p = can(s, to, 12)!;
+      expect(p.lanes).toHaveLength(5);
+      const after = reduce(s, { t: 'activate', unit: 'u0', action: 'rush', to }, 0).units[0];
+      after.models.forEach((m, i) => expect(dist(m, { x: u.models[i].x, y: u.models[i].y + 7.5 })).toBeLessThan(1e-6));
+      expect(() => reduce(s, { t: 'activate', unit: 'u0', action: 'advance', to }, 0)).toThrow();
+      expect(can(s, to, p.len + 0.01)).not.toBeNull();
+      // Straight ahead it is 7.5", but those at the sides have to come to the gap and go back.
+      expect(p.len).toBeGreaterThan(7.7);
+      expect(can(s, to, 7.7)).toBeNull();
+    });
+    rule('house.formation', 'a unit that has room stays in formation', () => {
+      const s = one(wall(8), { n: 5 });
+      expect(can(s, { x: 10, y: 17.5 }, 12)!.lanes).toBeUndefined();
+    });
+    rule('house.formation', 'it also charges through a gap', v => {
+      for (const { tough, n } of sizes) {
+        const s = scene({ p: 0, at: HERE, n, tough }, { p: 1, at: { x: 10, y: 18 } }), r = baseRadius({ tough } as Unit['def']);
+        s.terrain = wall(2 * r + 0.02);
+        const p = chargePath(s, s.units[0], s.units[1], 12);
+        expect(p, `${n} with Tough(${tough})`).not.toBeNull();
+        const ends = p!.lanes?.map(l => l.at(-1)!) ?? [p!.pts.at(-1)!];
+        expect(Math.min(...ends.map(e => dist(e, { x: 10, y: 18 }))) - r - 0.5).toBeLessThan(0.1);
+        s.terrain = wall(2 * (r - v.brush) - 0.02);
+        expect(chargePath(s, s.units[0], s.units[1], 12)).toBeNull();
+      }
+    });
+    rule('house.formation', 'between woods and a wall without touching the woods', () => {
+      const s = one([wall(1.4)[0], { kind: 'woods', x: 14, y: 14, hw: 3, hh: 3, round: true }], { n: 5 }), p = can(s, { x: 10, y: 19 }, 12)!;
+      expect(p.difficult).toBe(false);
+      expect(p.len).toBeGreaterThan(V('terrain.difficult').max);
+      expect(walk(s, s.units[0], p, 12)).toBeNull();
+    });
+    rule('move.spacing', 'still holds for every model that goes one by one', v => {
+      const pair = (gap: number) => scene({ p: 0, at: HERE, n: 5 }, { p: 1, at: { x: 10 - 0.5 - gap / 2, y: 14 } }, { p: 1, at: { x: 10 + 0.5 + gap / 2, y: 14 } });
+      const s = pair(2 * v.gap + 1.1), t = pair(2 * v.gap + 0.9);
+      for (const x of [s, t]) x.terrain = [slab('block', 3, 14, 3, 0.3), slab('block', 31, 14, 17, 0.3)];
+      expect(walk(s, s.units[0], can(s, { x: 10, y: 18 }, 12)!, 12)).toBeNull();
+      expect(can(t, { x: 10, y: 18 }, 12)).toBeNull();
+    });
   });
 });
 

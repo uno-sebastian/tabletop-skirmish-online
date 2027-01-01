@@ -17,7 +17,7 @@
     {"id": "action.advance", "name": "Advance", "page": 1, "status": "implemented", "values": {"move": 6}, "text": "Move up to 6 inches, then the unit can shoot."},
     {"id": "action.rush", "name": "Rush", "page": 1, "status": "implemented", "values": {"move": 12}, "text": "Move up to 12 inches. No shooting."},
     {"id": "action.charge", "name": "Charge", "page": 1, "status": "implemented", "values": {"move": 12}, "text": "Move up to 12 inches into melee. At least one model must be able to reach the target."},
-    {"id": "move.coherency", "name": "Coherency", "page": 1, "status": "implemented", "values": {"link": 1, "spread": 6}, "text": "Every model stays within 1 inch of another model in its unit and within 6 inches of all of them.", "note": "Units move as a fixed formation that always satisfies this."},
+    {"id": "move.coherency", "name": "Coherency", "page": 1, "status": "implemented", "values": {"link": 1, "spread": 6}, "text": "Every model stays within 1 inch of another model in its unit and within 6 inches of all of them.", "note": "Units stand in a fixed formation that always satisfies this. On the way through a narrow gap its models go one by one."},
     {"id": "move.spacing", "name": "Keeping apart", "page": 1, "status": "implemented", "values": {"gap": 1}, "text": "Units may not come within 1 inch of other units, except when charging."},
     {"id": "shoot.range", "name": "Range and sight", "page": 1, "status": "implemented", "values": {}, "text": "Each model needs range and line of sight to the target to fire."},
     {"id": "shoot.targets", "name": "Splitting fire", "page": 1, "status": "implemented", "values": {"max": 2}, "text": "All ranged weapons may fire, at up to 2 different targets, one target per weapon type."},

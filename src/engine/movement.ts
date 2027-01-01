@@ -5,8 +5,9 @@ import { solids } from './terrain';
 import { LEVEL, MAX_CLIMB, STAIR, TOO_BIG, doorsOf, enterable, flight, floorsOf, hasLadder, openingsOf, crampedAt, roomOf, stairsOf, storeysApart, WINDING, type Door, type Opening } from './buildings';
 
 /**
- * Units move as a rigid formation anchored on models[0]. Routes are found on a half-inch
- * grid with any-angle shortcuts, so a move is measured along the real path around obstacles.
+ * Units move as a rigid formation anchored on models[0]. Where that is too wide to pass, its models go one by one and line up
+ * again behind the gap: see `singly`. Routes are found on a half-inch grid with any-angle shortcuts, so a move is measured
+ * along the real path around obstacles.
  */
 const STEP = 0.5;
 const EPS = 1e-6;
@@ -18,7 +19,7 @@ export interface Jump { i: number; dice: number; fall: number }
 export interface Step extends Pt { h?: number }
 export interface Path {
   pts: Step[]; len: number; difficult: boolean; dangerous: boolean; jumps: Jump[];
-  /** In, out of and through buildings models go one by one: the way of each of them, from where it stands to where it ends. `into` and `floor` are where they end up inside, if they do. */
+  /** Through narrow gaps, and in, out of and through buildings, models go one by one: the way of each of them, from where it stands to where it ends. `into` and `floor` are where they end up inside, if they do. */
   lanes?: Step[][]; into?: number; floor?: number;
 }
 export interface Node extends Pt { g: number; prev: Node | null }
@@ -28,6 +29,8 @@ interface Ctx {
   /** How far any model stands from the anchor, along either axis. */
   span: number;
   r: number;
+  /** How much closer than that it may pass scenery. */
+  brush: number;
   fly: boolean;
   blocks: Terrain[];
   high: Terrain[];
@@ -57,6 +60,7 @@ function context(s: GameState, u: Unit, target?: Unit, range = Infinity, fresh =
     offs,
     span: Math.max(...offs.map(o => Math.max(Math.abs(o.x), Math.abs(o.y)))) + EPS,
     r,
+    brush: 0,
     fly: unitHas(u, 'Flying'),
     blocks: solids(s.terrain).filter(near),
     high: s.terrain.filter(t => t.kind === 'high' && near(t)),
@@ -73,7 +77,7 @@ function segOk(c: Ctx, a: Pt, b: Pt): boolean {
   for (const o of c.offs) {
     const p = { x: a.x + o.x, y: a.y + o.y }, q = { x: b.x + o.x, y: b.y + o.y };
     if (!inBoard(q, c.r - EPS)) return false;
-    for (const t of c.blocks) if (close(p, q, t, c.r) && segTerrain(p, q, t) < c.r - EPS) return false;
+    for (const t of c.blocks) if (close(p, q, t, c.r) && segTerrain(p, q, t) < c.r - c.brush - EPS) return false;
     const x0 = p.x < q.x ? p.x : q.x, x1 = p.x < q.x ? q.x : p.x, y0 = p.y < q.y ? p.y : q.y, y1 = p.y < q.y ? q.y : p.y;
     for (const m of c.bodies) {
       // Most are nowhere near, which a box shows sooner.
@@ -108,7 +112,8 @@ function crosses(c: Ctx, a: Pt, b: Pt, ts: Terrain[]): boolean {
 
 export const isDifficult = (t: Terrain) => t.kind === 'woods' || t.kind === 'rubble';
 
-interface Pass { avoid: Terrain[]; max: number; jump?: boolean }
+/** `snug` looks for gaps that are barely wide enough, which the grid alone can miss. */
+interface Pass { avoid: Terrain[]; max: number; jump?: boolean; snug?: boolean }
 
 /** Drops up to here are free, gaps up to here are free, and gaps up to here can be jumped. */
 const FREE_DROP = 3, FREE_GAP = 1, MAX_JUMP = 6;
@@ -216,6 +221,30 @@ function passes(s: GameState, u: Unit, max: number, ground: Ground): Pass[] {
   return out;
 }
 
+/** A model that goes by itself may brush against scenery by this much on its way, but not where it stops. */
+export const BRUSH = 0.1;
+/** A spot moved away from whatever is close to it, by less than half a step, so that in a narrow gap it ends up in the middle. */
+function centred(c: Ctx, spot: Pt, step: number): Pt {
+  const r = c.r - c.brush + BRUSH, most = step / 2 - 0.01;
+  const near = [
+    ...c.blocks.filter(t => close(spot, spot, t, r + most)).map(t => ({ t, d: r + (t.round ? t.hw : 0) })),
+    ...c.bodies.filter(m => dist(m, spot) < m.d + BRUSH + most).map(m => ({ t: { ...m, hw: 0, hh: 0 }, d: m.d + BRUSH })),
+  ];
+  let p = spot;
+  for (let n = 0; n < 4 && near.length; n++) {
+    let x = p.x, y = p.y;
+    for (const { t, d } of near) {
+      // From the nearest point of a rectangle, or the middle of anything round.
+      const round = 'round' in t && t.round, dx = p.x - (round ? t.x : Math.max(t.x - t.hw, Math.min(t.x + t.hw, p.x))), dy = p.y - (round ? t.y : Math.max(t.y - t.hh, Math.min(t.y + t.hh, p.y)));
+      const far = Math.sqrt(dx * dx + dy * dy), k = far > EPS && far < d ? (d - far) / far / 2 : 0;
+      x += dx * k;
+      y += dy * k;
+    }
+    p = { x: Math.max(spot.x - most, Math.min(spot.x + most, x)), y: Math.max(spot.y - most, Math.min(spot.y + most, y)) };
+  }
+  return p;
+}
+
 class Heap {
   a: Node[] = [];
   push(n: Node) {
@@ -276,6 +305,7 @@ function search(c: Ctx, start: Pt | Node[], pass: Pass, step: number): Search {
   const W = Math.round(BOARD / step) + 1;
   const best = new Float64Array(W * W).fill(Infinity);
   const done = new Uint8Array(W * W);
+  const spots: Pt[] = [];
   const out: Node[] = [];
   const heap = new Heap();
   const roots: Node[] = start instanceof Array ? start : [{ x: start.x, y: start.y, g: 0, prev: null }];
@@ -284,7 +314,8 @@ function search(c: Ctx, start: Pt | Node[], pass: Pass, step: number): Search {
     if (i < 0 || j < 0 || i >= W || j >= W) return;
     const k = j * W + i;
     if (done[k]) return;
-    const p = { x: i * step, y: j * step };
+    let p = spots[k];
+    if (!p) { p = { x: i * step, y: j * step }; if (pass.snug) p = centred(c, p, step); spots[k] = p; }
     let link: Node | null = null;
     // Any-angle: prefer linking straight to the parent when that line is clear.
     for (const via of from.prev ? [from.prev, from] : [from]) {
@@ -334,19 +365,64 @@ function flyNodes(c: Ctx, start: Pt, max: number, step: number): Node[] {
   return out;
 }
 
+interface Box { x0: number; x1: number; y0: number; y1: number }
+interface Narrow extends Box { from: number[] }
+const toBox = (p: Pt, b: Box) => Math.sqrt(Math.max(0, b.x0 - p.x, p.x - b.x1) ** 2 + Math.max(0, b.y0 - p.y, p.y - b.y1) ** 2);
+/**
+ * The gaps that one model fits through but the formation may not, and how far each model is from them. Only behind one of these is it
+ * worth looking for ways one by one, which takes time. Too many do no harm.
+ */
+function narrows(c: Ctx, from: Pt[], p: Pass): Narrow[] {
+  // How wide the formation is across gaps between pieces beside each other, and across any other.
+  const across = (f: (o: Pt) => number) => Math.max(...c.offs.map(f)) - Math.min(...c.offs.map(f)) + 2 * BRUSH + STEP;
+  const wx = across(o => o.x), wy = across(o => o.y), wide = Math.max(...c.offs.map(a => Math.max(...c.offs.map(b => dist(a, b))))) + 2 * BRUSH + STEP, out: Narrow[] = [];
+  // Everything to stay clear of, and by how much. Centres may touch the edge of what is only avoided or climbed.
+  const box = (t: { x: number; y: number; hw: number; hh: number; round?: boolean }, clear: number) => ({ x0: t.x - t.hw, x1: t.x + t.hw, y0: t.y - t.hh, y1: t.y + t.hh, t, clear });
+  const edge = BOARD / 2, rims = [-1, 1].flatMap(k => [{ x: edge + k * (edge + 1), y: edge, hw: 1, hh: edge }, { x: edge, y: edge + k * (edge + 1), hw: edge, hh: 1 }]);
+  const all = [...c.blocks.map(t => box(t, c.r - BRUSH)), ...c.bodies.map(m => box({ ...m, hw: 0, hh: 0 }, m.d)), ...[...p.avoid, ...c.high].map(t => box(t, 0)), ...rims.map(t => box(t, c.r))]
+    .filter(b => from.some(m => toBox(m, b) <= p.max + b.clear + wide));
+  for (let i = 0; i < all.length; i++) for (let j = 0; j < i; j++) {
+    const a = all[i], b = all[j], need = a.clear + b.clear;
+    const x = Math.max(0, a.x0 - b.x1, b.x0 - a.x1), y = Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
+    if (x * x + y * y > (need + wide) ** 2) continue;
+    // Round ones are farther apart than their boxes.
+    const apart = a.t.round && b.t.round ? dist(a.t, b.t) - a.t.hw - b.t.hw : a.t.round ? toBox(a.t, b) - a.t.hw : b.t.round ? toBox(b.t, a) - b.t.hw : Math.sqrt(x * x + y * y);
+    if (apart < need - EPS || (!a.t.round && !b.t.round && ((!y && x > need + wx) || (!x && y > need + wy)))) continue;
+    const span = (lo: number, hi: number) => (lo < hi ? [lo, hi] : [hi, lo]);
+    const [x0, x1] = span(Math.max(a.x0, b.x0), Math.min(a.x1, b.x1)), [y0, y1] = span(Math.max(a.y0, b.y0), Math.min(a.y1, b.y1)), g = { x0, x1, y0, y1 };
+    const far = from.map(m => toBox(m, g));
+    if (far.some(d => d <= p.max)) out.push({ ...g, from: far });
+  }
+  return out;
+}
+
+const behind = (gaps: Narrow[], c: Ctx, to: Pt, max: number) => gaps.some(g => c.offs.some((o, i) => g.from[i] + toBox({ x: to.x + o.x, y: to.y + o.y }, g) <= max));
+
 /** Everywhere a unit's anchor can get to over the given kind of ground. */
 export function reach(s: GameState, u: Unit, max: number, ground: Ground = 'any', step = STEP): Node[] {
   if (u.inside !== undefined) return leaveSpots(s, u, max, ground, step);
   const c = context(s, u, undefined, max + MAX_JUMP);
   const start = { x: u.models[0].x, y: u.models[0].y };
   if (c.fly) return flyNodes(c, start, max, step);
-  const seen = new Map<string, Node>();
-  for (const p of passes(s, u, max, ground))
+  const seen = new Map<string, Node>(), list = passes(s, u, max, ground);
+  for (const p of list)
     for (const n of flood(c, start, p, step)) {
       const k = `${n.x},${n.y}`;
       // Several jumps could lead farther than `pathTo` looks.
       if (!seen.has(k) && dist(start, n) <= p.max + MAX_JUMP + EPS && restOk(c, n)) seen.set(k, n);
     }
+  // What the formation can't get to, its models may still reach one by one.
+  for (const p of list.filter(p => !p.jump)) {
+    const gaps = narrows(c, u.models, p);
+    let ways: Lone[] | null = null;
+    if (gaps.length) for (let x = Math.ceil((start.x - p.max) / step) * step; x <= start.x + p.max; x += step)
+      for (let y = Math.ceil((start.y - p.max) / step) * step; y <= start.y + p.max; y += step) {
+        const n = { x, y }, k = `${x},${y}`;
+        if (seen.has(k) || dist(start, n) > p.max || !behind(gaps, c, n, p.max) || !restOk(c, n) || crosses(c, n, n, p.avoid)) continue;
+        const all = each(ways ??= singly(s, u, max, p, step), moveAll(c.offs, n));
+        if (all) seen.set(k, { x, y, g: farthest(all), prev: null });
+      }
+  }
   return [...seen.values()];
 }
 
@@ -382,6 +458,7 @@ export function pathTo(s: GameState, u: Unit, to: Pt, max: number, jumps = true)
     const cost = spend(c, root, to, p.jump), straight = cost <= p.max + EPS && ok(root) ? { ...direct, g: cost } : null;
     // A straight line that climbs can be longer than the way round.
     if (straight && cost <= d + EPS) return describe(s, u, c, straight, p.jump);
+    let way: Path | null = null;
     // Neither grid always finds the shortest route, so try the coarse one too. Without it, spots
     // that `reach` offers an AI on the 1" grid could be refused here by a fraction of an inch.
     for (const step of [STEP, 1]) {
@@ -396,11 +473,50 @@ export function pathTo(s: GameState, u: Unit, to: Pt, max: number, jumps = true)
         const g = n.g + spend(c, n, to, p.jump);
         if (g <= cap && (!hit || g < hit.g) && ok(n)) hit = { ...to, g, prev: n };
       }
-      if (hit) return describe(s, u, c, hit, p.jump);
+      if (hit) { way = describe(s, u, c, hit, p.jump); break; }
     }
-    if (straight) return describe(s, u, c, straight, p.jump);
+    if (!way && straight) way = describe(s, u, c, straight, p.jump);
+    if (!p.jump && !(way && way.len <= d + DETOUR) && !crosses(c, to, to, p.avoid) && behind(narrows(c, u.models, p), c, to, p.max)) {
+      // Both grids again, for the same reason.
+      for (const step of [STEP, 1]) {
+        const list = singly(s, u, max, p, step), all = each(list, moveAll(c.offs, to));
+        if (!all) continue;
+        if (!way || farthest(all) < way.len - DETOUR) way = march(s, list, all);
+        break;
+      }
+    }
+    if (way) return way;
   }
   return null;
+}
+
+/** A formation goes this much farther before its models take a shorter way one by one. */
+export const DETOUR = 0.5;
+/** One model of a unit in the open, and its way to any spot by itself over one kind of ground. */
+interface Lone extends Pick<Walk, 'way'> { one: Unit; c: Ctx }
+/** Each model on its own. Nobody in its unit is in its way. */
+function singly(s: GameState, u: Unit, max: number, p: Pass, step = STEP, target?: Unit): Lone[] {
+  return u.models.map(m => {
+    const one = alone(u, m), c = { ...context(s, one, target, max), brush: BRUSH };
+    // If one of them can't get there, the others needn't look.
+    let w: Walk | null = null;
+    return { one, c, way: to => (w ??= walk(c, [{ x: m.x, y: m.y, g: 0, prev: null }], { ...p, snug: true }, step)).way(to) };
+  });
+}
+/** Everyone's way to its own place, or null if somebody can't get there. */
+function each(ways: Pick<Walk, 'way'>[], at: Pt[]): Node[] | null {
+  const out: Node[] = [];
+  for (let k = 0; k < at.length; k++) {
+    const n = ways[k].way(at[k]);
+    if (!n) return null;
+    out.push(n);
+  }
+  return out;
+}
+/** The route of a unit whose models go one by one. The one with the longest way decides. */
+function march(s: GameState, all: Pick<Lone, 'one' | 'c'>[], ways: Node[]): Path {
+  const list = ways.map((n, k) => describe(s, all[k].one, all[k].c, n));
+  return { pts: list[0].pts, len: farthest(ways), difficult: list.some(l => l.difficult), dangerous: list.some(l => l.dangerous), jumps: [], lanes: list.map(l => l.pts) };
 }
 
 /**
@@ -480,6 +596,21 @@ function chargeTo(s: GameState, u: Unit, target: Unit, max: number, jumps: boole
     }
     return false;
   };
+  let spots: (Pt & { up: number; d: number })[] | null = null;
+  /** One by one, if that is shorter than `than`. */
+  const filed = (p: Pass, than: number): Path | null => {
+    spots ??= beside(c, target, !!inside).filter(clear).map(k => ({ x: k.x, y: k.y, up: k.up, d: dist(root, k) + k.up })).sort((a, b) => a.d - b.d);
+    const gaps = narrows(c, u.models, p);
+    let list: Lone[] | null = null, best: { all: Node[]; len: number } | null = null;
+    for (const k of spots) {
+      if (k.d > p.max + EPS || k.d >= (best?.len ?? than)) break;
+      if (!behind(gaps, c, k, p.max) || crosses(c, k, k, p.avoid)) continue;
+      list ??= singly(s, u, max, p, STEP, target);
+      const all = each(list, moveAll(c.offs, k)), len = all ? farthest(all) + k.up : Infinity;
+      if (all && len <= p.max + EPS && len < (best?.len ?? than)) best = { all, len };
+    }
+    return list && best && { ...march(s, list, best.all), len: best.len };
+  };
   for (const p of passes(s, u, max, 'any')) {
     if (p.jump && !jumps) break;
     const ok = (n: Node) => {
@@ -489,15 +620,17 @@ function chargeTo(s: GameState, u: Unit, target: Unit, max: number, jumps: boole
     const direct = ok(root);
     // As in `pathTo`: one that climbs can be longer than the way round.
     if (direct && direct.g <= dist(root, direct) + EPS) return describe(s, u, c, direct, p.jump);
-    if (!direct && !p.jump && !hope(p.max, ok)) continue;
     let best = direct;
-    for (const n of nearest(c, root, p, STEP)) {
+    if (direct || p.jump || hope(p.max, ok)) for (const n of nearest(c, root, p, STEP)) {
       // They come nearest first, so the rest can only be longer.
       if (best && n.g >= best.g) break;
       if (contact(n).d > 1.5) continue;
       const e = ok(n);
       if (e && (!best || e.g < best.g - EPS)) best = e;
     }
+    // How long it is doesn't matter to the AIs.
+    const row = p.jump || (best && !jumps) || (best && best.g <= dist(root, best) + DETOUR) ? null : filed(p, best ? best.g - DETOUR : Infinity);
+    if (row) return row;
     if (best) return describe(s, u, c, best, p.jump);
   }
   return null;
@@ -673,15 +806,15 @@ export function enterPath(s: GameState, u: Unit, i: number, max: number, floor =
 
 /** Where one model can walk from `roots` over one kind of ground. `way` gives its route to any spot. */
 interface Walk { nodes: readonly Node[]; way: (to: Pt) => Node | null }
-function walk(c: Ctx, roots: Node[], p: Pass): Walk {
+function walk(c: Ctx, roots: Node[], p: Pass, step = STEP): Walk {
   if (c.fly) return { nodes: roots.flatMap(n => flyNodes(c, n, p.max - n.g, STEP).map(k => ({ ...k, g: k.g + n.g, prev: n }))), way: to => {
     const from = roots.reduce((x, y) => (y.g + dist(y, to) < x.g + dist(x, to) ? y : x)), g = from.g + dist(from, to);
     return g <= p.max + EPS ? { ...to, g, prev: from } : null;
   } };
-  const nodes = flood(c, roots, p, STEP), grid = new Map(nodes.map(n => [Math.round(n.x / STEP) * 1000 + Math.round(n.y / STEP), n]));
+  const nodes = flood(c, roots, p, step), grid = new Map(nodes.map(n => [Math.round(n.x / step) * 1000 + Math.round(n.y / step), n]));
   return { nodes, way: to => {
     let best: Node | null = null;
-    const i = Math.floor(to.x / STEP), j = Math.floor(to.y / STEP);
+    const i = Math.floor(to.x / step), j = Math.floor(to.y / step);
     for (const n of [...roots, grid.get(i * 1000 + j), grid.get(i * 1000 + j + 1), grid.get(i * 1000 + 1000 + j), grid.get(i * 1000 + 1000 + j + 1)]) {
       if (!n || n.g + dist(n, to) > (best?.g ?? p.max + EPS)) continue;
       const g = n.g + spend(c, n, to);
@@ -716,15 +849,7 @@ const linedUp = (s: GameState, u: Unit, target?: Unit) => {
   return context(s, { ...rest, models: formation(at, u.models.length, baseRadius(u.def)).map(p => ({ ...p, w: 0 })) }, target, Infinity, true);
 };
 /** Everyone's way out to the formation at `to`, or null if somebody can't get there. */
-function file(e: Exit, offs: Pt[], to: Pt): Node[] | null {
-  const out: Node[] = [];
-  for (const o of offs) {
-    const n = e.way({ x: to.x + o.x, y: to.y + o.y });
-    if (!n) return null;
-    out.push(n);
-  }
-  return out;
-}
+const file = (e: Exit, offs: Pt[], to: Pt) => each(offs.map(() => e), moveAll(offs, to));
 const farthest = (ways: Node[]) => Math.max(...ways.map(n => n.g));
 function leave(s: GameState, u: Unit, e: Exit, ways: Node[]): Path {
   const all = ways.map(n => describe(s, e.one, e.c, n)), lanes = all.map((p, k) => outward(s, u, k, e, p));
@@ -762,12 +887,12 @@ function leaveSpots(s: GameState, u: Unit, max: number, ground: Ground, step: nu
   return [...seen.values()];
 }
 /** Everywhere outside that the unit could stand in contact with the target, going by what is in the way there. */
-function beside(c: Ctx, target: Unit): (Pt & { up: number })[] {
+function beside(c: Ctx, target: Unit, door = false): (Pt & { up: number })[] {
   const R = 3 + c.r + baseRadius(target.def), out: (Pt & { up: number })[] = [];
   const lo = (a: number[], o: number[]) => Math.floor((Math.min(...a) - Math.max(...o) - R) / STEP), hi = (a: number[], o: number[]) => Math.ceil((Math.max(...a) - Math.min(...o) + R) / STEP);
   const xs = c.offs.map(o => o.x), ys = c.offs.map(o => o.y), tx = target.models.map(m => m.x), ty = target.models.map(m => m.y);
   for (let i = lo(tx, xs); i <= hi(tx, xs); i++) for (let j = lo(ty, ys); j <= hi(ty, ys); j++) {
-    const k = touch(c, target, { x: i * STEP, y: j * STEP });
+    const k = touch(c, target, { x: i * STEP, y: j * STEP }, door);
     if (k.d <= 1.5 && segOk(c, k, k)) out.push(k);
   }
   return out;
@@ -878,8 +1003,7 @@ function squeezeUp(s: GameState, u: Unit, target: Unit, max: number): Path | nul
       for (const p of passes(s, u, max, 'any').filter(p => !p.jump)) {
         const ways = all.map(e => walk(e.c, [e.root], p)), at = fit((k, q) => ways[k].way(q)?.g ?? Infinity);
         if (!at) continue;
-        const lanes = at.map((q, k) => describe(s, all[k].one, all[k].c, ways[k].way(q)!));
-        list.push({ pts: lanes[0].pts, len: Math.max(...lanes.map(l => l.len)), difficult: lanes.some(l => l.difficult), dangerous: lanes.some(l => l.dangerous), jumps: [], lanes: lanes.map(l => l.pts) });
+        list.push(march(s, all, each(ways, at)!));
         break;
       }
     }

@@ -32,7 +32,7 @@ test.each([easy, cautious, aggressive].map((a, i) => [a.id, a, i] as const))('%s
 test('Easy also deploys, shoots and casts without a plan', () => {
   const plain = tactical(), odd = { deploy: 0, shoot: 0, cast: 0 };
   // Mire Brood has a caster.
-  playMatch([easy, AIS[0]], [BUILTIN.find(t => t.id === 'mire')!, BUILTIN[0]], 1, (a, action, b) => {
+  playMatch([easy, AIS[0]], [BUILTIN.find(t => t.id === 'mire')!, BUILTIN[0]], 5, (a, action, b) => {
     referee(a, action, b);
     if (actor(a) === 0 && action.t in odd && JSON.stringify(plain.choose(a)) !== JSON.stringify(action)) odd[action.t as keyof typeof odd]++;
   });
