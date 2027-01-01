@@ -67,14 +67,11 @@ Even with everything on, Official stays weaker than Tactical.
 
 ## Next steps, in order
 
-1. **Two-step lookahead.** For its best five or so moves, Tactical also considers the enemy's best reply. Use average damage
-   (`expected()`) instead of rolling dice. Run it in a Web Worker so the page stays responsive.
-   *Done when:* beats Tactical at least 60% over 200 games, under 1 second per move.
-2. **Search with simulated games** (Monte Carlo tree search). Play many quick games ahead with Tactical or Official making
+1. **Search with simulated games** (Monte Carlo tree search). Play many quick games ahead with Tactical or Official making
    both sides' moves. The match runner and pure engine already allow this; the engine would need to be faster, mostly in
    route finding.
-3. **Watch mode.** AI against AI on the board, to see why an AI loses instead of only how often.
-4. **Tactical and jumping.** Neither AI ever jumps between platforms.
+2. **Watch mode.** AI against AI on the board, to see why an AI loses instead of only how often.
+3. **Tactical and jumping.** Neither AI ever jumps between platforms.
 
 ## Tuning
 
@@ -85,6 +82,26 @@ ones on seeds 501 to 504, which weren't used for tuning: 53.4% +/- 2.4 over 1600
 
 The tables above were measured with the weights from before. Cautious and Aggressive share the new values where they have none of their own, and
 haven't been measured again.
+
+## Looking two steps ahead: tried and dropped
+
+On 1 January 2027, Tactical took the enemy's best reply into account: for its best 6 or 12 moves it worked out the board after average damage,
+scored what the enemy could do next, and subtracted a share of that. It had to score 60% in under 1 second a move. Against Tactical without it,
+on random maps and the Container yard, 200 games per row, all on seed 601 (+/- 6.9 points):
+
+| Share of the best reply | Moves tried (per unit) | Share of other replies | Score | Slowest move |
+| --- | --- | --- | --- | --- |
+| 0.3 | 6 (2) | none | 49.5% | 2.5 s |
+| 0.6 | 6 (2) | none | 50.7% | 3.9 s |
+| 1 | 6 (2) | none | 49.3% | 4.0 s |
+| 0.3 | 12 (4) | none | 50.0% | 2.6 s |
+| 0.6 | 6 (2) | 0.3 | 50.0% | 4.1 s |
+| 0.6 | 12 (4) | 0.15 | 52.0% | 7.8 s |
+
+The times are from 10 games at once. In 32 games one after another, the second row's slowest move took 1.0 s, against 1.6 s for the same games 10 at once.
+No setting was near 60%, so none was run on a second seed.
+Why it doesn't help wasn't measured. A likely reason is that both scores already count the same objectives, so the reply adds little. Another try should
+score the whole board after both moves instead of adding up the scores of single moves.
 
 ## Speed
 
