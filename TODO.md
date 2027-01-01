@@ -7,9 +7,6 @@
   discussed on 2026-12-30 and not asked for.
 - **A finished game keeps drawing.** With the end screen open, a page used about 4 processor cores, against 0.1 for an idle
   one. That was measured with software drawing, so a real graphics card will cope better. Find out what keeps drawing.
-- **The scream tests have little time to spare.** "a loss can come with a scream, once" in `sound.spec.ts` waits up to 25 s for the loss
-  screen, which took 22.8 to 23.8 s in 6 runs on 2026-12-30, even with fewer dice. Find out what takes so long, or start closer to the loss.
-  Its twin without a scream has the same limit.
 - **A compact binary model format.** Only if matches are slow to start on a real phone, or the number of models doubles: it was measured and
   skipped on 2026-12-31. With the processor slowed 6 times, `parseObj` takes 0.7 to 1.1 s for one match. 16-bit positions and corners, made
   from the `.obj` files in the build, would save 0.6 to 0.9 s of that and a quarter of the models' download. Normals would still be worked
