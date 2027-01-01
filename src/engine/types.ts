@@ -119,11 +119,23 @@ export interface Active {
   melee: string[];
 }
 
+export interface Start {
+  unit: string;
+  /** Has used Bounding or Nimble. */
+  bound: boolean;
+  /** Has teleported, and how it must go on: not with Hold, or only with Rush. */
+  blink: null | 'move' | 'rush';
+  /** It was in a minefield, or crossed one. */
+  mines: boolean;
+}
+
 export type Pending =
   | { t: 'strikeBack'; player: Player; unit: string; target: string }
   | { t: 'push'; player: Player; unit: string }
   | { t: 'consolidate'; player: Player; unit: string }
   | { t: 'skirmish'; player: Player; unit: string }
+  /** A free move before activating, up to `max` inches: Bounding or Nimble, and Teleport. */
+  | { t: 'bound' | 'blink'; player: Player; unit: string; max: number }
   /** `unit` is the caster; `player` may spend tokens against it. */
   | { t: 'dispel'; player: Player; unit: string; spell: number; targets: string[]; boost: number };
 
@@ -166,6 +178,8 @@ export interface GameState {
   /** 0 until it has been rolled or chosen, see `counting`. */
   objectivesTotal: number;
   units: Unit[];
+  /** A unit that has made a free move, and so is the one to activate. */
+  start: Start | null;
   active: Active | null;
   pending: Pending[];
   passed: [boolean, boolean];
@@ -187,6 +201,8 @@ export type Action =
   | { t: 'recall'; unit: string }
   | { t: 'deployed' }
   | { t: 'pass' }
+  /** A free move before activating, see `Start`. */
+  | { t: 'free'; unit: string; rule: 'bound' | 'blink' }
   | { t: 'activate'; unit: string; action: 'hold' }
   /** With `into`, `to` is in that building, on `floor`, or on the ground floor without one. Otherwise it is outside, or on a roof. */
   | { t: 'activate'; unit: string; action: 'advance' | 'rush'; to: Pt; into?: number; floor?: number }
@@ -203,6 +219,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 15;
+export const STATE_VERSION = 16;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

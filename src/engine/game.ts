@@ -1,15 +1,15 @@
 import { nameTwins } from './twins';
 import {
   ROUNDS, STATE_VERSION, other,
-  type Action, type Bonuses, type GameState, type Player, type Pt, type Team, type Unit,
+  type Action, type ActionKind, type Bonuses, type GameState, type Pending, type Player, type Pt, type Team, type Unit,
 } from './types';
 import { ambusher, atHalf, closeHunter, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
-import { gap, gapTo, levelAt } from './geometry';
+import { dist, gap, gapTo, levelAt } from './geometry';
 import { d6, rand, roll } from './rng';
 import { mapOf } from './maps';
 import { nameOf } from './terrain';
 import {
-  canPlaceObjective, canSlide, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
+  canBlink, canPlaceObjective, canSlide, slidesOverMines, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
 } from './movement';
 import {
   applyWounds, attack, canShoot, carriers, deadlyFirst, impact, ravage, retaliate, rollWild, shooters, strikers,
@@ -37,7 +37,7 @@ export function newGame(teams: [Team, Team], names: [string, string], seed: numb
   const s: GameState = {
     v: STATE_VERSION, rng: seed | 0, seq: 0, phase: 'objectives', round: 0, turn: 0, first: 0,
     finishedFirst: null, names, teams: [teams[0].name, teams[1].name], spells: [spellsOf(teams[0]), spellsOf(teams[1])], map: mapOf(map).id, salt: Math.floor(rand({ rng: (seed ^ 0x5bf03635) | 0 }) * 1000), terrain: [], objectives: [],
-    objectivesTotal: 0, units: [], active: null, pending: [], passed: [false, false],
+    objectivesTotal: 0, units: [], start: null, active: null, pending: [], passed: [false, false],
     deployLast, challenge: bonuses && { ...bonuses, left: 0 }, winner: null, log: [],
   };
   s.terrain = mapOf(map).build(s);
@@ -63,7 +63,23 @@ export const unitOf = (s: GameState, id: string): Unit => {
 };
 const board = (s: GameState, p?: Player) =>
   s.units.filter(u => u.status === 'board' && (p === undefined || u.owner === p));
-export const ready = (s: GameState, p: Player) => board(s, p).filter(u => !u.activated);
+/** Could this unit be the next to activate, as far as its own side goes? After a free move no other unit can. */
+export const fresh = (s: GameState, u: Unit) => u.status === 'board' && !u.activated && (!s.start || s.start.unit === u.id);
+export const ready = (s: GameState, p: Player) => board(s, p).filter(u => fresh(s, u));
+/** Is this action still open to a unit, after any teleport? */
+export const mayDo = (s: GameState, u: Unit, a: ActionKind) => {
+  const b = s.start?.unit === u.id ? s.start.blink : null;
+  return !b || a === 'rush' || (b === 'move' && a !== 'hold');
+};
+
+const BOUNDS = ['Bounding', 'Nimble'];
+/** How far a teleport goes before an Advance or a Charge, and before a Rush. */
+export const BLINK = { move: 3, rush: 6 };
+/** The free moves a unit could make now, before it activates. Not in a building: nobody slides or is put down in there. */
+export function freeMoves(s: GameState, u: Unit): ('bound' | 'blink')[] {
+  if (s.phase !== 'play' || s.active || s.pending.length || u.owner !== s.turn || !fresh(s, u) || u.shaken || u.inside !== undefined || unitHas(u, 'Immobile')) return [];
+  return [...(BOUNDS.some(n => unitHas(u, n)) && !s.start ? ['bound' as const] : []), ...(unitHas(u, 'Teleport') && !s.start?.blink ? ['blink' as const] : [])];
+}
 
 /** Units the current player could place right now. */
 export function placeable(s: GameState, p: Player): Unit[] {
@@ -164,6 +180,18 @@ function apply(s: GameState, a: Action, by: Player) {
       must(s.phase === 'ambush' || s.phase === 'scout', 'You cannot pass now');
       s.passed[by] = true;
       return nextPlacement(s, other(by));
+    case 'free': {
+      const u = unitOf(s, a.unit);
+      must(u.owner === by && freeMoves(s, u).includes(a.rule), 'That unit has no free move now');
+      if (a.rule === 'blink') { s.pending.push({ t: 'blink', player: by, unit: u.id, max: BLINK.rush }); return; }
+      // With both rules it makes both moves, as one.
+      const dice = BOUNDS.filter(n => unitHas(u, n)).map(() => d6(s));
+      const max = dice.reduce((n, d) => n + Math.ceil(d / 2), 0) + +unitHas(u, 'Bounding');
+      s.log.push({ k: 'dice', p: by, dice, text: `${u.def.name} bounds up to ${max}"` });
+      s.start = { unit: u.id, bound: true, blink: null, mines: inMines(s, u) };
+      s.pending.push({ t: 'bound', player: by, unit: u.id, max });
+      return;
+    }
     case 'activate': return activate(s, a, by);
     case 'shoot': {
       const act = s.active;
@@ -315,7 +343,10 @@ function finish(s: GameState, w: GameState['winner'], why: string) {
 function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Player) {
   const u = unitOf(s, a.unit);
   must(s.phase === 'play' && !s.active, 'You cannot activate a unit now');
-  must(u.owner === by && u.status === 'board' && !u.activated, 'That unit cannot activate');
+  must(u.owner === by && fresh(s, u), 'That unit cannot activate');
+  must(mayDo(s, u, a.action), s.start?.blink === 'rush' ? 'After teleporting that far it can only Rush' : 'After teleporting it cannot Hold');
+  const mined = !!s.start?.mines;
+  s.start = null;
   s.active = {
     unit: u.id, action: a.action, stage: 'cast', foe: a.action === 'charge' ? a.target : null, near: false,
     fired: [], targets: [], melee: [], cast: [], mended: false, wild: null,
@@ -330,7 +361,7 @@ function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Playe
   }
   if (a.action === 'hold') {
     s.log.push({ k: 'info', p: by, text: `${u.def.name} holds` });
-    if (dangerous(s, u, inMines(s, u))) return endActivation(s);
+    if (dangerous(s, u, mined || inMines(s, u))) return endActivation(s);
   } else {
     must(!unitHas(u, 'Immobile'), 'Immobile units can only Hold');
     const max = moveOf(u, a.action);
@@ -351,7 +382,7 @@ function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Playe
     must(path, a.action === 'charge' ? 'Out of charge reach' : 'Out of reach');
     const climbed = (path.floor ?? 0) - (u.floor ?? 0);
     const indoors = path.into !== undefined && path.into === u.inside ? climbed ? `, ${climbed > 0 ? 'up' : 'down'} the stairs` : '' : path.into === undefined ? u.inside === undefined ? '' : `, out of the ${nameOf(s.terrain[u.inside]).toLowerCase()}` : `, into the ${nameOf(s.terrain[path.into]).toLowerCase()}`;
-    const risky = inMines(s, u) || path.dangerous;
+    const risky = mined || inMines(s, u) || path.dangerous;
     s.log.push({ k: 'info', p: by, text: foe ? `${u.def.name} charges ${foe.def.name}` : `${u.def.name} ${a.action === 'rush' ? 'rushes' : 'advances'} ${path.len.toFixed(1)}"${indoors}` });
     u.moved = true;
     useBoons(u, 'move');
@@ -560,7 +591,10 @@ function endActivation(s: GameState) {
 
 /** Longest move for a pending decision. */
 export const NUDGE = { push: 2, consolidate: 3, skirmish: 3 };
-export const canNudge = (s: GameState, u: Unit, to: Pt, max: number, push = false) => canSlide(s, u, to, max, push);
+export type Nudge = Exclude<Pending, { t: 'strikeBack' | 'dispel' }>;
+export const nudgeMax = (p: Nudge) => ('max' in p ? p.max : NUDGE[p.t]);
+export const canNudge = (s: GameState, u: Unit, to: Pt, p: Nudge) =>
+  (p.t === 'blink' ? canBlink(s, u, to, p.max) : canSlide(s, u, to, nudgeMax(p), p.t === 'push'));
 
 function resolvePending(s: GameState, a: Action) {
   const p = s.pending[0];
@@ -590,12 +624,16 @@ function resolvePending(s: GameState, a: Action) {
   }
   must(a.t === 'move', p.t === 'push' ? 'Choose where to push the unit' : 'Choose where to move');
   if (a.to) {
-    must(canNudge(s, u, a.to, NUDGE[p.t], p.t === 'push'), 'The unit cannot go there');
+    must(canNudge(s, u, a.to, p), 'The unit cannot go there');
+    if (p.t === 'bound') { s.start!.mines ||= slidesOverMines(s, u, a.to); u.moved = true; }
+    if (p.t === 'blink') s.start = { unit: u.id, bound: !!s.start, mines: s.start?.mines ?? inMines(s, u), blink: dist(u.models[0], a.to) > BLINK.move + 1e-6 ? 'rush' : 'move' };
     const drop = p.t === 'push' ? dropTo(s, u, a.to) : 0;
     shift(u, a.to);
-    s.log.push({ k: 'info', p: p.player, text: p.t === 'push' ? `${u.def.name} is pushed back` : `${u.def.name} ${p.t === 'skirmish' ? 'slips away' : 'consolidates'}` });
+    s.log.push({ k: 'info', p: p.player, text: p.t === 'push' ? `${u.def.name} is pushed back` : `${u.def.name} ${{ skirmish: 'slips away', consolidate: 'consolidates', bound: 'moves first', blink: 'teleports' }[p.t]}` });
     if (drop) fall(s, u, drop, a.to, Math.min(...u.models.map(m => levelAt(m, s.terrain))));
   }
   s.pending.shift();
+  // Its activation has yet to begin.
+  if (p.t === 'bound' || p.t === 'blink') return;
   if (!s.pending.length) endActivation(s);
 }

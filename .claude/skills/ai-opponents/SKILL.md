@@ -19,6 +19,7 @@ An `AI` (`src/ai/shared.ts`) has `choose(state): Action`. It must:
 - never read or advance `state.rng`. For randomness use `noise(state, 'label')`, which is repeatable
   and differs between games through `state.salt`, also on a fixed map
 - answer every kind of decision, including `state.pending`. The easy way to list them is to read `official.choose`
+- wrap its plan in `withFreeMoves` (`shared.ts`), which adds Bounding, Nimble and Teleport and keeps to what is allowed after them
 - cast, mend and resist spells: `state.active.stage === 'cast'`, and `dispel` in `state.pending`
 - decide in well under a second on a phone. Aim for under 300 ms on a desktop
 

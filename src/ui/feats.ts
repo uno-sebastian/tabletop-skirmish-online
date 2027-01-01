@@ -72,6 +72,8 @@ const RULE_LINES: { rest: RegExp; name: (u: Unit) => string; foe?: boolean; on?:
   { rest: /^is Steadfast( and recovers)?$/, name: () => 'Steadfast' },
   { rest: /^will not retreat$/, name: () => 'No Retreat' },
   { rest: /^slips away$/, name: u => which(u, 'Hit & Run', 'Hit & Run Fighter', 'Hit & Run Shooter'), chosen: true },
+  { rest: /^bounds up to \d+"$/, name: u => which(u, 'Bounding', 'Nimble') },
+  { rest: /^teleports$/, name: () => 'Teleport', chosen: true },
   { rest: /^arrives from ambush$/, name: u => which(u, 'Ambush', 'Infiltrate'), chosen: true },
 ];
 
@@ -183,6 +185,9 @@ function ruleSaid(f: Feat, told: LogEntry[]): { text: string; sign: string; tone
   if (/ is Steadfast/.test(t)) return t.endsWith('recovers') ? { text: 'Pulls itself together. It is no longer Shaken.', sign: 'Recovered', tone: 'good' } : { text: 'Could not pull itself together. It stays Shaken.', sign: 'Still Shaken', tone: 'bad' };
   if (t.endsWith(' will not retreat')) { const w = (l.dice ?? []).filter(d => d <= 3).length; return w ? { text: `Failed its morale test, but stays. It costs ${count(w, 'wound')}.`, sign: count(w, 'wound'), tone: 'bad' } : { text: 'Failed its morale test, but stays, and is unharmed.', sign: 'Stays', tone: 'good' }; }
   if (t.endsWith(' slips away')) return { text: 'Moves off after the fight.', sign: 'Slips away', tone: 'good' };
+  const first = / bounds up to (\d+)"$/.exec(t);
+  if (first) return { text: `Moves up to ${first[1]}" before it acts.`, sign: `${first[1]}"`, tone: 'good' };
+  if (t.endsWith(' teleports')) return { text: 'Vanishes, and appears somewhere else.', sign: 'Teleports', tone: 'good' };
   if (t.endsWith(' arrives from ambush')) return { text: 'Comes out of hiding.', sign: 'Ambush', tone: 'good' };
   // Wounds ignored. With two such rules, the second only rolls for what the first let through.
   const all = told.filter(k => k.need === told[0].need).reduce((a, k) => a + (k.dice?.length ?? 0), 0), saved = told.reduce((a, k) => a + Number(/ ignores (\d+)$/.exec(k.text)?.[1] ?? 0), 0);

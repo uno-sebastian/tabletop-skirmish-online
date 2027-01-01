@@ -415,6 +415,48 @@ test('jump between platforms', async ({ page }) => {
   clean();
 });
 
+test('a unit moves or teleports first, and then does the rest of its turn', async ({ page }) => {
+  const clean = strict(page);
+  // Each side has one more unit out of the way, so the match goes on.
+  await meet(page, { '0-0': [10, 20], '0-1': [24, 20], '1-0': [24, 44], '1-1': [10, 44] }, [4], 0, 'hotseat', 'hits', { '0-0': 'Bounding', '0-1': 'Teleport' });
+  const where = async (id: string) => { const u = (await state(page)).units.find((x: any) => x.id === id); return [u.models[0].x, u.models[0].y].map(n => +n.toFixed(1)); };
+  const act = (name: RegExp) => page.locator('.prompt').getByRole('button', { name });
+
+  await tap(page, 10, 20);
+  await expect(act(/^Teleport first/)).toHaveCount(0);
+  await act(/^Move first D3\+1"/).click();
+  // A 4 on the die is a 2, and 1 more.
+  await expect(page.locator('.prompt')).toContainText('up to 3"');
+  await tap(page, 10, 27);
+  await expect(page.locator('.note')).toContainText('3.0"');
+  await act(/^Confirm/).click();
+  await expect.poll(() => where('0-0')).toEqual([10, 23]);
+  // Only once, and nobody else can take over.
+  await expect(act(/^Advance/)).toBeEnabled();
+  await expect(act(/^Move first/)).toHaveCount(0);
+  await tap(page, 24, 20);
+  await expect(act(/^Teleport first/)).toHaveCount(0);
+  await tap(page, 10, 23);
+  await act(/^Hold/).click();
+  await expect.poll(async () => (await state(page)).turn).toBe(1);
+
+  await tap(page, 24, 44);
+  await act(/^Hold/).click();
+  await expect.poll(async () => (await state(page)).turn).toBe(0);
+  await tap(page, 24, 20);
+  await act(/^Teleport first/).click();
+  await tap(page, 24, 25);
+  await expect(page.locator('.note')).toContainText('then it must rush');
+  await act(/^Confirm/).click();
+  await expect.poll(() => where('0-1')).toEqual([24, 25]);
+  for (const name of [/^Hold/, /^Advance/, /^Charge/]) await expect(act(name)).toBeDisabled();
+  await act(/^Rush/).click();
+  await tap(page, 24, 30);
+  await act(/^Confirm/).click();
+  await expect.poll(() => where('0-1')).toEqual([24, 30]);
+  clean();
+});
+
 /** A new game on one device with no scenery, past the welcome. */
 async function bare(page: Page) {
   await page.goto('/');

@@ -773,6 +773,16 @@ export function canSlide(s: GameState, u: Unit, to: Pt, max: number, push: boole
   return push ? levels(s, u, to).every(([a, b]) => b <= a) : spend(c, u.models[0], to) <= max + EPS;
 }
 
+/** Can a unit that teleports be put down here? Only the distance counts, not what is in between. */
+export const canBlink = (s: GameState, u: Unit, to: Pt, max: number): boolean =>
+  u.inside === undefined && dist(u.models[0], to) <= max + EPS && canStand(s, u, to);
+
+/** Does a straight move cross a minefield? */
+export const slidesOverMines = (s: GameState, u: Unit, to: Pt): boolean => {
+  const a = u.models[0], x = to.x - a.x, y = to.y - a.y;
+  return !unitHas(u, 'Flying') && s.terrain.some(t => t.kind === 'mines' && u.models.some(m => segCrosses(m, { x: m.x + x, y: m.y + y }, t)));
+};
+
 /** How far the unit falls if pushed to `to`. 0 when it stays level or the drop is too small to hurt. */
 export function dropTo(s: GameState, u: Unit, to: Pt): number {
   if (unitHas(u, 'Flying')) return 0;

@@ -58,7 +58,11 @@ export function referee(before: GameState, a: Action, after: GameState) {
           const jumped = after.log.slice(-12).some(l => l.text === `${u.def.name} jumps`);
           ok(a.action === 'charge' || jumped || max >= d - E, `${u.id} moved ${d}`);
         }
-        if (a.t === 'move' && p.unit === u.id) max = Math.max(max, V(p.t === 'push' ? 'special-move.push' : 'melee.consolidate').move);
+        if (a.t === 'move' && p.unit === u.id) {
+          const bound = (has(u, 'Bounding') ? V('army.Bounding').dieSize + V('army.Bounding').plus : 0) + (has(u, 'Nimble') ? V('army.Nimble').dieSize : 0);
+          max = p.t === 'blink' ? V('army.Teleport').rush : p.t === 'bound' ? Math.min(bound, p.max) : V(p.t === 'push' ? 'special-move.push' : 'melee.consolidate').move;
+          if (p.t === 'bound' || p.t === 'blink') ok(!old.activated && !old.shaken && !before.active, `${u.id} made a free move at the wrong time`);
+        }
         // Falling back after melee.
         if (before.active?.action === 'charge' || (a.t === 'activate' && a.action === 'charge')) max += 2.5;
         // A failed jump or a push off a ledge also moves the unit to clear ground below.
@@ -79,6 +83,8 @@ export function referee(before: GameState, a: Action, after: GameState) {
     const old = before.units.find(x => x.id === a.unit)!;
     ok(old.owner === by && !old.activated, `${a.unit} may not activate`);
     ok(!before.active, 'two units active at once');
+    ok(!before.start || before.start.unit === a.unit, 'another unit had already begun');
+    ok(!before.start?.blink || a.action === 'rush' || (before.start.blink === 'move' && a.action !== 'hold'), `${a.action} after a teleport`);
   }
   if (a.t === 'deploy' && before.phase === 'ambush') {
     const u = after.units.find(x => x.id === a.unit)!;

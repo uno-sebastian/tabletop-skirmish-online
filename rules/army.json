@@ -3,6 +3,7 @@
   "rules": [
     {"id": "army.Agile", "name": "Agile", "page": 0, "status": "implemented", "values": {"advance": 1, "rush": 2}, "text": "+1 inch on Advance, +2 on Rush and Charge."},
     {"id": "army.Bad Shot", "name": "Bad Shot", "page": 0, "status": "implemented", "values": {"hit": 1}, "text": "-1 to hit when shooting."},
+    {"id": "army.Bounding", "name": "Bounding", "page": 0, "status": "simplified", "values": {"dieSize": 3, "plus": 1}, "text": "When the unit is activated, it may first move up to D3+1 inches.", "note": "In a straight line, and not from inside a building, like a consolidation move. It counts as moving, and a minefield it stood in or crossed is rolled for once, with the rest of the activation. Together with Nimble both are rolled and made as one move."},
     {"id": "army.Bravery", "name": "Bravery", "page": 0, "status": "implemented", "values": {"morale": 1}, "text": "+1 to morale tests.", "note": "Our name. The books only have this as an aura or a spell effect."},
     {"id": "army.Brutal", "name": "Brutal", "page": 0, "status": "implemented", "values": {"extraHits": 1}, "text": "When shooting or charging the closest valid target, each natural 6 to hit is 1 extra hit, which doesn't count as a 6.", "note": "Valid for shooting means this weapon has range and sight to it. Valid for charging means it could be reached. Equally close enemies all count as the closest."},
     {"id": "army.Brutal Gunner", "name": "Brutal Gunner", "page": 0, "status": "implemented", "values": {"extraHits": 1}, "text": "As Brutal, only when shooting."},
@@ -20,6 +21,7 @@
     {"id": "army.Melee Shrouding", "name": "Melee Shrouding", "page": 0, "status": "implemented", "values": {"charge": 2, "least": 6}, "text": "Units charging it move 2 inches less far, but at least 6, until it moves in an activation that round."},
     {"id": "army.Melee Slayer", "name": "Melee Slayer", "page": 0, "status": "implemented", "values": {"tough": 9, "ap": 2}, "text": "AP(+2) when charging units with Tough 9 or more."},
     {"id": "army.Mend", "name": "Mend", "page": 0, "status": "simplified", "values": {"range": 3, "dieSize": 3}, "text": "Once per activation, before attacking, removes D3 wounds from a friendly model with Tough within 3 inches.", "note": "Used after moving. Heals the wounded model of the chosen unit, which can be the healer."},
+    {"id": "army.Nimble", "name": "Nimble", "page": 0, "status": "simplified", "values": {"dieSize": 3}, "text": "When the unit is activated, it may first move up to D3 inches.", "note": "See Bounding."},
     {"id": "army.No Retreat", "name": "No Retreat", "page": 0, "status": "implemented", "values": {"woundOn": 3}, "text": "A failed morale test counts as passed. Then rolls a die per wound the unit has left, and each 1-3 is a wound that can't be ignored."},
     {"id": "army.Piercing Charge", "name": "Piercing Charge", "page": 0, "status": "implemented", "values": {"ap": 1}, "text": "AP(+1) when charging."},
     {"id": "army.Piercing Marksman", "name": "Piercing Marksman", "page": 0, "status": "implemented", "values": {"beyond": 9, "ap": 1}, "text": "AP(+1) when shooting from over 9 inches away."},
@@ -41,6 +43,7 @@
     {"id": "army.Slayer", "name": "Slayer", "page": 0, "status": "implemented", "values": {"tough": 9, "ap": 2}, "text": "AP(+2) against Tough 9 or more, when charging or when holding and shooting."},
     {"id": "army.Spell Resistance", "name": "Spell Resistance", "page": 0, "status": "implemented", "values": {"spellOn": 2, "otherOn": 6}, "text": "Ignores wounds from spells on a 2+ and any others on a 6+."},
     {"id": "army.Steadfast", "name": "Steadfast", "page": 0, "status": "implemented", "values": {"on": 4}, "text": "If Shaken at the start of a round, recovers on a 4+."},
+    {"id": "army.Teleport", "name": "Teleport", "page": 0, "status": "simplified", "values": {"near": 3, "rush": 6}, "text": "Once per activation, before attacking, may be placed anywhere fully within 3 inches of where it is when it uses Advance or Charge, or within 6 inches when it uses Rush.", "note": "Here always before the move, when officially it could also be after it. Not into or out of a building. The unit keeps its formation, and can't Hold afterwards."},
     {"id": "army.Unpredictable", "name": "Unpredictable", "page": 0, "status": "implemented", "values": {"apUpTo": 3}, "text": "Rolls a die when attacking. 1-3 gives AP(+1), 4-6 gives +1 to hit.", "note": "Rolled once per activation when shooting and once per melee."},
     {"id": "army.Unpredictable Fighter", "name": "Unpredictable Fighter", "page": 0, "status": "implemented", "values": {"apUpTo": 3}, "text": "As Unpredictable, only in melee."},
     {"id": "army.Unpredictable Shooter", "name": "Unpredictable Shooter", "page": 0, "status": "implemented", "values": {"apUpTo": 3}, "text": "As Unpredictable, only when shooting."},
@@ -62,7 +65,6 @@
     {"id": "army.Smash", "name": "Smash", "page": 0, "status": "implemented", "values": {}, "text": "From beyond half the weapon's range, the target re-rolls natural 6s to block."},
     {"id": "army.Auras", "name": "Auras", "page": 0, "status": "missing", "values": {}, "text": "A model gives a rule to its own unit and up to 2 others, picked before the game.", "note": "Workaround: type the rule on those units yourself. The only difference is that it stays after the aura's owner dies."},
     {"id": "army.Takedown", "name": "Takedown", "page": 0, "status": "missing", "values": {}, "text": "Picks out one model in a unit.", "note": "Units here have identical models, so there is nobody to pick out."},
-    {"id": "army.Free moves", "name": "Free moves", "page": 0, "status": "missing", "values": {}, "text": "Bounding, Nimble and Teleport move a unit before or after its normal move.", "note": "Needs a second move step."},
     {"id": "army.Rarer rules", "name": "Rarer rules", "page": 0, "status": "missing", "values": {}, "text": "About 300 more rules that only one or a few books use, such as the Enhanced versions of others.", "note": "Add them as teams need them."}
   ]
 }
