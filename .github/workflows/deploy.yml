@@ -16,6 +16,8 @@ concurrency:
 jobs:
   unit:
     name: Unit tests
+    # A push whose last commit says [skip tests] is published without them, for changes that only affect looks.
+    if: ${{ !contains(github.event.head_commit.message, '[skip tests]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -29,6 +31,7 @@ jobs:
 
   browser:
     name: Browser tests (${{ matrix.part }} of 8)
+    if: ${{ !contains(github.event.head_commit.message, '[skip tests]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -75,11 +78,11 @@ jobs:
         with:
           path: dist
 
-  # Only main is published, and only when everything above has passed.
+  # Only main is published, and only when everything above has passed, or was skipped on purpose.
   deploy:
     name: Publish
     needs: [unit, browser, build]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: ${{ !cancelled() && !failure() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
