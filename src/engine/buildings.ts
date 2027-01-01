@@ -71,6 +71,21 @@ export function stairsOf(t: Terrain): Pt[] {
   const r = roomOf(t), at = (k: number): Pt => { const [x, y] = turned(-k * (r.hw - WINDING), -k * (r.hh - WINDING), (t.turn ?? 0) & 2); return { x: t.x + x, y: t.y + y }; };
   return floorsOf(t) > 2 ? [at(1), at(-1)] : [at(1)];
 }
+/** The hall of a tower, behind its room: how far the floor goes on, the corner cut off it, as x - y, and the stairs. From the middle before turning, measured on the model. */
+const TOWER_HALL = { back: -2.9, cut: 2.77 }, TOWER_STAIRS = { x: -1.63, y: -1.07, hw: 0.57, hh: 0.88 };
+/**
+ * How badly a base stands at a spot on a floor: how far it sticks into the outer walls, and whether it is on the stairs. A tower's hall is good
+ * floor here, although it is too narrow for a unit to line up in.
+ */
+export function crampedAt(t: Terrain, p: Pt, r: number): { wall: number; stairs: boolean } {
+  const room = roomOf(t), over = (d: number) => Math.max(0, d + r);
+  if (t.art === STOREY) return { wall: over(Math.abs(p.x - room.x) - room.hw) + over(Math.abs(p.y - room.y) - room.hh), stairs: stairsOf(t).some(k => Math.hypot(k.x - p.x, k.y - p.y) < r + WINDING) };
+  const [x, y] = turned(p.x - t.x, p.y - t.y, 4 - ((((t.turn ?? 0) | 0) % 4) + 4) % 4), R = TOWER_ROOM, S = TOWER_STAIRS;
+  return {
+    wall: over(Math.abs(x - R.x) - R.hw) + Math.max(over(y - R.y - R.hh) + over(TOWER_HALL.back - y), over((x - y - TOWER_HALL.cut) / Math.SQRT2)),
+    stairs: Math.hypot(Math.max(0, Math.abs(x - S.x) - S.hw), Math.max(0, Math.abs(y - S.y) - S.hh)) < r,
+  };
+}
 /** Where feet go between two floors, for showing it only: the foot and the head of a flight, and a spot in front of a tower's. */
 export function flight(t: Terrain, from: Pt): [Pt[], Pt] {
   if (t.art === STOREY) {

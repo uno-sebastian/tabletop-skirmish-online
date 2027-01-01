@@ -2,7 +2,7 @@ import { BOARD, ZONE, other, type GameState, type Player, type Pt, type Terrain,
 import { baseRadius, unitHas } from './rules';
 import { crossing, dist, formation, gap, inBoard, levelAt, ptInside, segCrosses, segPt, segTerrain } from './geometry';
 import { solids } from './terrain';
-import { LEVEL, MAX_CLIMB, STAIR, TOO_BIG, doorsOf, enterable, flight, floorsOf, hasLadder, openingsOf, roomOf, stairsOf, storeysApart, WINDING, type Door, type Opening } from './buildings';
+import { LEVEL, MAX_CLIMB, STAIR, TOO_BIG, doorsOf, enterable, flight, floorsOf, hasLadder, openingsOf, crampedAt, roomOf, stairsOf, storeysApart, WINDING, type Door, type Opening } from './buildings';
 
 /**
  * Units move as a rigid formation anchored on models[0]. Routes are found on a half-inch
@@ -804,11 +804,11 @@ function crannies(t: Terrain, foes: Pt[], d: number): Pt[] {
 const sticksOut = (p: Pt, r: number, t: { x: number; y: number; hw: number; hh: number }) =>
   (Math.max(0, Math.abs(p.x - t.x) + r - t.hw) + Math.max(0, Math.abs(p.y - t.y) + r - t.hh)) / 2;
 
-/** Onto a full floor. */
+/** Onto a full floor. Farther from the enemy is better than in a wall, as models strike from 3" away. */
 function squeezeIn(s: GameState, u: Unit, target: Unit, a: Access): Path | null {
-  const t = s.terrain[a.i], floor = floorAt(target), r = baseRadius(u.def), room = roomOf(t), stairs = stairsOf(t);
+  const t = s.terrain[a.i], floor = floorAt(target), r = baseRadius(u.def);
   const at = squeeze(s, u, target, target.models, crannies(t, target.models, r + baseRadius(target.def) + CONTACT),
-    p => sticksOut(p, r, room) + (stairs.some(k => dist(k, p) < r + WINDING) ? 0.5 : 0), (k, p) => wayIn(a, k, p, floor)?.g ?? Infinity);
+    p => { const c = crampedAt(t, p, r); return 3 * c.wall + (c.stairs ? 0.5 : 0); }, (k, p) => wayIn(a, k, p, floor)?.g ?? Infinity);
   return at && settleIn(s, a, at, floor);
 }
 /** Onto a full roof. */

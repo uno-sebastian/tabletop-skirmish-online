@@ -310,6 +310,24 @@ describe('buildings', () => {
       expect(shown.models.slice(0, sure).map(({ x, y }) => ({ x, y }))).toEqual(ends.slice(0, sure));
     }
   });
+  rule('house.building-charge', 'whoever squeezes onto a floor of a tower takes the hall by the stairs before standing in a wall', () => {
+    for (let turn = 0; turn < 4; turn++) for (const floor of [0, 1]) {
+      const spin = (p: Pt) => { let [x, y] = [p.x - 24, p.y - 24]; for (let k = 0; k < turn; k++) [x, y] = [y, -x]; return { x: 24 + x, y: 24 + y }; };
+      const back = (p: Pt) => { let [x, y] = [p.x - 24, p.y - 24]; for (let k = 0; k < turn; k++) [x, y] = [-y, x]; return { x, y }; };
+      const s = inTower(1 - floor, { n: 1, at: { x: 24, y: 25.4 }, floor }), [u, foe] = s.units;
+      if (turn % 2) Object.assign(s.terrain[0], { hw: s.terrain[0].hh, hh: s.terrain[0].hw });
+      s.terrain[0].turn = turn;
+      fill(foe, FULL.map(spin));
+      fill(u, formation({ x: 24, y: 25.4 }, 5, 0.5).map(spin));
+      const ends = chargePath(s, u, foe, 12)!.lanes!.map(l => back(l.at(-1)!));
+      for (const e of ends) {
+        expect(Math.abs(e.x) + 0.5, `turn ${turn}, floor ${floor}`).toBeLessThan(2.1);
+        expect(Math.abs(e.y) + 0.5, `turn ${turn}, floor ${floor}`).toBeLessThan(3.1);
+        // One corner is cut off.
+        expect((e.x - e.y) / Math.SQRT2 + 0.5, `turn ${turn}, floor ${floor}`).toBeLessThan(2.15);
+      }
+    }
+  });
   rule('house.building-charge', 'with room beside the target nobody squeezes in', () => {
     const s = inTower(0, { n: 1, at: { x: 24, y: 25.4 }, floor: 1 }), [u, foe] = s.units, path = chargePath(s, u, foe, 12)!;
     const end = path.pts.at(-1)!;
