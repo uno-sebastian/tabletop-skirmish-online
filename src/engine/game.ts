@@ -9,7 +9,7 @@ import { d6, rand, roll } from './rng';
 import { mapOf } from './maps';
 import { nameOf } from './terrain';
 import {
-  canBlink, canPlaceObjective, canSlide, slidesOverMines, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
+  canBlink, canPlaceObjective, canSlide, slidesOverMines, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, regroup, separate, shift, FALL_MIN, type Jump, type Path,
 } from './movement';
 import {
   applyWounds, attack, canShoot, carriers, deadlyFirst, destroy, impact, ravage, retaliate, rollWild, shooters, strikers,
@@ -458,11 +458,11 @@ function strike(s: GameState, u: Unit, t: Unit, charging: boolean, which: Which)
     .filter(e => isMelee(e.w) && !u.spent.includes(e.i))
     .filter(e => which === 'all' || has(e.w, 'Counter') === (which === 'counter'))
     .sort(deadlyFirst);
-  if (list.length && which !== 'rest') ravage(s, u, t, strikers(u, t, !charging));
+  if (list.length && which !== 'rest') ravage(s, u, t, strikers(s, u, t, !charging));
   const wild = list.length && t.status === 'board' ? rollWild(s, u, true) : null;
   for (const { w, i } of list) {
     if (t.status !== 'board' || u.status !== 'board') return;
-    const n = Math.min(carriers(u, w), strikers(u, t, !charging));
+    const n = Math.min(carriers(u, w), strikers(s, u, t, !charging));
     if (!n) continue;
     if (has(w, 'Limited')) u.spent.push(i);
     const before = t.hurt;
@@ -478,7 +478,7 @@ function startMelee(s: GameState, u: Unit, t: Unit) {
   const act = s.active!;
   act.stage = 'melee';
   act.melee = [u.id, t.id];
-  impact(s, u, t, strikers(u, t, false));
+  impact(s, u, t, strikers(s, u, t, false));
   // Counter weapons go first, but only if their owner is fresh.
   const countered = t.status === 'board' && !t.fatigued && !t.shaken && hasStrikes(t, 'counter');
   if (countered) {
@@ -499,12 +499,14 @@ function finishMelee(s: GameState, u: Unit, t: Unit) {
   s.active!.stage = 'done';
   const alive = [u, t].filter(x => x.status === 'board');
   if (alive.length < 2) {
+    if (alive[0] === u) regroup(s, u, t);
     if (alive.length && !unitHas(alive[0], 'Immobile') && alive[0].inside === undefined)
       s.pending.push({ t: 'consolidate', player: alive[0].owner, unit: alive[0].id });
     else endActivation(s);
     return;
   }
   separate(s, u, t);
+  regroup(s, u, t);
   const a = u.hurt + val(t.def, 'Fear'), b = t.hurt + val(u.def, 'Fear');
   if (a === b) s.log.push({ k: 'info', text: 'The melee is a draw' });
   else {

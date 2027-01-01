@@ -2,12 +2,14 @@ import { describe, expect, test } from 'vitest';
 import { reduce } from '../../src/engine/game';
 import { STAIR, doorsOf, enterable, floorsOf, openingsOf } from '../../src/engine/buildings';
 import { bays, berths, chargePath, enterPath, pathTo, reach } from '../../src/engine/movement';
-import { dist, visiblePoints } from '../../src/engine/geometry';
-import { inCover, targetsFrom } from '../../src/engine/combat';
+import { dist, formation, levelAt, ptInside, visiblePoints } from '../../src/engine/geometry';
+import { inCover, strikers, targetsFrom } from '../../src/engine/combat';
+import { container } from '../../src/engine/terrain';
 import { MAPS } from '../../src/engine/maps';
 import { tactical } from '../../src/ai/tactical';
 import { official } from '../../src/ai/official';
-import type { GameState, Terrain } from '../../src/engine/types';
+import type { GameState, Pt, Terrain, Unit } from '../../src/engine/types';
+import { moved } from '../../src/ui/rolls';
 import { V, rig, rule, scene, slab, weapon, type Spec } from '../helpers';
 
 /** A tower at (24, 24), its door facing +x. */
@@ -247,6 +249,187 @@ describe('buildings', () => {
     const t = reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0);
     expect('inside' in t.units[0]).toBe(false);
     expect(Math.min(...t.units[0].models.map(m => dist(m, t.units[1].models[0])))).toBeLessThan(0.5 + 0.98 + 0.1);
+  });
+  /** u0 on a floor of a tower, or on its roof, and u1 where `foe` says, with u0 to act. */
+  const inTower = (floor: number | 'roof', foe: { n: number; at: Pt; floor?: number }) => {
+    const s = at([hab()], { p: 0, at: { x: 23, y: 25 }, w: [weapon(0, 1)] }, { p: 1, at: foe.at, n: foe.n, w: [weapon(0, 1)] });
+    if (floor !== 'roof') Object.assign(s.units[0], { inside: 0, floor });
+    if (foe.floor !== undefined) Object.assign(s.units[1], { inside: 0, floor: foe.floor });
+    return s;
+  };
+  /** Nine models that leave no room beside them on a floor of the tower. */
+  const FULL = [22.7, 23.95, 25.2].flatMap(x => [24.38, 25.38, 26.38].map(y => ({ x, y, w: 0 })));
+  const fill = (u: Unit, at: Pt[] = FULL) => { u.def.models = at.length; u.models = at.map(p => ({ ...p, w: 0 })); };
+  rule('house.building-charge', 'a unit that fills a whole floor is still charged, on its own floor', () => {
+    for (const [from, to] of [[0, 1], [1, 0], ['roof', 1]] as const) for (const n of [1, 5]) {
+      const s = inTower(from, { n: 1, at: { x: 24, y: 25.4 }, floor: to }), [u, foe] = s.units, what = `${n} from ${from} to ${to}`;
+      fill(foe);
+      u.def.models = n;
+      u.models = formation(u.models[0], n, 0.5).map(p => ({ ...p, w: 0 }));
+      const path = chargePath(s, u, foe, 12)!;
+      expect(path, what).toMatchObject({ into: 0 });
+      expect(path.floor ?? 0, what).toBe(to);
+      // It still has to get there.
+      expect(path.len, what).toBeGreaterThan(from === 'roof' ? V('house.stairs').storey : STAIR);
+      expect(chargePath(s, u, foe, 1.9), what).toBeNull();
+      rig(...Array(n).fill(1));
+      const t = reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0), [a, b] = t.units;
+      expect([a.inside, a.floor ?? 0], what).toEqual([0, to]);
+      expect(Math.min(...a.models.map(m => Math.min(...b.models.map(k => dist(m, k))))), what).toBeLessThan(1.3);
+      // Within the building, and nobody on top of anybody else.
+      for (const m of a.models) expect(ptInside(m, s.terrain[0]), what).toBe(true);
+      const all = [...a.models, ...b.models];
+      all.forEach((m, i) => all.slice(i + 1).forEach(k => expect(dist(m, k), what).toBeGreaterThan(0.95)));
+      // Everybody is in the fight, on both sides.
+      expect(strikers(t, a, b, false), what).toBe(n);
+      expect(strikers(t, b, a, true), what).toBe(9);
+      // Nobody makes room for it, so it stays there after the fight.
+      const end = reduce(t, { t: 'strikeBack', yes: false }, 1);
+      expect(end.units[0].models.map(({ x, y }) => ({ x, y })), what).toEqual(a.models.map(({ x, y }) => ({ x, y })));
+      // And can leave again later.
+      Object.assign(end, { turn: 0, active: null, pending: [] });
+      end.units[0].activated = false;
+      expect(reach(end, end.units[0], 12).length, what).toBeGreaterThan(0);
+    }
+  });
+  test('the board shows chargers that squeezed in where they are, also while losses stay hidden', () => {
+    const s = inTower(0, { n: 1, at: { x: 24, y: 25.4 }, floor: 1 }), [u, foe] = s.units;
+    fill(foe);
+    fill(u, formation(u.models[0], 5, 0.5));
+    foe.def.weapons = [weapon(0, 1, 'Counter')];
+    const path = chargePath(s, u, foe, 12)!, ends = path.lanes!.map(l => ({ x: l.at(-1)!.x, y: l.at(-1)!.y }));
+    // The defender goes first and kills some.
+    rig(6, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+    const t = reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0), left = t.units[0].models.length;
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(5);
+    for (const put of [undefined, { unit: 'u0', to: ends[0], into: 0, floor: 1, lanes: path.lanes }]) {
+      const shown = moved(s, t, put).units[0];
+      expect([shown.inside, shown.floor, shown.models.length]).toEqual([0, 1, 5]);
+      const sure = put ? 5 : left;
+      expect(shown.models.slice(0, sure).map(({ x, y }) => ({ x, y }))).toEqual(ends.slice(0, sure));
+    }
+  });
+  rule('house.building-charge', 'whoever squeezes onto a floor of a tower takes the hall by the stairs before standing in a wall', () => {
+    for (let turn = 0; turn < 4; turn++) for (const floor of [0, 1]) {
+      const spin = (p: Pt) => { let [x, y] = [p.x - 24, p.y - 24]; for (let k = 0; k < turn; k++) [x, y] = [y, -x]; return { x: 24 + x, y: 24 + y }; };
+      const back = (p: Pt) => { let [x, y] = [p.x - 24, p.y - 24]; for (let k = 0; k < turn; k++) [x, y] = [-y, x]; return { x, y }; };
+      const s = inTower(1 - floor, { n: 1, at: { x: 24, y: 25.4 }, floor }), [u, foe] = s.units;
+      if (turn % 2) Object.assign(s.terrain[0], { hw: s.terrain[0].hh, hh: s.terrain[0].hw });
+      s.terrain[0].turn = turn;
+      fill(foe, FULL.map(spin));
+      fill(u, formation({ x: 24, y: 25.4 }, 5, 0.5).map(spin));
+      const ends = chargePath(s, u, foe, 12)!.lanes!.map(l => back(l.at(-1)!));
+      for (const e of ends) {
+        expect(Math.abs(e.x) + 0.5, `turn ${turn}, floor ${floor}`).toBeLessThan(2.1);
+        expect(Math.abs(e.y) + 0.5, `turn ${turn}, floor ${floor}`).toBeLessThan(3.1);
+        // One corner is cut off.
+        expect((e.x - e.y) / Math.SQRT2 + 0.5, `turn ${turn}, floor ${floor}`).toBeLessThan(2.15);
+      }
+    }
+  });
+  rule('house.building-charge', 'with room beside the target nobody squeezes in', () => {
+    const s = inTower(0, { n: 1, at: { x: 24, y: 25.4 }, floor: 1 }), [u, foe] = s.units, path = chargePath(s, u, foe, 12)!;
+    const end = path.pts.at(-1)!;
+    expect(dist(end, foe.models[0])).toBeCloseTo(1.02);
+    expect(chargePath(s, u, foe, path.len - 0.1)).toBeNull();
+  });
+  rule('house.building-charge', 'a charger that squeezed in steps onto the floor once the fight has made room', () => {
+    const s = inTower(0, { n: 1, at: { x: 24, y: 25.4 }, floor: 1 }), [u, foe] = s.units;
+    fill(foe);
+    u.def.weapons = [weapon(0, 12)];
+    rig(...Array(12).fill(6), ...Array(12).fill(1));
+    const t = reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0), [a, b] = t.units;
+    expect(b.status).toBe('dead');
+    expect([a.inside, a.floor]).toEqual([0, 1]);
+    expect(berths(t, a, 0, 1).some(([p]) => dist(p, a.models[0]) < 0.01)).toBe(true);
+  });
+  rule('house.building-charge', 'a unit that fills a roof is still charged, and the charger stays up there', () => {
+    const roof = [22.2, 23.4, 24.6, 25.8].flatMap(x => [21.2, 22.3, 23.4, 24.5, 25.6, 26.8].map(y => ({ x, y })));
+    for (const rules of ['', 'Flying']) for (const from of ['street', 'below', 'next door'] as const) for (const n of [1, 3]) {
+      const s = at([hab(), { ...hab(), x: 32 }], { p: 0, at: from === 'street' ? { x: 29, y: 24 } : { x: 24, y: 25.4 }, n, rules, w: [weapon(0, 1)] }, { p: 1, at: { x: 24, y: 24 }, w: [weapon(0, 1)] });
+      const [u, foe] = s.units, what = `${n} ${rules} from ${from}`;
+      fill(foe, roof);
+      if (from === 'below') Object.assign(u, { inside: 0, floor: 1 });
+      if (from === 'next door') { Object.assign(u, { inside: 1, floor: 0 }); u.models.forEach(m => { m.x += 8; }); }
+      const max = 20, path = chargePath(s, u, foe, max)!;
+      expect(path, what).not.toBeNull();
+      expect(path.into, what).toBeUndefined();
+      // The ladder is part of the way, unless it flies.
+      if (from === 'below') expect(path.len, what).toBeGreaterThan(2);
+      else if (!rules) expect(path.len, what).toBeGreaterThan(4 + 2);
+      expect(chargePath(s, u, foe, 1.5), what).toBeNull();
+      const ends = path.lanes!.map(l => l.at(-1)!);
+      for (const e of ends) expect(levelAt(e, s.terrain), what).toBe(4);
+      const t = structuredClone(s);
+      t.units[0].models.forEach((m, i) => { m.x = ends[i].x; m.y = ends[i].y; });
+      delete t.units[0].inside; delete t.units[0].floor;
+      expect(strikers(t, t.units[0], t.units[1], false), what).toBe(n);
+      if (path.len > 12) continue;
+      rig(...Array(n).fill(1));
+      const after = reduce(reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0), { t: 'strikeBack', yes: false }, 1);
+      for (const m of after.units[0].models) expect(levelAt(m, s.terrain), what).toBe(4);
+      // It isn't stuck either.
+      Object.assign(after, { turn: 0, active: null, pending: [] });
+      after.units[0].activated = false;
+      expect(reach(after, after.units[0], 12).some(p => levelAt(p, s.terrain) === 0), what).toBe(true);
+    }
+  });
+  rule('house.building-charge', 'up the ladder to an enemy on the roof, and down to one below it', () => {
+    const up = inTower(1, { n: 1, at: { x: 24, y: 22 } }), path = chargePath(up, up.units[0], up.units[1], 12)!;
+    expect(path.into).toBeUndefined();
+    expect(path.len).toBeGreaterThan(V('house.stairs').storey + 1);
+    expect(chargePath(up, up.units[0], up.units[1], path.len - 0.1)).toBeNull();
+    rig(1);
+    const t = reduce(up, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0);
+    expect(t.units[0].inside).toBeUndefined();
+    expect(levelAt(t.units[0].models[0], t.terrain)).toBe(4);
+    const down = inTower('roof', { n: 1, at: { x: 23, y: 26.5 }, floor: 1 });
+    expect(chargePath(down, down.units[0], down.units[1], 12)).toMatchObject({ into: 0, floor: 1 });
+  });
+  rule('house.building-charge', 'an enemy on a roof is fought on the roof, not from the street', () => {
+    for (const rules of ['', 'Flying']) {
+      const s = at([hab()], { p: 0, at: { x: 29, y: 24 }, rules }, { p: 1, at: { x: 25.7, y: 24 } }), [u, foe] = s.units;
+      const path = chargePath(s, u, foe, 12)!, end = path.pts.at(-1)!;
+      expect(levelAt(end, s.terrain)).toBe(4);
+      expect(dist(end, foe.models[0])).toBeLessThan(1.05);
+      expect(path.len).toBeGreaterThan(rules ? 3 : 3 + 4);
+      // The other way round as well: down to the street.
+      const back = at([hab()], { p: 0, at: { x: 25.7, y: 24 }, rules }, { p: 1, at: { x: 26.8, y: 24 } });
+      expect(levelAt(chargePath(back, back.units[0], back.units[1], 12)!.pts.at(-1)!, back.terrain)).toBe(0);
+    }
+  });
+  rule('house.building-charge', 'after a fight on a roof the charger steps back on the roof, not off it', () => {
+    const s = at([hab()], { p: 0, at: { x: 25.7, y: 27 }, w: [weapon(0, 1)] }, { p: 1, at: { x: 25, y: 24 }, w: [weapon(0, 1)] });
+    s.units[0].models = [{ x: 26.05, y: 24, w: 0 }];
+    rig(1);
+    const t = reduce(reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0), { t: 'strikeBack', yes: false }, 1);
+    expect(levelAt(t.units[0].models[0], s.terrain)).toBe(4);
+    expect(dist(t.units[0].models[0], t.units[1].models[0])).toBeGreaterThan(1.99);
+  });
+  rule('house.building-charge', 'models on another level do not strike', () => {
+    const s = at([hab()], { p: 0, at: { x: 25.7, y: 24 }, n: 2 }, { p: 1, at: { x: 24.7, y: 24 } }), [u, foe] = s.units;
+    // One on the roof and one in the street, both close enough if only flat distance counted.
+    u.models = [{ x: 25.7, y: 24, w: 0 }, { x: 26.8, y: 24, w: 0 }];
+    expect(strikers(s, u, foe, false)).toBe(1);
+    expect(strikers(s, foe, u, true)).toBe(1);
+    foe.models = [{ x: 27.9, y: 24, w: 0 }];
+    expect(strikers(s, u, foe, false)).toBe(1);
+    // A container is no storey: they still fight over its edge.
+    s.terrain = [container(24, 24, 2.25, 0.75)];
+    expect(strikers(s, u, foe, false)).toBe(2);
+  });
+  test('both AIs charge a unit that fills a whole floor or roof', () => {
+    for (const ai of [official, tactical()]) for (const roof of [false, true]) {
+      const s = at([hab()], { p: 0, at: { x: 24, y: 25.4 }, n: 3, q: 2, d: 2, w: [weapon(0, 6)] }, { p: 1, at: { x: 24, y: 25.4 }, q: 6, d: 6, w: [weapon(0, 1)] });
+      Object.assign(s.units[0], { inside: 0, floor: roof ? 1 : 0 });
+      if (roof) fill(s.units[1], [22.2, 23.4, 24.6, 25.8].flatMap(x => [21.2, 22.3, 23.4, 24.5, 25.6, 26.8].map(y => ({ x, y }))));
+      else { fill(s.units[1]); Object.assign(s.units[1], { inside: 0, floor: 1 }); }
+      s.objectives = [{ x: 24, y: 24, owner: 1 }];
+      const a = ai.choose(s);
+      expect(a, `${ai.name} ${roof}`).toMatchObject({ action: 'charge', target: 'u1' });
+      expect(reduce(s, a, 0).units[0].moved).toBe(true);
+    }
   });
   test('both AIs attack a unit in a building, and leave one themselves', () => {
     for (const ai of [official, tactical()]) {
