@@ -174,7 +174,7 @@ export class GameView {
   /** The same before each step, by `seq`, for taking steps back. */
   private layouts = new Map<number, Map<string, Pt>>();
   private reaches = new Map<string, Pt[]>();
-  private ways = new Map<string, { i: number; path: Path }[]>();
+  private ways = new Map<string, number[]>();
   private doorways = new Map<string, Access | null>();
   private spots = new Map<string, Pt[][]>();
   private storey: Storey | null = null;
@@ -1622,24 +1622,21 @@ export class GameView {
     return out;
   }
 
-  /** The ways into buildings that a unit has with this action, each to the lowest floor it can get to. */
-  private rooms(u: Unit, mode: 'advance' | 'rush'): { i: number; path: Path }[] {
+  /** The buildings a unit can go into with this action. */
+  private rooms(u: Unit, mode: 'advance' | 'rush'): number[] {
     const k = `${u.id}/${mode}/in`;
     if (!this.ways.has(k)) this.ways.set(k, this.s.terrain.flatMap((t, i) => {
       const a = enterable(t) && u.inside !== i ? this.accessOf(u, i, mode) : null;
-      for (let f = 0; a && f < floorsOf(t); f++) {
-        const at = this.spotsOf(u, i, f).map(at => ({ at, d: dist(at[0], t) })).sort((x, y) => x.d - y.d);
-        for (const e of at) { const path = settleIn(this.s, a, e.at, f); if (path) return [{ i, path }]; }
-      }
+      for (let f = 0; a && f < floorsOf(t); f++) if (this.spotsOf(u, i, f).some(at => settleIn(this.s, a, at, f))) return [i];
       return [];
     }));
     return this.ways.get(k)!;
   }
-  /** Every building the unit could go into, at a walk if that is enough. */
-  private allRooms(u: Unit): { i: number; path: Path; mode: 'advance' | 'rush' }[] {
+  /** Every building the unit could go into. */
+  private allRooms(u: Unit): number[] {
     if (this.mode === 'charge') return [];
-    const near = this.mode === 'rush' || !mayDo(this.s, u, 'advance') ? [] : this.rooms(u, 'advance').map(r => ({ ...r, mode: 'advance' as const }));
-    return this.mode === 'advance' ? near : [...near, ...this.rooms(u, 'rush').filter(r => !near.some(n => n.i === r.i)).map(r => ({ ...r, mode: 'rush' as const }))];
+    const near = this.mode === 'rush' || !mayDo(this.s, u, 'advance') ? [] : this.rooms(u, 'advance');
+    return this.mode === 'advance' ? near : [...new Set([...near, ...this.rooms(u, 'rush')])];
   }
 
   private aimCharge(u: Unit, t: Unit) {
@@ -1719,7 +1716,6 @@ export class GameView {
             if (u && list.length === 1) { this.loose = true; this.aimCharge(u, list[0]); }
             break;
           }
-          case 'into': { const r = u && this.allRooms(u).find(k => k.i === +id); if (u && r) { this.loose ||= !this.mode; this.mode = r.mode; this.error = ''; this.aimInto(u, r.i, r.path.floor ?? 0, r.mode, r.path.pts[r.path.pts.length - 1]); } break; }
           case 'storey': { const [b, f] = id.split(':').map(Number), l = this.lodger(); if (l) { this.error = ''; if (!this.restorey(l.u, b, f)) speaker.play('select'); } else if (u && this.ghost && b in this.s.terrain) { this.error = ''; if (!this.changeStorey(u, b, f)) speaker.play('select'); } break; }
           case 'aim': { const t = this.unit(id); if (u && t) this.aimCharge(u, t); break; }
           case 'confirm': if (this.ghost) return this.send(this.ghost.action); break;
@@ -1855,7 +1851,7 @@ export class GameView {
     if (s.phase === 'objectives' && !counting(s)) out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
     if (this.mine && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
       out.threats = this.threats(u, h, g);
-      out.doors = this.allRooms(u).flatMap((r): Door[] => doorsOf(s.terrain[r.i], s.terrain));
+      out.doors = this.allRooms(u).flatMap((i): Door[] => doorsOf(s.terrain[i], s.terrain));
       if (this.firing(u, h)) for (const r of new Set(this.guns(u).map(w => w.range)))
         out.circles.push({ at: g?.to ?? u.models[0], r: num(r + baseRadius(u.def)), color: '#ffcf5c' });
     }
@@ -2008,8 +2004,6 @@ export class GameView {
         return `<button data-act="aim" data-id="${esc(t.id)}">${unitLabel(t)}</button>`;
       }).join('')}</div>`;
     } else if (this.mode) hint = 'Click a shaded spot, or drag the unit there.';
-    const rooms = g ? [] : this.allRooms(u);
-    if (rooms.length) targets += `<div class="pick">${rooms.map(r => `<button data-act="into" data-id="${r.i}">Go inside the building <small>${r.mode === 'rush' ? 'Rush ' : ''}${r.path.len.toFixed(1)}"</small></button>`).join('')}</div>`;
     return head(unitLabel(u), hint) + menu + err + targets + confirm;
   }
 

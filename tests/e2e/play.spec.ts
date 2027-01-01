@@ -1310,7 +1310,8 @@ test('a unit goes into a building, is seen in there, and comes out again', async
   await scene(page, { '0-0': [30, 26], '1-0': [24, 8] }, [hab]);
   const open = () => page.evaluate(() => (window as any).table.scenery.lids.size), at = () => page.evaluate(() => { const g = (window as any).table.minis.get('0-0/0').goal; return [g.x, g.y, g.z]; });
   await tap(page, 30, 26);
-  await page.getByRole('button', { name: /^Go inside/ }).click();
+  await page.getByRole('button', { name: /^Rush/ }).click();
+  await tap(page, 24, 25);
   await expect(page.locator('.note')).toContainText('into the building');
   expect(await open()).toBe(1);
   // From there it takes the stairs and the ladder, and stays on the same spot. Whatever can't be reached is grey.
