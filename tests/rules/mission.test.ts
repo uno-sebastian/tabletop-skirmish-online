@@ -27,8 +27,15 @@ describe('setting up', () => {
     for (let i = 0; i < 40; i++) expect(fresh(i).terrain.length).toBeGreaterThanOrEqual(v.terrain);
     for (const m of MAPS) expect(m.build({ rng: 1 }).length, m.name).toBeGreaterThanOrEqual(v.terrain);
   });
-  rule('house.mirrored-board', 'every map is symmetric, walls included', () => {
+  rule('house.mirrored-board', 'every map is symmetric, walls included, or lies either way round', () => {
     for (const m of MAPS) {
+      if (m.id.startsWith('city')) {
+        const ways = new Set(Array.from({ length: 40 }, (_, i) => JSON.stringify(m.build({ rng: i * 7919 }).map(t => [t.x, t.y]))));
+        expect(ways.size, m.name).toBe(2);
+        const [a, b] = [...ways].map(w => JSON.parse(w) as [number, number][]);
+        a.forEach(([x, y], i) => { expect(x + b[i][0]).toBeCloseTo(BOARD, 9); expect(y + b[i][1]).toBeCloseTo(BOARD, 9); });
+        continue;
+      }
       const all = m.build({ rng: 9 }), near = (a: number, b: number) => Math.abs(a + b - BOARD) < 1e-9;
       const twins = (list: Terrain[]) => { for (const t of list) expect(list.some(o => o.kind === t.kind && o.h === t.h && near(o.x, t.x) && near(o.y, t.y) && Math.abs(o.hw - t.hw) + Math.abs(o.hh - t.hh) < 1e-9), `${m.name} ${JSON.stringify(t)}`).toBe(true); };
       twins(all);

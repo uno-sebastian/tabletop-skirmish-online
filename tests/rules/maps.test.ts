@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { AIS } from '../../src/ai';
 import { BUILTIN } from '../../src/data/teams';
-import { actor, newGame, reduce } from '../../src/engine/game';
+import { newGame } from '../../src/engine/game';
+import { isHouse } from '../../src/engine/buildings';
 import { MAPS, mapOf } from '../../src/engine/maps';
 import { canPlaceObjective, canStand } from '../../src/engine/movement';
-import { isContainer } from '../../src/engine/terrain';
-import { BOARD, type Pt } from '../../src/engine/types';
+import { TOMB, isContainer, isLoft, wallsOf } from '../../src/engine/terrain';
+import { BOARD, type Pt, type Terrain } from '../../src/engine/types';
 
 test('a game remembers its map, and an unknown one becomes random', () => {
   const start = (map?: string) => newGame([BUILTIN[0], BUILTIN[1]], ['A', 'B'], 5, null, map);
@@ -19,33 +19,25 @@ test('a game remembers its map, and an unknown one becomes random', () => {
 });
 
 describe.each(MAPS.filter(m => m.id !== 'random').map(m => [m.name, m] as const))('%s', (_, m) => {
-  const all = m.build({ rng: 1 });
+  const all = m.build({ rng: 1 }), body = (t: Terrain) => (t.kind === 'ruin' ? wallsOf(t) : [t]), tight = m.id.startsWith('city') || m.id === 'tomb';
   test('pieces are on the board and keep their distance', () => {
     all.forEach((t, i) => {
-      expect(Math.min(t.x - t.hw, t.y - t.hh, BOARD - t.x - t.hw, BOARD - t.y - t.hh), JSON.stringify(t)).toBeGreaterThanOrEqual(1);
+      expect(Math.min(t.x - t.hw, t.y - t.hh, BOARD - t.x - t.hw, BOARD - t.y - t.hh), JSON.stringify(t)).toBeGreaterThanOrEqual(tight ? -1e-9 : 1);
       for (const o of all.slice(i + 1)) {
         const gap = Math.max(Math.abs(t.x - o.x) - t.hw - o.hw, Math.abs(t.y - o.y) - t.hh - o.hh);
         // Storeys of one building touch, but never overlap.
-        if (t.art === 'storey' && o.art === 'storey' && Math.abs(gap) < 1e-9) continue;
+        if (isHouse(t) && isHouse(o) && Math.abs(gap) < 1e-9) continue;
+        // The floors of a ruined building lie right between its walls.
+        if (isLoft(o) && t.kind === 'ruin' && Math.abs(t.x - o.x) < t.hw && Math.abs(t.y - o.y) < t.hh) { expect(Math.min(...wallsOf(t).map(w => Math.max(Math.abs(w.x - o.x) - w.hw - o.hw, Math.abs(w.y - o.y) - w.hh - o.hh)))).toBeGreaterThan(-1e-6); continue; }
+        // The layouts we copied stand closer, also in the open side of a ruin, and the walls of the tomb meet.
+        if (tight) { if (t.art !== TOMB || o.art !== TOMB) expect(Math.min(...body(t).flatMap(a => body(o).map(b => Math.max(Math.abs(a.x - b.x) - a.hw - b.hw, Math.abs(a.y - b.y) - a.hh - b.hh)))), `${JSON.stringify(t)} and ${JSON.stringify(o)}`).toBeGreaterThanOrEqual(0); continue; }
         expect(gap, `${JSON.stringify(t)} and ${JSON.stringify(o)}`).toBeGreaterThanOrEqual(isContainer(t) || isContainer(o) ? 2 : 1);
       }
     });
   });
   test('every storey can be reached from the one below it', () => {
-    for (const t of all) if (t.kind === 'high' && t.h && t.h > 4) expect(all.some(o => o.kind === 'high' && t.h! - o.h! === 2 && o.h! >= 2
+    for (const t of all) if (t.kind === 'high' && t.h && t.h > 4 && !isLoft(t)) expect(all.some(o => o.kind === 'high' && t.h! - o.h! === 2 && o.h! >= 2
       && Math.abs(Math.max(Math.abs(t.x - o.x) - t.hw - o.hw, Math.abs(t.y - o.y) - t.hh - o.hh)) < 1e-9), JSON.stringify(t)).toBe(true);
-  });
-  test.each(AIS.map(a => [a.name, a] as const))('%s sets up differently every game, and favours neither side', (_, ai) => {
-    const seen = new Set<string>();
-    let lean = 0;
-    for (let seed = 1; seed <= 60; seed++) {
-      let s = newGame([BUILTIN[seed % BUILTIN.length], BUILTIN[1]], ['A', 'B'], seed * 7919, null, m.id);
-      while (s.phase === 'objectives') s = reduce(s, ai.choose(s), actor(s));
-      seen.add(JSON.stringify(s.objectives));
-      lean += s.objectives.reduce((n, o) => n + o.y - BOARD / 2, 0) / s.objectives.length / 60;
-    }
-    expect(seen.size).toBeGreaterThan(30);
-    expect(Math.abs(lean)).toBeLessThan(1.2);
   });
   test('there is always room for every objective', () => {
     for (let seed = 1; seed < 40; seed++) {

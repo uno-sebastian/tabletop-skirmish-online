@@ -106,7 +106,9 @@ export function referee(before: GameState, a: Action, after: GameState) {
     const was = before.objectives[i];
     if (!was) return;
     if (!ended) return ok(o.owner === was.owner, `objective ${i} changed mid-round`);
-    const near = ([0, 1] as Player[]).map(p => live.some(u => u.owner === p && !u.shaken && u.ambushRound !== before.round
+    // Whoever is Steadfast may recover as the next round begins, but was still Shaken when this one ended.
+    const shaken = (u: Unit) => u.shaken || after.log.slice(after.log.map(l => l.k).lastIndexOf('head')).some(l => l.p === u.owner && l.text === `${u.def.name} is Steadfast and recovers`);
+    const near = ([0, 1] as Player[]).map(p => live.some(u => u.owner === p && !shaken(u) && u.ambushRound !== before.round
       && Math.min(...u.models.map(m => Math.hypot(m.x - o.x, m.y - o.y))) - radius(u) <= V('mission.seize').range));
     ok(o.owner === (near[0] && near[1] ? null : near[0] ? 0 : near[1] ? 1 : was.owner), `objective ${i} went to ${o.owner}`);
   });

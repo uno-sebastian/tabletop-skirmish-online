@@ -232,7 +232,7 @@ describe('terrain', () => {
       expect(visiblePoints(from, open, 0.5, s.terrain)).toBe(5);
       expect(visiblePoints(from, out, 0.5, s.terrain)).toBeLessThan(3);
       // Without its model a ruin is only an area of cover.
-      s.terrain[0].art = undefined;
+      s.terrain = [{ ...s.terrain[0], art: undefined }];
       expect(can(s, out, 6)!.len).toBeCloseTo(5, 1);
     }
     // Short moves can't hop over a wall either.

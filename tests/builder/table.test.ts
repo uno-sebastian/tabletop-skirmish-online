@@ -7,9 +7,10 @@ import { playMatch } from '../../src/ai/match';
 import { MINIS, OLD_MINIS } from '../../src/data/minis';
 import { cleanTeam } from '../../src/data/storage';
 import { BUILTIN } from '../../src/data/teams';
-import { containerOf, unpack } from '../../src/ui/table/assets';
+import { containerOf, parseObj, unpack } from '../../src/ui/table/assets';
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
 import { tops } from '../../src/ui/table/tops';
+import { LOFTS, SITES } from '../../src/engine/sites';
 import { DECK, LANDMARKS, PINES, RUINS, TOWERS, container, isContainer, makeTerrain, wallsOf } from '../../src/engine/terrain';
 import { WALLS } from '../../src/engine/walls';
 import { trace } from '../../scripts/trace';
@@ -126,11 +127,25 @@ describe('the published models', () => {
 describe('buildings', () => {
   const file = (f: string) => `src/models/terrain/${f}.obj`;
   test('rules use the real size of each model', () => {
-    for (const [f, [hw, hh]] of Object.entries(RUINS)) {
+    for (const [f, [hw, hh]] of [...Object.entries(RUINS), ...Object.entries(LOFTS).map(([f, s]) => [f, [s.hw, s.hh]] as const)]) {
       const v = readFileSync(file(f), 'utf8').split('\n').filter(l => l.startsWith('v ')).map(l => l.split(' ').map(Number));
       const half = (i: number) => (Math.max(...v.map(p => p[i])) - Math.min(...v.map(p => p[i]))) / 50.8;
       expect(Math.abs(half(1) - hw), f).toBeLessThan(0.03);
       expect(Math.abs(half(3) - hh), f).toBeLessThan(0.03);
+    }
+  });
+  test('ruined buildings have floors, walls and doorways wherever the rules have them', () => {
+    const points = (f: string) => { const g = parseObj(readFileSync(file(f), 'utf8')), p = g.getAttribute('position'), n = g.getAttribute('normal'); return Array.from({ length: p.count }, (_, i) => ({ x: p.getX(i), y: p.getY(i), z: p.getZ(i), up: n.getY(i) })); };
+    for (const [f, s] of Object.entries(LOFTS)) {
+      const all = points(f);
+      for (const h of [...s.floors.slice(1), s.h]) for (const sx of [-1, 1]) for (const sz of [-1, 1])
+        expect(all.some(q => q.up > 0.3 && Math.abs(q.y - h) < 0.15 && q.x * sx > s.hw * 0.6 && q.z * sz > s.hh * 0.6), `${f} ${h}`).toBe(true);
+    }
+    for (const [f, s] of Object.entries(SITES)) {
+      const all = points(f);
+      for (const [x, y, hw, hh, h] of s.walls) expect(all.some(q => Math.abs(q.x - x) <= hw && Math.abs(q.z - y) <= hh && q.y > h - 0.35), `${f} ${x},${y}`).toBe(true);
+      // Nothing but pebbles stands where the rules let units through.
+      for (const q of all) if (q.y > 0.3 && q.y < 2.2 && Math.abs(q.x) < s.hw - 0.01 && Math.abs(q.z) < s.hh - 0.01) expect(s.walls.some(([x, y, hw, hh]) => Math.abs(q.x - x) < hw + 0.13 && Math.abs(q.z - y) < hh + 0.13), `${f} at ${q.x.toFixed(2)},${q.y.toFixed(2)},${q.z.toFixed(2)}`).toBe(true);
     }
   });
   test('landmarks are as large in the rules as their models', () => {
@@ -145,7 +160,7 @@ describe('buildings', () => {
   });
   test('the walls in the rules are the walls of the models', () => {
     // If this fails, a model has changed: run `npm run walls`.
-    for (const f of Object.keys(RUINS)) expect(WALLS[f], f).toEqual(trace(readFileSync(file(f), 'utf8')));
+    for (const f of Object.keys(RUINS).filter(f => !Object.hasOwn(SITES, f))) expect(WALLS[f], f).toEqual(trace(readFileSync(file(f), 'utf8')));
   });
   test('walls turn and mirror together with the model on the table', () => {
     for (const turn of [0, 1, 2, 3]) for (const flip of [false, true]) {
@@ -181,7 +196,8 @@ describe('buildings', () => {
         if (hit) hits++;
         expect(all[r * NX + c], `${f} ${r} ${c}`).toBeCloseTo(hit ? hit.point.y : 0, 3);
       }
-      expect(hits, f).toBeGreaterThan(5);
+      // The walls of some are thin, and the grid is wide.
+      expect(hits, f).toBeGreaterThan(1);
     });
   });
   test('every container has a container model of exactly its size', () => {

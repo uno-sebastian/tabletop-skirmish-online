@@ -7,9 +7,11 @@ import { ambusher, armed, atHalf, closeHunter, has, isMelee, moveOf, shareAuras,
 import { dist, gap, gapTo, levelAt } from './geometry';
 import { d6, rand, roll } from './rng';
 import { mapOf } from './maps';
+import { layoutOf } from './layouts';
 import { nameOf } from './terrain';
 import {
   canBlink, canPlaceObjective, canSlide, slidesOverMines, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, regroup, separate, shift, FALL_MIN, type Jump, type Path,
+  flagSpot, hasRoom,
 } from './movement';
 import {
   applyWounds, attack, canShoot, carriers, deadlyFirst, destroy, impact, ravage, retaliate, rollWild, shooters, strikers,
@@ -33,14 +35,16 @@ function setMarkers(s: GameState, n: number) {
 
 const spellsOf = (t: Team) => structuredClone(t.spells?.length ? t.spells : COMMON_SPELLS);
 /** With `ask`, a player decides on the number of objectives first: never the side that deploys last, which is a computer. Otherwise it is rolled at once. */
-export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null, map = 'random', bonuses: Bonuses | null = null, ask = false): GameState {
+export function newGame(teams: [Team, Team], names: [string, string], seed: number, deployLast: Player | null = null, map = 'random', bonuses: Bonuses | null = null, ask = false, layout = 'standard'): GameState {
   const s: GameState = {
     v: STATE_VERSION, rng: seed | 0, seq: 0, phase: 'objectives', round: 0, turn: 0, first: 0,
-    finishedFirst: null, names, teams: [teams[0].name, teams[1].name], spells: [spellsOf(teams[0]), spellsOf(teams[1])], map: mapOf(map).id, salt: Math.floor(rand({ rng: (seed ^ 0x5bf03635) | 0 }) * 1000), terrain: [], objectives: [],
+    finishedFirst: null, names, teams: [teams[0].name, teams[1].name], spells: [spellsOf(teams[0]), spellsOf(teams[1])], map: mapOf(map).id, layout: layoutOf(layout).id, swapped: false, salt: Math.floor(rand({ rng: (seed ^ 0x5bf03635) | 0 }) * 1000), terrain: [], objectives: [],
     objectivesTotal: 0, units: [], start: null, active: null, pending: [], passed: [false, false],
     deployLast, challenge: bonuses && { ...bonuses, left: 0 }, winner: null, log: [],
   };
   s.terrain = mapOf(map).build(s);
+  const { fixed, total, uneven } = layoutOf(layout);
+  if (uneven) s.swapped = rand(s) < 0.5;
   teams.forEach((t, p) => t.units.forEach((def, i) => s.units.push({
     id: `${p}-${i}`, owner: p as Player, def: withArmyRule(t, def), models: [], status: 'waiting',
     activated: false, shaken: false, fatigued: false, ambushRound: 0, spent: [], hurt: 0,
@@ -48,7 +52,15 @@ export function newGame(teams: [Team, Team], names: [string, string], seed: numb
   })));
   nameTwins(s.units);
   shareAuras(s.units);
-  if (ask) {
+  for (const p of fixed) s.objectives.push({ ...flagSpot(s, p), owner: null });
+  if (total) {
+    if (fixed.length < total) setMarkers(s, total);
+    else {
+      s.objectivesTotal = total;
+      s.log.push({ k: 'head', text: `${total} objectives` });
+      startDeploying(s);
+    }
+  } else if (ask) {
     s.turn = deployLast === null ? 0 : other(deployLast);
     s.log.push({ k: 'head', text: 'Setting up' });
   } else setMarkers(s, Math.ceil(d6(s) / 2) + 2);
@@ -87,7 +99,7 @@ export function placeable(s: GameState, p: Player): Unit[] {
   const mine = s.units.filter(u => u.owner === p);
   if (s.phase === 'deploy') return mine.filter(u => u.status === 'waiting');
   if (s.phase !== 'scout' && s.phase !== 'ambush') return [];
-  return mine.filter(u => u.status === 'reserve' && (s.phase === 'scout' ? unitHas(u, 'Scout') : ambusher(u)));
+  return mine.filter(u => u.status === 'reserve' && (s.phase === 'scout' ? u.late || unitHas(u, 'Scout') : ambusher(u)));
 }
 
 /** The side to act places its whole army at once, moving units around freely until it says it is done. */
@@ -110,8 +122,15 @@ export function reduce(prev: GameState, a: Action, by: Player): GameState {
   return s;
 }
 
+function startDeploying(s: GameState) {
+  s.phase = 'deploy';
+  s.log.push({ k: 'head', text: 'Deployment' });
+  s.first = s.turn = rollOff(s, s.deployLast === null ? 'and deploys first' : 'and takes the first turn');
+  nextPlacement(s, s.turn);
+}
+
 /** Takes a unit off the board, or out of the building it is in. */
-function lift(u: Unit) { u.models = []; delete u.inside; delete u.floor; }
+function lift(u: Unit) { u.models = []; delete u.inside; delete u.floor; delete u.late; }
 
 function apply(s: GameState, a: Action, by: Player) {
   if (s.pending.length) return resolvePending(s, a);
@@ -131,20 +150,17 @@ function apply(s: GameState, a: Action, by: Player) {
       must(s.phase === 'objectives' && canPlaceObjective(s, a.to), 'Objectives go outside both deployment zones, over 9" apart');
       s.objectives.push({ x: a.to.x, y: a.to.y, owner: null });
       s.turn = other(by);
-      if (s.objectives.length >= s.objectivesTotal) {
-        s.phase = 'deploy';
-        s.log.push({ k: 'head', text: 'Deployment' });
-        s.first = s.turn = rollOff(s, s.deployLast === null ? 'and deploys first' : 'and takes the first turn');
-        nextPlacement(s, s.turn);
-      }
+      if (s.objectives.length >= s.objectivesTotal) startDeploying(s);
       return;
     }
     case 'reserve': {
       const u = unitOf(s, a.unit), free = arranging(s);
-      must(s.phase === 'deploy' && u.owner === by && (u.status === 'waiting' || (free && u.status === 'board'))
-        && (ambusher(u) || unitHas(u, 'Scout')), 'This unit cannot be held back');
+      must(s.phase === 'deploy' && u.owner === by && (u.status === 'waiting' || (free && u.status === 'board')), 'This unit cannot be held back');
+      const may = ambusher(u) || unitHas(u, 'Scout');
+      must(may || (u.status === 'waiting' && !hasRoom(s, u)), 'This unit cannot be held back while there is room for it');
       u.status = 'reserve';
       lift(u);
+      if (!may) u.late = true;
       if (free) return;
       s.log.push({ k: 'info', p: by, text: `${u.def.name} held in reserve` });
       if (!placeable(s, by).length) nextPlacement(s, other(by));

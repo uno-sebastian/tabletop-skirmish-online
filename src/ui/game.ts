@@ -1,13 +1,14 @@
 import {
-  BOARD, ROUNDS, ZONE, other,
+  BOARD, ROUNDS, other,
   type Action, type ActionKind, type GameState, type LogEntry, type Player, type Pt, type Unit,
 } from '../engine/types';
+import { untouched, zoneText } from '../engine/layouts';
 import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
 import { dist, gap, gapTo, inBoard, levelAt, ptInside, segTerrain, visiblePoints } from '../engine/geometry';
-import { infoOf, nameOf } from '../engine/terrain';
-import { access, bays, berths, canDeploy, canPlaceObjective, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, type Access, type Path } from '../engine/movement';
+import { heightOf, infoOf, nameOf } from '../engine/terrain';
+import { access, bays, berths, canDeploy, canPlaceObjective, hasRoom, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, type Access, type Path } from '../engine/movement';
 import { edge } from '../engine/challenge';
-import { LEVEL, doorsOf, enterable, floorsOf, openingsOf, type Door } from '../engine/buildings';
+import { doorsOf, enterable, floorAtHeight, floorsOf, openingsOf, type Door } from '../engine/buildings';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
 import { BLINK, MARKERS, RuleError, actor, arranging, canNudge, counting, freeMoves, fresh, nudgeMax, mayDo, placeable, score } from '../engine/game';
 import { MOST_WORDS, cleanWords, type Live, type Look, type Plan } from '../net/live';
@@ -265,7 +266,7 @@ export class GameView {
     crumb('Game on screen', ses.mode, ses.state.map, `seq ${ses.state.seq}`);
     this.adopt(ses.state);
     this.fit();
-    if (ses.state.phase === 'objectives' && !ses.state.objectives.length) this.welcome();
+    if (untouched(ses.state)) this.welcome();
     else this.hadTurn = this.mine;
   }
 
@@ -1467,8 +1468,8 @@ export class GameView {
     const modes = this.modes(), can = (f: number) => modes.some(m => this.canReach(u, b, f, m)), here = this.storeyOf(u, b);
     if (here !== null && can(here)) return here;
     // From a roof or a floor next door it stays on the same level.
-    const level = u.inside !== undefined ? u.floor ?? 0 : Math.round(levelAt(u.models[0], this.s.terrain) / LEVEL);
-    if (level && level < top && openingsOf(t, this.s.terrain).some(o => o.floor === level) && can(level)) return level;
+    const level = floorAtHeight(t, u.inside !== undefined ? heightOf(this.s.terrain[u.inside], u.floor ?? 0) : levelAt(u.models[0], this.s.terrain));
+    if (level > 0 && level < top && openingsOf(t, this.s.terrain).some(o => o.floor === level) && can(level)) return level;
     for (let f = 0; f <= top; f++) if (can(f)) return f;
     return here ?? 0;
   }
@@ -1663,7 +1664,7 @@ export class GameView {
   }
 
   private whyNotDeploy() {
-    return this.s.phase === 'deploy' ? `Deploy within ${ZONE}" of your edge, 1" from other units and off solid terrain.`
+    return this.s.phase === 'deploy' ? `Deploy ${zoneText(this.s)}, 1" from other units and off solid terrain.`
       : this.s.phase === 'scout' ? 'Scouts deploy up to 9" beyond your zone and over 9" from enemies.'
         : 'Ambushers arrive over 9" from every enemy.';
   }
@@ -1892,7 +1893,7 @@ export class GameView {
   /** Everywhere an objective could go. */
   private freeGround(s: GameState): Pt[] {
     const out: Pt[] = [];
-    for (let x = 0.25; x < BOARD; x += 0.5) for (let y = ZONE + 0.25; y < BOARD - ZONE; y += 0.5) if (canPlaceObjective(s, { x, y })) out.push({ x, y });
+    for (let x = 0.25; x < BOARD; x += 0.5) for (let y = 0.25; y < BOARD; y += 0.5) if (canPlaceObjective(s, { x, y })) out.push({ x, y });
     return out;
   }
   /**
@@ -1973,7 +1974,7 @@ export class GameView {
       const t = { deploy: 'deploy a unit', scout: 'deploy a Scout', ambush: 'bring in an Ambush unit', over: '' }[s.phase as 'deploy'];
       return head(t, `Drag a unit onto the board, or pick one and click where it goes. ${this.whyNotDeploy()}`) + err
         + `<div class="pick">${list.map(k => `<button data-act="look" data-id="${esc(k.id)}" aria-pressed="${k.id === this.sel}">${unitLabel(k)}</button>`).join('')}</div>`
-        + (confirm || `<div class="acts">${s.phase === 'deploy' && u && (ambusher(u) || unitHas(u, 'Scout')) ? '<button data-act="reserve">Hold in reserve</button>' : ''}
+        + (confirm || `<div class="acts">${s.phase === 'deploy' && u && this.mayWait(u) ? '<button data-act="reserve">Hold in reserve</button>' : ''}
           ${s.phase === 'deploy' ? '' : '<button data-act="pass">Not now</button>'}</div>`);
     }
     if (s.active?.stage === 'cast') return this.castHtml(head, err);
@@ -2013,13 +2014,24 @@ export class GameView {
     return list.length ? `<div class="pick">${list.map(r => `<button data-act="free" data-id="${r}">${r === 'blink' ? `Teleport first <small>up to ${BLINK.rush}"` : `Move first <small>${roll}`}</small></button>`).join('')}</div>` : '';
   }
 
+  /** Could this unit be held back: because of its rules, or because there is no room for it? Looking for room is slow, so the answer is kept until something changes. */
+  private mayWait(u: Unit): boolean {
+    if (u.late || ambusher(u) || unitHas(u, 'Scout')) return true;
+    if (u.status !== 'waiting') return false;
+    if (this.room.seq !== this.s.seq) this.room = { seq: this.s.seq, full: new Map() };
+    let full = this.room.full.get(u.id);
+    if (full === undefined) this.room.full.set(u.id, full = !hasRoom(this.s, u));
+    return full;
+  }
+  private room = { seq: -1, full: new Map<string, boolean>() };
+
   private arrangeHtml(head: (t: string, p: string) => string, err: string): string {
     const s = this.s, mine = s.units.filter(u => u.owner === actor(s)), wrong = mine.filter(u => this.astray.has(u.id)).length, left = mine.filter(u => u.status === 'waiting').length - wrong;
     const todo = [left ? `${left} unit${left > 1 ? 's' : ''} left to place` : '', wrong ? `${wrong} unit${wrong > 1 ? 's in improper places' : ' in improper place'}` : ''].filter(Boolean).join(', ');
-    const later = mine.filter(u => ambusher(u) || unitHas(u, 'Scout'));
-    return head('deploy all your units', `Drag them within ${ZONE}" of your edge and rearrange them freely. ${esc(s.names[other(actor(s))])} deploys after you confirm.`) + err
+    const later = mine.filter(u => this.mayWait(u));
+    return head('deploy all your units', `Drag them ${zoneText(s)} and rearrange them freely. ${esc(s.names[other(actor(s))])} deploys after you confirm.`) + err
       + (later.length ? `<div class="pick">${later.map(u => `<button data-act="keep" data-id="${esc(u.id)}" aria-pressed="${u.status === 'reserve'}">${unitLabel(u)} Hold in reserve
-        <small>${unitHas(u, 'Scout') ? 'Scout, deploys last' : 'arrives from round 2'}</small></button>`).join('')}</div>` : '')
+        <small>${unitHas(u, 'Scout') ? 'Scout, deploys last' : ambusher(u) ? 'arrives from round 2' : 'no room, deploys last'}</small></button>`).join('')}</div>` : '')
       + `<p class="note">${todo || 'Everyone is in place'}</p>
       <div class="acts"><button class="main" data-act="deployed" ${todo ? 'disabled' : ''}>Confirm</button></div>`;
   }

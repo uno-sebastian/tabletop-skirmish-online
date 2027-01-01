@@ -1,6 +1,6 @@
 import { BOARD, type Pt, type Terrain, type Unit } from './types';
 import { baseRadius } from './rules';
-import { wallsOf } from './terrain';
+import { heightOf, isLoft, isLow, solids, wallsOf } from './terrain';
 
 /** Length of a vector. `Math.hypot` is several times slower, and browsers may round it differently. */
 const len = (x: number, y: number) => Math.sqrt(x * x + y * y);
@@ -89,7 +89,7 @@ export const gapTo = (u: Unit, p: Pt) =>
 
 /**
  * Can `from` see `to`? Solid blocks and the walls of ruins stop sight; woods can be seen into and out of, not through.
- * Platforms and landmarks stop sight between models that both stand lower than their top.
+ * Low walls are seen over. Platforms and landmarks stop sight between models that both stand lower than their top.
  * A building can be seen into and out of on every side, through its windows, but not through to the other side, nor through its
  * floors. `a` and `b` say which floor of which building `from` and `to` are on, if any.
  */
@@ -97,28 +97,33 @@ export interface Room { inside?: number; floor?: number }
 export function clearRay(from: Pt, to: Pt, terrain: Terrain[], a: Room = {}, b: Room = {}): boolean {
   if (a.inside !== undefined && a.inside === b.inside) return (a.floor ?? 0) === (b.floor ?? 0);
   let eye = -1;
-  const level = (p: Pt, r: Room) => (r.inside === undefined ? levelAt(p, terrain) : (r.floor ?? 0) * 2);
+  const level = (p: Pt, r: Room) => (r.inside === undefined ? levelAt(p, terrain) : heightOf(terrain[r.inside], r.floor ?? 0));
+  const over = (w: Terrain) => { if (eye < 0) eye = Math.max(level(from, a), level(to, b)); return eye >= w.h!; };
   for (let i = 0; i < terrain.length; i++) {
     const t = terrain[i];
     if (i === a.inside || i === b.inside) {
       if (ptInside(i === a.inside ? to : from, t)) return false;
     } else if (t.kind === 'high') {
-      if (ptInside(from, t) || ptInside(to, t) || !segCrosses(from, to, t)) continue;
+      // You look under and over the floor of a ruined building. Only its walls are in the way, and they belong to the ruin around it.
+      if (isLoft(t) || ptInside(from, t) || ptInside(to, t) || !segCrosses(from, to, t)) continue;
       if (eye < 0) eye = Math.max(level(from, a), level(to, b));
       if (eye < (t.h ?? 0)) return false;
     } else if (t.kind === 'block') {
-      if (!segCrosses(from, to, t)) continue;
-      if (t.h === undefined) return false;
-      if (eye < 0) eye = Math.max(level(from, a), level(to, b));
-      if (eye < t.h) return false;
+      if (isLow(t) || !segCrosses(from, to, t)) continue;
+      if (t.h === undefined || !over(t)) return false;
     } else if (t.kind === 'ruin') {
-      if (segCrosses(from, to, t)) for (const w of wallsOf(t)) if (segCrosses(from, to, w)) return false;
+      // Whoever is under its floors uses the windows.
+      if (!segCrosses(from, to, t) || (a.inside !== undefined && ptInside(from, t)) || (b.inside !== undefined && ptInside(to, t))) continue;
+      for (const w of wallsOf(t)) if (!isLow(w) && segCrosses(from, to, w) && (w.h === undefined || !over(w))) return false;
     } else if (t.kind === 'woods') {
       if (!ptInside(from, t) && !ptInside(to, t) && segCrosses(from, to, t)) return false;
     }
   }
   return true;
 }
+
+/** Is there a low wall between them? It doesn't stop sight, but gives cover. */
+export const lowBetween = (a: Pt, b: Pt, terrain: Terrain[]) => solids(terrain).some(w => isLow(w) && segCrosses(a, b, w));
 
 /** Number of the 5 sample points on the target base visible from `from`. */
 export function visiblePoints(from: Pt, to: Pt, r: number, terrain: Terrain[], a?: Room, b?: Room): number {

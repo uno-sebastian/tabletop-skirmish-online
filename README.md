@@ -38,11 +38,25 @@ Nine are built in, all close to the standard 400 points. You can also build your
 Choose one when you start or host a game. A rematch uses the same choice.
 
 - **Random**: a different battlefield every game.
-- **Container yard**: open lanes between containers, with two towers in the middle.
+- **Pilgrims' Cross**: pale abbeys and the tombs of saints where two cobbled roads meet.
+- **Sporefall**: a mossy city full of giant mushrooms, with a dirt track through it.
+- **Winterwatch**: snow, pines and a frozen road.
+- **Foundry Nine**: reactors, containers and steel decks along an asphalt road.
+- **The Lost Gardens**: sandstone villas, hedges and gravel paths.
+- **Cinder Gate**: a burnt city on ground that still glows.
+- **Tomb halls**: dark passages with narrow openings, and hardly any long shots.
+- **Container yard**: open lanes between containers, steel decks and reactors, with two towers in the middle.
 - **Overgrown quarter**: ruins and fungal woods, with few long shots.
-- **High terraces**: houses with roofs at 2", 4" and 6". Climb from storey to storey, or jump across the street.
+- **High terraces**: a brick town, its houses with roofs at 2", 4" and 6". Climb from storey to storey, or jump across the street.
 - **Pine ridge**: dark woods and tall rocks around an alien monolith.
-- **Crash site**: a crashed saucer between chemical tanks, empty housing and steel platforms.
+- **Crash site**: a crashed saucer between chemical tanks, reactors, empty housing and steel platforms.
+
+The first six are cities with two strongholds, and the dice decide which way round each lies. Strongholds are open yards behind low walls, with a tall corner: units can stand
+below its floors, 3.5" up, and on top at 6". The large ruins have a floor at 3.5" too. Low walls are seen over, but give cover.
+
+Then choose where the sides start. Every layout goes with every map: the standard one, or the zones and objectives of a scenario from OPR's free
+Tournament Pack (1 to 4) or Narrative Pack (Weightless, Spec-Ops, Lab Raid). The rest of those scenarios isn't used, so the winner is always whoever
+holds the most objectives.
 
 Units can climb on containers and platforms, shoot from them and jump between them. Going up or down more than 3" at once takes a ladder or stairs. Landmarks (rocks, wrecks, tanks and thick walls) and the walls of ruins are solid.
 
@@ -54,7 +68,7 @@ Units can climb on containers and platforms, shoot from them and jump between th
   dashed ring for the reach of each weapon. Right-click while dragging puts it back.
 - Against the AI you deploy your whole team at once: drag units from the shelf, rearrange them freely, then press Confirm. The AI
   deploys after that. With two players, you take turns placing one unit each.
-- First roll for the number of objectives, or pick it. That goes for matches against the AI too.
+- First roll for the number of objectives, or pick it, unless the layout has a number of its own. That goes for matches against the AI too.
 - Towers and houses can be entered through doors and windows: click one, or drag a unit onto it. A moving unit stays on its own floor, or
   goes to the lowest one within reach. The buttons beside it take the stairs or the ladder, and are grey when it can't get there. Next to a
   building there is one for the ladder to the roof. Move out and back within 4 seconds, and it still goes to the floor you chose.

@@ -944,7 +944,7 @@ test('choose a map with the mouse or the keyboard, and keep it after a reload', 
   await expect(page.getByRole('radio', { name: /Random/ })).toBeChecked();
   await page.getByRole('radio', { name: /Random/ }).focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('radio', { name: /Container yard/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Pilgrims/ })).toBeChecked();
   await page.locator('.maps label', { hasText: 'Overgrown quarter' }).click();
   await page.locator('.maps label', { hasText: 'Container yard' }).click();
   await page.getByRole('button', { name: 'Start game' }).click();
@@ -957,6 +957,29 @@ test('choose a map with the mouse or the keyboard, and keep it after a reload', 
   await page.getByRole('button', { name: 'Resume game' }).click();
   await page.locator('.table[data-ready]').waitFor();
   expect((await state(page)).terrain).toEqual(before.terrain);
+  clean();
+});
+
+test('choose where the sides start: every map shows it, and the match begins with it', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await expect(page.getByRole('radio', { name: /^Standard/ })).toBeChecked();
+  const card = page.locator('.maps label', { hasText: 'Winterwatch' });
+  await expect(card.locator('.flag')).toHaveCount(0);
+  await page.locator('.layouts label', { hasText: 'Spec-Ops' }).click();
+  await expect(card.locator('.flag')).toHaveCount(5);
+  await card.click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await expect(page.locator('.intro')).toContainText('5 objectives are in place already');
+  await begin(page);
+  const s = await state(page);
+  expect([s.map, s.layout, s.phase, s.objectives.length]).toEqual(['city-3', 'quarters', 'deploy', 5]);
+  await expect(page.locator('.dock')).toContainText('in your coloured zone');
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume game' }).click();
+  await page.locator('.table[data-ready]').waitFor();
+  expect((await state(page)).layout).toBe('quarters');
   clean();
 });
 
@@ -977,8 +1000,8 @@ test('a match fetches only its own models, and the next one only what is new', a
   await page.goto('/');
   expect(await play('meridian', 'mire')).toEqual([
     'enforcer-1', 'enforcer-2', 'enforcer-3', 'exoknight', 'krogg', 'mytoan-1', 'mytoan-2', 'mytoan-3', 'peacekeeper', 'praetor', 'slasher', 'slisk-1', 'slisk-2',
-    ...['container-4x1.5', 'container-5x1.5', 'container-6x1.5', 'deck', 'mine-1', 'mine-2', 'mine-3', 'pine', 'robot', 'rock-b', 'rubble-1', 'rubble-2', 'rubble-3', 'rubble-4',
-      'saucer', 'shell', 'tanks', 'wall'].map(f => `terrain/${f}`)]);
+    ...['container-4x1.5', 'container-5x1.5', 'container-6x1.5', 'deck', 'mine-1', 'mine-2', 'mine-3', 'reactor', 'robot', 'rock-a', 'rock-b', 'rubble-1', 'rubble-2', 'rubble-3', 'rubble-4',
+      'saucer', 'shell', 'tanks'].map(f => `terrain/${f}`)]);
   await begin(page);
   await page.getByRole('button', { name: 'Leave', exact: true }).click();
   await page.getByRole('button', { name: 'Leave the match' }).click();

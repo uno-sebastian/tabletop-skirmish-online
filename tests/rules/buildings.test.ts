@@ -4,8 +4,8 @@ import { STAIR, doorsOf, enterable, floorsOf, openingsOf } from '../../src/engin
 import { bays, berths, chargePath, enterPath, pathTo, reach } from '../../src/engine/movement';
 import { dist, formation, levelAt, ptInside, visiblePoints } from '../../src/engine/geometry';
 import { inCover, strikers, targetsFrom } from '../../src/engine/combat';
-import { container } from '../../src/engine/terrain';
-import { MAPS } from '../../src/engine/maps';
+import { container, heightOf, isLoft, isLow, wallsOf } from '../../src/engine/terrain';
+import { MAPS, site } from '../../src/engine/maps';
 import { tactical } from '../../src/ai/tactical';
 import { official } from '../../src/ai/official';
 import type { GameState, Pt, Terrain, Unit } from '../../src/engine/types';
@@ -25,12 +25,12 @@ describe('buildings', () => {
     expect([0, 1, 2, 3].map(t => { const d = door(t); return [d.nx, d.ny].map(n => n + 0); })).toEqual([[1, 0], [0, -1], [-1, 0], [0, 1]]);
     for (const t of [0, 1, 2, 3]) { const d = door(t), h = hab(t); expect(Math.abs(d.nx ? d.x - h.x : d.y - h.y)).toBeCloseTo(d.nx ? h.hw : h.hh); }
   });
-  test('every building on every map has a door, and room for five', () => {
+  test('every building on every map has a door, and room for five, or three in the tallest corner', () => {
     for (const m of MAPS) for (let seed = 1; seed < 8; seed++) {
       const terrain = m.build({ rng: seed });
       for (const t of terrain.filter(enterable)) {
         expect(doorsOf(t, terrain).length).toBeGreaterThan(0);
-        { const s = at(terrain, { p: 0, at: { x: 1, y: 1 }, n: 5 }); for (let f = 0; f < floorsOf(t); f++) expect(berths(s, s.units[0], terrain.indexOf(t), f).length, `${m.id} ${t.x},${t.y} floor ${f}`).toBeGreaterThan(0); }
+        { const s = at(terrain, { p: 0, at: { x: 1, y: 1 }, n: t.art === 'bastion-top' ? 3 : 5 }); for (let f = 0; f < floorsOf(t); f++) expect(berths(s, s.units[0], terrain.indexOf(t), f).length, `${m.id} ${t.x},${t.y} floor ${f}`).toBeGreaterThan(0); }
         const s = at(terrain, { p: 0, at: { x: 1, y: 1 }, n: 5 });
         for (let f = 0; f < floorsOf(t); f++) for (const spots of berths(s, s.units[0], terrain.indexOf(t), f)) spots.forEach((p, i) => {
           expect(Math.abs(p.x - t.x) + 0.5).toBeLessThan(t.hw);
@@ -443,5 +443,57 @@ describe('buildings', () => {
       expect(a).toMatchObject({ t: 'activate', action: 'rush' });
       expect(reduce(s, a, 0).units[0].inside).toBeUndefined();
     }
+  });
+});
+
+describe('ruined buildings', () => {
+  const NAMES = ['bastion', 'works', 'hall', 'house'] as const;
+  const all = NAMES.flatMap(k => [0, 1, 2, 3].map(turn => ({ k, turn, pieces: site(k, 24, 24, turn) })));
+  const open = (k: typeof NAMES[number], turn = 0) => site(k, 24, 24, turn);
+  rule('house.ruined-building', 'floors lie as high as they really do, with room for three on each', v => {
+    for (const { k, turn, pieces } of all) pieces.forEach((t, i) => {
+      if (!isLoft(t)) return;
+      expect(t.h).toBe(t.art === 'bastion-top' ? v.second : v.first);
+      if (t.art === 'bastion-top') expect(heightOf(t, 1)).toBe(v.first);
+      const s = at(pieces, { p: 0, at: { x: 4, y: 4 }, n: 3 });
+      for (let f = 0; f < floorsOf(t); f++) {
+        const spots = berths(s, s.units[0], i, f);
+        expect(spots.length, `${k} ${turn} ${t.art} ${f}`).toBeGreaterThan(0);
+        for (const w of wallsOf(pieces[0])) for (const p of spots.flat()) expect(Math.hypot(Math.max(0, Math.abs(p.x - w.x) - w.hw), Math.max(0, Math.abs(p.y - w.y) - w.hh))).toBeGreaterThan(0.45);
+      }
+    });
+  });
+  rule('house.ruined-building', 'every floor and every top can be reached from the street', () => {
+    for (const { k, turn, pieces } of all) {
+      const ok = new Set<string>();
+      for (const [x, y] of [[24, 31], [24, 17], [31, 24], [17, 24]]) {
+        const s = at(pieces, { p: 0, at: { x, y }, n: 3 }), u = s.units[0], far = reach(s, u, 20);
+        pieces.forEach((t, i) => { if (isLoft(t)) { for (let f = 0; f < floorsOf(t); f++) if (enterPath(s, u, i, 20, f)) ok.add(`${t.art} ${f}`); if (far.some(n => ptInside(n, t))) ok.add(`${t.art} top`); } });
+      }
+      for (const t of pieces) if (isLoft(t)) for (const f of [...Array(floorsOf(t)).keys(), 'top']) expect(ok, `${k} ${turn}`).toContain(`${t.art} ${f}`);
+    }
+  });
+  rule('house.ruined-building', 'a ladder costs its height', v => {
+    const t = open('house'), i = 1, s = at(t, { p: 0, at: { x: 23, y: 23 }, n: 1 }), u = s.units[0];
+    u.inside = i;
+    const path = pathTo(s, u, { x: 23, y: 23.5 }, 12)!;
+    expect(path.len).toBeCloseTo(0.5 + v.first);
+  });
+  rule('house.ruined-building', 'you look under a floor and through nothing but gaps in the tall walls', () => {
+    // The long wall of a hall is at the front, the short one on the right.
+    const see = (a: Pt, b: Pt) => visiblePoints(a, b, 0.5, open('hall'));
+    expect(see({ x: 20, y: 24 }, { x: 24, y: 20 })).toBe(5);
+    expect(see({ x: 24, y: 28 }, { x: 24, y: 20 })).toBe(0);
+    expect(see({ x: 20, y: 24.6 }, { x: 29, y: 24.6 })).toBe(5);
+  });
+  rule('house.low-wall', 'a low wall is solid and seen over, and gives cover to whoever is behind it', v => {
+    const walls = wallsOf(open('bastion')[0]).filter(isLow);
+    expect(walls.length).toBeGreaterThan(3);
+    for (const w of walls) expect(w.h).toBeLessThanOrEqual(v.low);
+    const s = at(open('bastion'), { p: 0, at: { x: 25.5, y: 26.5 }, n: 1 }, { p: 1, at: { x: 25.5, y: 29.5 }, n: 1 }), [a, b] = s.units;
+    expect(visiblePoints(a.models[0], b.models[0], 0.5, s.terrain)).toBe(5);
+    expect(inCover(s, a, b, a.def.weapons[0], false)).toBe(true);
+    expect(inCover({ ...s, terrain: [] }, a, b, a.def.weapons[0], false)).toBe(false);
+    expect(pathTo(s, a, { x: 25.5, y: 29 }, 3)).toBeNull();
   });
 });

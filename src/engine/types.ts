@@ -75,6 +75,8 @@ export interface Unit {
   activated: boolean;
   shaken: boolean;
   fatigued: boolean;
+  /** There was no room for it in its zone, so it deploys along with the Scouts. */
+  late?: true;
   /** Round this unit arrived from Ambush (0 = deployed normally). */
   ambushRound: number;
   /** Indices of Limited weapons already used. */
@@ -178,6 +180,9 @@ export interface GameState {
   spells: [Spell[], Spell[]];
   /** Which map this is, see `maps.ts`. */
   map: string;
+  /** How the sides start, see `layouts.ts`. `swapped` says who got which zone, where the two differ. */
+  layout: string;
+  swapped: boolean;
   /** 0 to 999, different for each game, so an AI doesn't play every game on one map alike. It says nothing useful about the dice. */
   salt: number;
   terrain: Terrain[];
@@ -226,6 +231,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 17;
+export const STATE_VERSION = 18;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

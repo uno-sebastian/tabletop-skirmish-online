@@ -15,7 +15,7 @@ import { esc, keep, num, recall } from './dom';
 import { spellList, unitCard } from './cards';
 import { COMMON_SPELLS } from '../engine/spells';
 import { RULES, ruleText, val, withArmyRule } from '../engine/rules';
-import { mapPicker, pickedMap } from './maps';
+import { mapPicker, pickedLayout, pickedMap, wireMaps } from './maps';
 import { GameView, type Session } from './game';
 import { openEditor } from './editor';
 import { closeGlossary, watchGlossary } from './glossary';
@@ -105,7 +105,7 @@ function menu() {
           ${licence(m.license, '4.0')}${m.based ? `, based on <a href="https://www.thingiverse.com/thing:${num(m.based.thing)}" target="_blank" rel="noopener">a design by ${esc(m.based.maker)}</a>, ${licence(m.based.license, m.based.version)}` : ''}</li>`).join('')}</ul></details></footer></main>`,
   act => {
     if (act === 'resume' && save) playLocal(save.mode, save.state, undefined, save.ai);
-    else if (act === 'again' && online) openHost(online.names[0], teamsOf(online)[0], online.map, online);
+    else if (act === 'again' && online) openHost(online.names[0], teamsOf(online)[0], online.map, online.layout, online);
     else if (act === 'ai' || act === 'hotseat') setupLocal(act);
     else if (act === 'host') host();
     else if (act === 'join') join('');
@@ -177,8 +177,9 @@ function setupLocal(mode: LocalMode) {
     const foe = ai ? findAI(field('foe')) : null;
     if (ai) keep('undo', root.querySelector<HTMLInputElement>('#undo')!.checked ? 'on' : 'off');
     const names: [string, string] = [name || 'Player 1', ai ? 'Computer' : field('n1').trim() || 'Player 2'];
-    playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root), foe && pickedExtras(foe.id), true), [a, b], foe?.id);
+    playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root), foe && pickedExtras(foe.id), true, pickedLayout(root)), [a, b], foe?.id);
   });
+  wireMaps(root, signal);
   wireBriefs(signal);
   wireColors(root, signal, null);
   const balance = () => {
@@ -274,7 +275,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
       },
     },
     quit: menu,
-    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), mode === 'ai' ? 1 : null, ses.state.map, ses.state.challenge, true), teams, foe.id),
+    rematch: () => playLocal(mode, newGame(teams, ses.state.names, seed(), mode === 'ai' ? 1 : null, ses.state.map, ses.state.challenge, true, ses.state.layout), teams, foe.id),
   };
   leave = () => { clearTimeout(timer); view.destroy(); leave = () => {}; };
   view = new GameView(root, ses);
@@ -300,14 +301,15 @@ function host() {
     const team = findTeam(field('t0')), name = field('n0').trim() || 'Host';
     if (!team) return;
     setPlayerName(name);
-    openHost(name, team, pickedMap(root));
+    openHost(name, team, pickedMap(root), pickedLayout(root));
   });
+  wireMaps(root, signal);
   wireBriefs(signal);
   wireColors(root, signal, 0);
 }
 
 /** Opens a game for a friend to join. With a `saved` one it goes on from there, and whoever joins gets the other side in it, not the team they picked. */
-function openHost(name: string, team: Team, map: string, saved?: GameState) {
+function openHost(name: string, team: Team, map: string, layout: string, saved?: GameState) {
   let ses: Session | null = null, view: GameView | null = null, code = '';
   const link = () => `${location.origin}${location.pathname}#join=${code}`;
   const wait = (body: string) => { const b = root.querySelector('.wait'); if (b) b.innerHTML = body; };
@@ -323,7 +325,7 @@ function openHost(name: string, team: Team, map: string, saved?: GameState) {
     joined: (n, t, look) => {
       const guest = saved ? { name: saved.names[1], team: teamsOf(saved)[1] } : guestIdentity(n, t, name);
       if (!guest) { wait('<p>The other player sent a broken team. Go back and host again.</p>'); net.close(); return; }
-      const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map, null, true);
+      const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map, null, true, layout);
       const commit = (s: GameState) => { store(s); net.sendState(s); view!.update(); };
       ses = {
         mode: 'host', me: 0, state: saved ?? fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)), live: m => net.send({ t: 'live', m }),
@@ -402,7 +404,7 @@ function connect(code: string, name: string, team: Team) {
         return;
       }
       // A new game means a new board, so start the view afresh.
-      const fresh = s.phase === 'objectives' && ses.state.phase === 'over';
+      const fresh = s.phase !== 'over' && ses.state.phase === 'over';
       ses.state = s;
       ses.notice = '';
       if (fresh) { view!.destroy(); view = new GameView(root, ses); } else view!.update();

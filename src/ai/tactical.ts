@@ -1,4 +1,5 @@
-import { BOARD, ROUNDS, ZONE, type Action, type GameState, type Player, type Pt, type Spell, type Unit } from '../engine/types';
+import { BOARD, ROUNDS, type Action, type GameState, type Player, type Pt, type Spell, type Unit } from '../engine/types';
+import { betweenZones, outOfZone } from '../engine/layouts';
 import { BOONS, ambusher, has, isRanged, moveOf, rangeOn, totalWounds, unitHas, woundsLeft } from '../engine/rules';
 import { dist, gap, gapTo, ptInside } from '../engine/geometry';
 import { enterable, floorsOf, roomOf } from '../engine/buildings';
@@ -184,13 +185,21 @@ const any = <T>(list: T[], roll: () => number) => list[Math.floor(roll() * list.
 
 function placeObjective(s: GameState, me: Player): Action {
   let best: Pt | null = null, top = -Infinity, i = 0;
-  for (let x = 3; x <= BOARD - 3; x += 1.5) for (let y = ZONE + 1; y <= BOARD - ZONE - 1; y += 1.5) {
+  for (let x = 3; x <= BOARD - 3; x += 1.5) for (let y = 1; y < BOARD; y += 1.5) {
     const p = { x, y };
+    if (betweenZones(s, p) < 1) continue;
     if (!canPlaceObjective(s, p)) continue;
     const v = jitter(s, i++) * 14 - depth(me, y) * 0.5;
     if (v > top) { top = v; best = p; }
   }
   return { t: 'objective', to: best ?? { x: BOARD / 2, y: BOARD / 2 } };
+}
+
+/** No spot on the grid these AIs look at. While deploying the unit then waits, if there really is no room, or takes the first spot there is. */
+function stuck(s: GameState, u: Unit): Action {
+  if (s.phase !== 'deploy') return { t: 'pass' };
+  for (let x = 0.5; x < BOARD; x += 0.5) for (let y = 0.5; y < BOARD; y += 0.5) if (canDeploy(s, u, { x, y })) return { t: 'deploy', unit: u.id, to: { x, y } };
+  return { t: 'reserve', unit: u.id };
 }
 
 function place(s: GameState, me: Player, slips: number): Action {
@@ -202,13 +211,13 @@ function place(s: GameState, me: Player, slips: number): Action {
   if (roll) {
     const spots: Pt[] = [];
     for (let x = 1.5; x <= BOARD - 1.5; x += 1.5) for (let y = 1.5; y <= BOARD - 1.5; y += 1.5) if (canDeploy(s, u, { x, y })) spots.push({ x, y });
-    return spots.length ? { t: 'deploy', unit: u.id, to: any(spots, roll) } : { t: 'pass' };
+    return spots.length ? { t: 'deploy', unit: u.id, to: any(spots, roll) } : stuck(s, u);
   }
   const gun = shooty(s, u) && reachOf(u) >= 18;
   let best: Pt | null = null, top = -Infinity, i = 0;
   for (let x = 1.5; x <= BOARD - 1.5; x += 1.5) for (let y = 1.5; y <= BOARD - 1.5; y += 1.5) {
     const p = { x, y }, d = depth(me, y);
-    if (s.phase !== 'ambush' && d > ZONE + 9) continue;
+    if (s.phase !== 'ambush' && outOfZone(s, me, p) > 9) continue;
     if (!canDeploy(s, u, p)) continue;
     const goal = Math.max(0, ...s.objectives.map(o => {
       const crowd = s.units.filter(f => f.status === 'board' && f.owner === me && dist(f.models[0], p) < 9).length;
@@ -219,7 +228,7 @@ function place(s: GameState, me: Player, slips: number): Action {
     if (s.terrain.some(t => t.kind === 'mines' && dist(t, p) < t.hw + 1.5)) v -= 30;
     if (v > top) { top = v; best = p; }
   }
-  return best ? { t: 'deploy', unit: u.id, to: best } : { t: 'pass' };
+  return best ? { t: 'deploy', unit: u.id, to: best } : stuck(s, u);
 }
 
 /** Any weapon at anything it can reach, however pointless. */

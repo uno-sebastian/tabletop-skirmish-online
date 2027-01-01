@@ -1,8 +1,9 @@
 import { BOARD, ZONE, type Action, type GameState, type Objective, type Player, type Pt, type Unit, type Weapon } from '../engine/types';
+import { outOfZone } from '../engine/layouts';
 import { ambusher, armed, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
 import { dist, formation, gap, gapTo, ptInside, segTerrain, visiblePoints } from '../engine/geometry';
 import {
-  canDeploy, canPlaceObjective, chargePath, depth, foesOf, isDifficult, reach, type Ground, type Path,
+  canDeploy, canPlaceObjective, chargePath, foesOf, isDifficult, reach, type Ground, type Path,
 } from '../engine/movement';
 import { canShoot, deadlyFirst, expected, inCover, inCoverTerrain, shooters } from '../engine/combat';
 import { actor, counting, mayDo, placeable, ready, unitOf } from '../engine/game';
@@ -43,7 +44,7 @@ function placeObjective(s: GameState): Action {
     }
   }
   // A crowded board can block every line between squares, so take any legal spot.
-  for (let x = 1; x < BOARD; x++) for (let y = ZONE + 0.5; y < BOARD - ZONE; y++)
+  for (let x = 1; x < BOARD; x++) for (let y = 0.5; y < BOARD; y++)
     if (canPlaceObjective(s, { x, y })) return { t: 'objective', to: { x, y } };
   return { t: 'objective', to: first };
 }
@@ -73,8 +74,8 @@ function place(s: GameState, me: Player): Action {
   const bad = badGround(s, u), rad = baseRadius(u.def);
   const spots: { p: Pt; d: number; off: boolean; wrong: boolean }[] = [];
   for (let x = 0.5; x < BOARD; x += 0.5) for (let y = 0.5; y < BOARD; y += 0.5) {
-    if (s.phase !== 'ambush' && depth(me, y) > ZONE + 9) continue;
     const p = { x, y };
+    if (s.phase !== 'ambush' && outOfZone(s, me, p) > 9) continue;
     if (!canDeploy(s, u, p)) continue;
     const models = formation(p, u.def.models, rad);
     spots.push({
@@ -83,7 +84,7 @@ function place(s: GameState, me: Player): Action {
       wrong: models.some(m => bad.some(t => segTerrain(m, m, t) < rad)),
     });
   }
-  if (!spots.length) return { t: 'pass' };
+  if (!spots.length) return s.phase === 'deploy' ? { t: 'reserve', unit: u.id } : { t: 'pass' };
   // Its own section on good ground first; relax only when that is impossible.
   spots.sort((a, b) => +a.off - +b.off || +a.wrong - +b.wrong || a.d - b.d);
   return { t: 'deploy', unit: u.id, to: spots[0].p };

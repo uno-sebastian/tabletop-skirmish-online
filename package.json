@@ -11,6 +11,7 @@
     "test:e2e": "playwright test",
     "test:e2e:part": "tsx scripts/e2e.ts",
     "walls": "tsx scripts/walls.ts",
+    "city": "tsx scripts/models/city.ts",
     "sim": "tsx scripts/sim.ts",
     "tune": "tsx scripts/tune.ts"
   },

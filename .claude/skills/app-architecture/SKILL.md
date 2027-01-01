@@ -131,6 +131,18 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Maps are in `engine/maps.ts`. `GameState.map` holds the id, and `newGame` falls back to `random` for one it doesn't know. To add one, list
   one half of the pieces and let `whole` mirror it. `tests/rules/maps.test.ts` checks spacing, routes and room for objectives, and plays whole games.
   The picker with its previews is `src/ui/maps.ts`; ground colours are `GROUNDS` in `table/table.ts`. The id is also a CSS class on the preview, so don't pick one that `style.css` already uses.
+- `city-1` to `city-6` copy the places of a published tournament layout for another skirmish game (the middle 30" by 22"), with a ring of ruins around it. Don't use that
+  game's names for them. `CITIES` gives each its name, story, roads and what fills the gaps. They aren't symmetric, so `build` rolls for which way round they lie, and `roadsOn` turns the roads along.
+- Everything on a map should look as if it belongs together. `ui/looks.ts` has one `Look` per map: the colour of all stone, what lies on top of it (snow, moss), banners and the
+  ground, which `ui/streets.ts` paints. A new map needs one, and no pieces of another style (gothic ruins next to containers, say).
+- The city's buildings are in `engine/sites.ts`, with sizes players measured on a real set: `SITES` has the walls and doorways of each, `LOFTS` the floors between them. On the board
+  a building is a `ruin` plus one `high` piece for each floor (`site()` in `maps.ts`). The space below a floor is a room (`isLoft`, counted as a house), and its top is the roof. Floors aren't 2" apart there,
+  so use `heightOf(t, floor)`, `stairs` and `hatch` instead of multiplying by `LEVEL`. `npm run city` makes the models from the same numbers, and `tests/builder/table.test.ts` compares them.
+- Walls up to `LOW` are seen over and give cover (`lowBetween`). Taller ones are seen over from the height of the floor behind them. The random map leaves out the pieces in `CITY`.
+- Starting layouts are in `engine/layouts.ts`, and any of them goes with any map. `GameState.layout` holds the id, and `swapped` who got which zone if they differ. Never compare
+  with `ZONE` or an edge: ask `outOfZone` and `betweenZones`. A layout can put objectives down itself (`fixed`), even all of them, and then a game starts with `deploy`.
+  A unit without any room in its zone can be held back (`Unit.late`) and deploys with the Scouts.
+- `solids` remembers its answer for each terrain list, so replace a piece instead of changing it.
 - Containers are `high` pieces made by `container()`, 2" high. `block` pieces are landmarks (`LANDMARKS`, made by `landmark()`): solid, often round, and
   seen over from their height `h`. The walls that `wallsOf` works out are `block` too, but without `h`, so they always stop sight.
 - A unit can't end a move with its base in the side of a platform (`restOk`), but it can pass by (`segOk`).

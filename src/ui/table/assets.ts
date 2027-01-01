@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial } from 'three';
 import { MINIS, PAINTS, type Paint } from '../../data/minis';
-import { DECK, PINES, STEP, TOWERS } from '../../engine/terrain';
+import { CITY, DECK, PINES, STEP, TOWERS } from '../../engine/terrain';
 
 /**
  * Loads the OBJ files in `src/models` and paints them. They have no materials, UVs or normals, so colour is worked
@@ -21,7 +21,7 @@ export function parseObj(text: string): BufferGeometry {
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  // Only the containers have this: how light each part is.
+  // Only the models we make ourselves have this: how light each part is, and in the city also what it is made of.
   if (shade.length * 3 === pos.length) g.setAttribute('shade', new BufferAttribute(new Float32Array(shade), 1));
   g.setIndex(index);
   g.computeVertexNormals();
@@ -119,6 +119,19 @@ const paintContainer = (g: BufferGeometry) => {
   // `coloured` goes through the corners in order.
   return coloured(g, (_x, y) => new Color().copy(TIP).lerp(DIRT, y < 0.1 ? 0.6 : 0).multiplyScalar(shades?.getX(i++) ?? 1), 0.55);
 };
+/** Cold stone with pale mouldings, dark mortar, flagstones and old bronze: the same order as in `scripts/models/city.ts`. */
+const MASONRY = ['#a2a5a8', '#b9b2a1', '#3a393c', '#8d8a82', '#a9824f', '#66727b', '#8ff2ff', '#2f6b52', '#6d8796'].map(c => new Color(c)), SOOT = new Color('#37353a'), DAMP = new Color('#5b5f52');
+const paintCity = (g: BufferGeometry) => {
+  const shades = g.getAttribute('shade');
+  let i = 0;
+  return coloured(g, (x, y, z, up) => {
+    const s = shades?.getX(i++) ?? 0.5, kind = Math.floor(s), c = new Color().copy(MASONRY[kind] ?? MASONRY[0]).multiplyScalar(0.72 + (s - kind) * 0.56);
+    if (kind === 6) return c;
+    // Damp at the foot, soot in streaks above, and dust on whatever faces up.
+    const soot = Math.max(0, Math.sin(x * 1.9 + z * 2.3) * 0.5 + Math.sin(x * 0.7 - z * 0.9 + y) * 0.4);
+    return c.lerp(DAMP, Math.max(0, 0.42 - y * 0.5) * (up > 0.8 ? 0.3 : 1)).lerp(SOOT, soot * 0.45).lerp(LIGHT, up > 0.8 && y > 0.3 ? 0.16 : 0);
+  }, 0.6);
+};
 const paintMine = (g: BufferGeometry) => coloured(g, () => TIP, 0.9);
 
 export const MINES = ['mine-1', 'mine-2', 'mine-3'];
@@ -140,11 +153,31 @@ export function miniGeometry(mini: string, paint: string, pose: number): BufferG
   if (!done.has(k)) done.set(k, paintMini(g, PAINTS[paint], head));
   return done.get(k)!;
 }
+/** What lies on everything that faces up: snow, moss or soot, and how much. */
+export type Coat = [color: string, much: number];
+/** The needles of trees with something on them. Without it they get their colour where they stand. */
+const NEEDLES = new Color('#4f7d4a');
+function covered(g: BufferGeometry, [color, much]: Coat, under?: Color): BufferGeometry {
+  const o = g.clone(), c = o.getAttribute('color'), n = o.getAttribute('normal'), on = new Color(color), v = new Color();
+  for (let i = 0; i < c.count; i++) {
+    const up = Math.max(0, Math.min(1, (n.getY(i) - 0.25) * 2));
+    v.fromBufferAttribute(c, i);
+    if (under) v.multiply(under);
+    v.lerp(on, up * much);
+    c.setXYZ(i, v.r, v.g, v.b);
+  }
+  return o;
+}
 /** A piece of scenery from `src/models/terrain`. */
-export function sceneryGeometry(file: string): BufferGeometry | null {
+export function sceneryGeometry(file: string, coat?: Coat): BufferGeometry | null {
+  if (coat) {
+    const k = `${file}+${coat.join()}`, plain = sceneryGeometry(file);
+    if (plain && !done.has(k)) done.set(k, covered(plain, coat, file === PINES ? NEEDLES : undefined));
+    return plain && done.get(k)!;
+  }
   const g = raw.get(file);
   if (!g) return null;
-  if (!done.has(file)) done.set(file, (TOWERS.includes(file) || file === 'shell' ? paintHab : Object.hasOwn(LAND, file) ? paintLand(file) : file === PINES ? paintPine : file === DECK ? paintDeck : CONTAINERS.includes(file) ? paintContainer : MINES.includes(file) ? paintMine : PLANTS.includes(file) ? paintPlant : ROCKS.includes(file) ? paintRock : paintStone)(g));
+  if (!done.has(file)) done.set(file, (CITY.includes(file) ? paintCity : TOWERS.includes(file) || file === 'shell' ? paintHab : Object.hasOwn(LAND, file) ? paintLand(file) : file === PINES ? paintPine : file === DECK ? paintDeck : CONTAINERS.includes(file) ? paintContainer : MINES.includes(file) ? paintMine : PLANTS.includes(file) ? paintPlant : ROCKS.includes(file) ? paintRock : paintStone)(g));
   return done.get(file)!;
 }
 export const boxOf = (file: string) => raw.get(file)?.boundingBox ?? null;

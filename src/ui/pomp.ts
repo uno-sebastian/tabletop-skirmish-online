@@ -2,6 +2,7 @@ import { ROUNDS, other, type GameState, type Player } from '../engine/types';
 import { MARKERS, score } from '../engine/game';
 import { esc, num } from './dom';
 import { mapOf } from '../engine/maps';
+import { zoneText } from '../engine/layouts';
 import type { Clash, Fall } from './rolls';
 import { unitLabel } from './label';
 import type { View } from './feats';
@@ -21,12 +22,20 @@ const QUIPS = [
 const HAT = `<svg class="hat" viewBox="0 0 120 70" aria-hidden="true"><path class="crown" d="M34 48C36 22 40 8 50 9c5 .5 6 5 10 5s5-4.500 10-5c10-1 14 13 16 39z"/>
   <path class="band" d="M33.500 48c.4-4 .8-7 1.300-10 16 5 34 5 50 0 .6 3 1 6 1.400 10z"/><path class="brim" d="M4 44c10 5 20 7 30 6 18 4 34 4 52 0 10 1 20-1 30-6-6 14-28 20-56 20S10 58 4 44z"/></svg>`;
 
+/** What there is to do about objectives before anyone deploys. */
+function claim(s: GameState): string {
+  const there = s.objectives.length, left = num(s.objectivesTotal) - there;
+  if (!s.objectivesTotal) return `Roll for ${MARKERS.least} to ${MARKERS.most} objectives or pick a number, then take turns placing them.`;
+  const known = there ? `${there === 1 ? 'One objective is' : `${there} objectives are`} in place already. ` : '';
+  return known + (left > 0 ? `Take turns placing ${left}${there ? ' more' : ' objectives'}. ${esc(s.names[s.turn])} goes first.` : '');
+}
+
 export function introHtml(s: GameState): string {
   const side = (p: Player) => `<div class="corner p${p}"><b>${esc(s.names[p])}</b><span>${esc(s.teams[p])}</span></div>`;
   return `<div class="faceoff">${side(0)}<i>v</i>${side(1)}</div>
     <div class="welcome">${HAT}<h2>Let the match begin</h2><p class="quip">${esc(pick(QUIPS))}</p>
-      <ol><li><b>Claim the ground</b> Map: ${esc(mapOf(s.map).name)}. ${s.objectivesTotal ? `Take turns placing ${num(s.objectivesTotal)} objectives. ${esc(s.names[s.turn])} goes first.` : `Roll for ${MARKERS.least} to ${MARKERS.most} objectives or pick a number, then take turns placing them.`}</li>
-        <li><b>Deploy</b> Line your team up along your edge.</li>
+      <ol><li><b>Claim the ground</b> Map: ${esc(mapOf(s.map).name)}. ${claim(s)}</li>
+        <li><b>Deploy</b> Line your team up ${zoneText(s)}.</li>
         <li><b>Fight</b> ${ROUNDS} rounds. Whoever holds the most objectives at the end wins.</li></ol>
       <button class="main" data-act="begin" autofocus>Bring it on</button></div>`;
 }

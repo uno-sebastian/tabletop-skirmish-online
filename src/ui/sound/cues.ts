@@ -12,7 +12,7 @@ export type Blade = 'blade' | 'blunt' | 'claw';
 export type Element = 'fire' | 'storm' | 'venom' | 'void' | 'shard' | 'swarm' | 'arcane';
 
 /** Concrete rather than earth. */
-const PAVED = ['yard'];
+const PAVED = ['yard', 'tomb', 'city-1', 'city-4', 'city-6'];
 /** What a miniature stands on here, as the models show it. Spots off the board are the wooden frame and shelves. */
 export function surfaceAt(terrain: Terrain[], map: string, p: Pt, size: number): Surface {
   if (p.x < 0 || p.y < 0 || p.x > size || p.y > size) return 'wood';

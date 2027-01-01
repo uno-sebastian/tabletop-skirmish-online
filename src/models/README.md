@@ -72,6 +72,7 @@ add a model, check its licence first: some dutchmogul designs are NoDerivatives 
 | --- | --- |
 | `sources.json` | Page, licence, files, size and conversion settings of every model. The converter and the credits read it |
 | `scripts/models/convert.py` | STL to small OBJ: turns, slices off the base, stacks (`stack`), assembles kits (`join`), scales, centres, simplifies, measures |
+| `scripts/models/city.ts` | Draws the ruined city and the sarcophagus (`CITY` in `src/engine/terrain.ts`) from measurements: `npm run city`, then `npm run walls`. Our own design, so it needs no credit |
 | `scripts/models/container.py` | Builds the containers from measurements, without an STL |
 | `scripts/models/render.py` | Draws STL or OBJ files to a PNG from four sides, to check them |
 

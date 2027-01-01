@@ -2,13 +2,15 @@ import {
   ACESFilmicToneMapping, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, DoubleSide, Euler,
   Fog, Group, HemisphereLight, LatheGeometry, MOUSE, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
   Quaternion, Raycaster, RingGeometry, SRGBColorSpace, Scene, Spherical, TOUCH, Vector2, Vector3, WebGLRenderer,
+ShapeUtils,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { BOARD, ZONE, type GameState, type Player, type Pt, type Terrain, type Unit } from '../../engine/types';
+import { BOARD, type GameState, type Player, type Pt, type Terrain, type Unit } from '../../engine/types';
+import { fronts, zonesOf } from '../../engine/layouts';
 import { baseRadius, unitHas } from '../../engine/rules';
 import { dist, formation } from '../../engine/geometry';
 import { FLAG } from '../../engine/movement';
-import { isContainer } from '../../engine/terrain';
+import { heightOf, isContainer } from '../../engine/terrain';
 import { esc, num, render } from '../dom';
 import { PAINTED, SPENT, loadModels } from './assets';
 import { SIDES } from '../colors';
@@ -29,6 +31,9 @@ import { surfaceAt } from '../sound/cues';
 import { FLOOR, Scenery } from './terrain';
 import { arrived, fresh, standing, type Step } from '../../engine/movement';
 import { LEVEL, type Door } from '../../engine/buildings';
+import { crypt, pave } from '../streets';
+import { lookOf } from '../looks';
+import { roadsOn } from '../../engine/maps';
 
 /** How fast a unit runs off the table, in inches a second, and how far past the edge it gets before the hand takes it away. */
 const DASH = 15, AWAY = 6;
@@ -146,6 +151,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 interface Ground { base: string; light: string; dark: string; grid: string; extra?: (g: CanvasRenderingContext2D, k: number, r: () => number, terrain: Terrain[]) => void }
 const DUSTY: Ground = { base: '#8d806a', light: '188,172,140', dark: '70,60,48', grid: 'rgba(30,24,18,.28)' };
 const GROUNDS: Record<string, Ground> = {
+  tomb: { base: '#2b302f', light: '96,120,110', dark: '12,16,16', grid: 'rgba(150,190,170,.16)', extra: crypt },
   yard: {
     base: '#7d7f7f', light: '176,178,176', dark: '52,54,58', grid: 'rgba(24,26,30,.5)',
     // A worn painted bay around each container.
@@ -204,7 +210,9 @@ const GROUNDS: Record<string, Ground> = {
 
 /** Worn ground, drawn once. */
 function mat(map: string, terrain: Terrain[]): CanvasTexture {
-  const look = Object.hasOwn(GROUNDS, map) ? GROUNDS[map] : DUSTY;
+  const { ground, coat } = lookOf(map);
+  const look: Ground = ground ? { base: ground.soil, light: '255,255,255', dark: '20,20,24', grid: 'rgba(16,16,20,.24)', extra: pave(ground, roadsOn(map, terrain), coat?.[0]) }
+    : Object.hasOwn(GROUNDS, map) ? GROUNDS[map] : DUSTY;
   const N = 2048, k = N / BOARD, c = document.createElement('canvas');
   c.width = c.height = N;
   const g = c.getContext('2d')!;
@@ -382,7 +390,7 @@ export class Table {
     this.ledge.castShadow = this.ledge.receiveShadow = true;
     this.ledge.visible = false;
     scene.add(this.ledge);
-    this.scenery = new Scenery(state.terrain);
+    this.scenery = new Scenery(state.terrain, lookOf(state.map));
     scene.add(this.scenery.group, this.tokens, this.marks);
     this.dice = new BoardDice({
       scene, props: () => this.props(), touch: () => this.touch(),
@@ -626,7 +634,7 @@ export class Table {
     return best;
   }
   /** Height of what the player points at. */
-  private under(p: Pt) { const f = this.ev.storey(p); return f === null ? this.scenery.surface(p) : FLOOR + f * LEVEL; }
+  private under(p: Pt) { const f = this.ev.storey(p); return f === null ? this.scenery.surface(p) : this.scenery.storey(p, f); }
   /** Where the pointer touches the table, following roofs and floors. */
   private groundAt(): Pt | null {
     const { origin: o, direction: d } = this.ray.ray;
@@ -1300,12 +1308,10 @@ export class Table {
     this.free(this.marks);
     this.drawGlow(k.glow);
     const add = (...m: Mesh[]) => this.marks.add(...m);
-    if (k.zones) for (const p of [0, 1]) {
-      const y = p ? 0 : BOARD - ZONE;
-      add(this.flat([0, 0.03, y, BOARD, 0.03, y, 0, 0.03, y + ZONE, BOARD, 0.03, y + ZONE], [0, 2, 1, 1, 2, 3], SIDES[p].rim, 0.2, false));
-      const e = p ? ZONE : BOARD - ZONE;
-      add(this.ribbon([{ x: 0, y: e }, { x: BOARD, y: e }], 0.14, SIDES[p].rim, { opacity: 0.8 }));
-    }
+    if (k.zones) zonesOf(s).forEach((list, p) => list.forEach(z => {
+      add(this.flat(z.flatMap(q => [q.x, 0.03, q.y]), ShapeUtils.triangulateShape(z.map(q => new Vector2(q.x, q.y)), []).flat(), SIDES[p].rim, 0.2, false));
+      for (const line of fronts(z)) add(this.ribbon(line, 0.14, SIDES[p].rim, { opacity: 0.8 }));
+    }));
     for (const r of k.reach) add(this.cells(r.at, r.color, 0.3, r.floor));
     for (const d of k.doors) {
       // A mat in front of the door, with an arrow on it that points in.
@@ -1317,7 +1323,7 @@ export class Table {
     for (const u of s.units) {
       const pose = k.pose?.unit === u.id ? k.pose : null, ring = k.rings.get(u.id), r = baseRadius(u.def);
       // The spot a unit is leaving stays marked while its models are somewhere else.
-      if (pose && u.status === 'board') for (const m of u.models) add(this.ribbon(this.circle(m, r).map(p => (u.inside === undefined ? p : { ...p, h: num(u.floor) * LEVEL })), 0.1, SIDES[u.owner ? 1 : 0].rim, { opacity: 0.9 }));
+      if (pose && u.status === 'board') for (const m of u.models) add(this.ribbon(this.circle(m, r).map(p => (u.inside === undefined ? p : { ...p, h: heightOf(s.terrain[u.inside], num(u.floor)) })), 0.1, SIDES[u.owner ? 1 : 0].rim, { opacity: 0.9 }));
       const bad = pose ? pose.bad : k.astray.has(u.id);
       if (!ring && !bad) continue;
       for (const m of this.minis.values()) {
@@ -1360,7 +1366,7 @@ export class Table {
     const wide = floor === undefined ? 0.25 : 0.125;
     const pos: number[] = [], index: number[] = [];
     for (const n of at) {
-      const y = (floor === undefined ? this.scenery.surface(n) : FLOOR + floor * LEVEL) + 0.05, i = pos.length / 3;
+      const y = (floor === undefined ? this.scenery.surface(n) : this.scenery.storey(n, floor)) + 0.05, i = pos.length / 3;
       pos.push(n.x - wide, y, n.y - wide, n.x + wide, y, n.y - wide, n.x - wide, y, n.y + wide, n.x + wide, y, n.y + wide);
       index.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
     }
