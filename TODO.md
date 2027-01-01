@@ -2,7 +2,6 @@
 
 - **Dawnward Vigil balance.** It still wins a little too often with the Official AI (61%), see `docs/ai-roadmap.md`.
 - **Rarer army book rules**, marked `missing` in `rules/army.json`, as teams need them. Takedown is left out on purpose: its line there says why.
-- **AIs that jump** between platforms.
 - **Splitting Blast hits.** The official rules let the defender choose, and the game does it by itself. Only if it is wanted: it was
   discussed on 2026-12-30 and not asked for.
 - **A compact binary model format.** Only if matches are slow to start on a real phone, or the number of models doubles: it was measured and

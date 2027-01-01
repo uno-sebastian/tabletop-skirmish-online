@@ -32,6 +32,11 @@ Tried and dropped, because over 640 to 960 games they scored 50.6% to 51.4% agai
 the wounded, walking casters into range, and choosing the safest spot after Hit & Run. Shooting after a rush with Quick Shot
 stayed: 53.5% over 640 games, though only 51% +/- 5 in 400 later ones.
 
+Jumping between platforms was also tried for Tactical and dropped, on 1 January 2027. It weighed the place to land against the chance and the cost of
+a fall. Against Tactical without it, it scored 50.2% +/- 4.9 over 400 games on High terraces and Container yard (seed 41), and 49.5% +/- 6.9 over 200 on
+High terraces (seed 42). In those 600 games it found only 8 jumps worth the risk, and 5 of them ended in a fall: one die fails 1 time in 6, two
+dice 3 times in 10, and a fall ends the activation. Walking and ladders nearly always do as well. OPR's solo rules don't mention jumping, so Official doesn't either.
+
 Results from before this date for an AI against itself counted every game twice, so ignore them.
 
 Difficulty levels, measured 31 December 2026 with all nine teams and `--games 324 --seed 12`, which plays every pairing equally often:
@@ -76,7 +81,6 @@ Even with everything on, Official stays weaker than Tactical.
    both sides' moves. The match runner and pure engine already allow this; the engine would need to be faster, mostly in
    route finding.
 4. **Watch mode.** AI against AI on the board, to see why an AI loses instead of only how often.
-5. **Tactical and jumping.** Neither AI ever jumps between platforms.
 
 ## Speed
 
