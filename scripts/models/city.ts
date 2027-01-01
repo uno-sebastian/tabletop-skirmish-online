@@ -49,7 +49,10 @@ class Model {
     this.body(ring(-thick / 2), ring(thick / 2), kind, light);
   }
 
-  /** One stretch of wall, as the rules have it. Everything stays within its outline. */
+  /**
+   * One stretch of wall, as the rules have it. Everything stays within its outline, 0.175" from its middle. Each layer ends at a depth of its own there,
+   * at least 0.005" from the next, because surfaces in the same plane flicker: plates 0.1, bars 0.12, bands 0.13, windows 0.14, ribs 0.155, doors 0.165 and more.
+   */
   wall(s: Site, [cx, cy, hw, hh, h]: Wall) {
     const X = hw >= hh, L = 2 * Math.max(hw, hh), low = h <= LOW, tall = h > 3;
     const put = (u: number, v: number, n: number, du: number, dv: number, dn: number, kind: number, light?: number, shrink?: [number, number]) =>
@@ -60,17 +63,24 @@ class Model {
       const d = Math.abs((X ? cx + u : cx) - s.peak[0]) + Math.abs((X ? cy : cy + u) - s.peak[1]);
       return low ? 1.6 : Math.max(h + (tall ? 0.75 : 0), s.peak[2] - d * (tall ? 0.42 : 0.12));
     };
-    const n = Math.max(1, Math.round(L / 1.5)), w = L / n, holes: [number, number, number][] = [];
+    const n = Math.max(1, Math.round(L / 1.5)), w = (L - 0.07) / n, from = -L / 2 + 0.035, holes: [number, number, number][] = [];
+    // Too short for plates: a single pillar.
+    if (L < 0.6) {
+      const y = crest(0) - 0.1;
+      put(0, y / 2, 0, L - 0.02, y, 0.31, STONE, 0.72); put(0, 0.14, 0, L, 0.28, 0.35, TRIM, 0.25, [1, 0.9]); put(0, y + 0.07, 0, L, 0.16, 0.34, TRIM, 0.6, [0.6, 0.5]);
+      for (const v of tall ? [3.1, ...(h > 5 ? [6.2] : [])] : []) put(0, v, 0, L - 0.008, 0.3, 0.342, BRONZE);
+      return;
+    }
     let edge = 0.35;
     const levels = tall ? [0, 3.5] : low ? [] : [0];
     for (let i = 0; i < n; i++) {
-      const u = -L / 2 + (i + 0.5) * w, half = Math.min(0.5, w / 2 - 0.3), top = crest(u), opened = new Set<number>();
+      const u = from + (i + 0.5) * w, half = Math.max(0.04, Math.min(0.5, w / 2 - 0.3)), top = crest(u), opened = new Set<number>();
       for (const y of levels) {
         const [sill, lid] = [y + 1.1, y + (tall ? 2.48 : 2.05)];
         if (half < 0.25 || top < lid + 0.15 || (!y && tall && this.r() < 0.55)) continue;
         holes.push([u, sill, lid]); opened.add(y);
-        for (const k of [-1, 1]) put(u + k * (half + 0.03), (sill + lid) / 2, 0, 0.09, lid - sill + 0.16, 0.3, BRONZE);
-        put(u, sill - 0.04, 0, 2 * half + 0.2, 0.1, 0.33, BRONZE); put(u, lid + 0.04, 0, 2 * half + 0.2, 0.1, 0.3, BRONZE);
+        for (const k of [-1, 1]) put(u + k * (half + 0.03), (sill + lid) / 2, 0, 0.09, lid - sill + 0.16, 0.28, BRONZE);
+        put(u, sill - 0.04, 0, 2 * half + 0.2, 0.1, 0.335, BRONZE); put(u, lid + 0.04, 0, 2 * half + 0.2, 0.1, 0.295, BRONZE);
         for (const k of [-0.5, 0, 0.5]) put(u + k * half, (sill + lid) / 2, 0, 0.06, lid - sill, 0.06, METAL, 0.05);
         for (const k of [0.35, 0.7]) put(u, sill + (lid - sill) * k, 0, 2 * half, 0.06, 0.07, METAL, 0.05);
       }
@@ -92,36 +102,38 @@ class Model {
       for (const k of [-1, 1]) {
         if (!opened.has(0)) {
           const r = Math.min(0.44, w / 2 - 0.2), y = low ? 0.82 : 1.25;
-          if (r > 0.2 && (i + (low ? 1 : 0)) % 2) { round(u, y, k * 0.11, r, 0.08, TRIM, 0.35); round(u, y, k * 0.13, r * 0.74, 0.08, BRONZE, 0.55); round(u, y, k * 0.145, r * 0.5, 0.055, METAL, 0.2); }
-          else for (const x of [-0.25, 0, 0.25]) if (Math.abs(x) < w / 2 - 0.2) put(u + x, (low ? 1.15 : 2.4) / 2 + 0.2, k * 0.12, 0.09, (low ? 1.15 : 2.4) - 0.5, 0.07, TRIM, 0.45);
+          if (r > 0.2 && (i + (low ? 1 : 0)) % 2) { round(u, y, k * 0.085, r, 0.08, TRIM, 0.35); round(u, y, k * 0.096, r * 0.74, 0.08, BRONZE, 0.55); round(u, y, k * 0.107, r * 0.5, 0.08, METAL, 0.2); }
+          else for (const x of [-0.25, 0, 0.25]) if (Math.abs(x) < w / 2 - 0.2) put(u + x, (low ? 1.15 : 2.4) / 2 + 0.2, k * 0.085, 0.09, (low ? 1.15 : 2.4) - 0.5, 0.07, TRIM, 0.45);
         }
         for (const y of [0.46, ...(tall ? [2.75, 3.45] : low ? [1.18] : []), ...(h > 5 ? [5.95, 6.5] : [])]) if (y < end) {
-          put(u, y, k * 0.115, w, 0.11, 0.07, BRONZE, this.r(0.35, 0.65));
-          for (let x = -w / 2 + 0.15; x < w / 2; x += 0.3) put(u + x, y, k * 0.15, 0.05, 0.05, 0.05, TRIM, 0.8);
+          put(u, y, k * 0.095, w - 0.02, 0.11, 0.07, BRONZE, this.r(0.35, 0.65));
+          for (let x = -w / 2 + 0.15; x < w / 2 - 0.05; x += 0.3) put(u + x, y, k * 0.121, 0.05, 0.05, 0.05, TRIM, 0.8);
         }
       }
     }
     put(0, 0.14, 0, L, 0.28, 0.35, TRIM, 0.25, [1, 0.75]);
     // Ribs between the bays, with a foot and a cap.
     for (let i = 0; i <= n; i++) {
-      const u = Math.max(-L / 2 + 0.11, Math.min(L / 2 - 0.11, -L / 2 + i * w)), y = crest(u) - (low ? 0.05 : 0.15) + this.r(-0.2, 0.12);
-      put(u, y / 2, 0, 0.2, y, 0.3, STONE, 0.72); put(u, 0.34, 0, 0.22, 0.68, 0.35, STONE, 0.6, [0.9, 0.85]);
+      const u = Math.max(-L / 2 + 0.12, Math.min(L / 2 - 0.12, from + i * w)), y = crest(u) - (low ? 0.05 : 0.15) + this.r(-0.2, 0.12);
+      put(u, y / 2, 0, 0.2, y, 0.31, STONE, 0.72); put(u, 0.44, 0, 0.212, 0.3, 0.32, STONE, 0.6);
       put(u, y + 0.07, 0, 0.22, 0.16, 0.34, TRIM, 0.6, [0.6, 0.5]);
-      for (const v of tall ? [3.1, ...(h > 5 ? [6.2] : [])] : []) put(u, v, 0, 0.22, 0.3, 0.35, BRONZE);
+      for (const v of tall ? [3.1, ...(h > 5 ? [6.2] : [])] : []) put(u, v, 0, 0.226, 0.3, 0.342, BRONZE);
     }
   }
   /** The wall over a doorway, its frame, and its doors, which stand open flat against the wall. */
   doorway(s: Site, [x, y, nx, ny]: [number, number, number, number]) {
     const X = ny !== 0, px = x - nx * 0.175, py = y - ny * 0.175, top = 3.5 + 0.55;
+    // They open towards the side with more wall.
+    const leaf = 1.25 * ((X ? x + 1.7 > s.hw : y + 1.7 > s.hh) ? -1 : 1);
     const put = (u: number, v: number, n: number, du: number, dv: number, dn: number, kind: number, light?: number) => this.box(X ? [px + u, v, py + n] : [px + n, v, py + u], X ? [du, dv, dn] : [dn, dv, du], kind, { light });
     put(0, (2.44 + top) / 2, 0, 1.7, top - 2.44, 0.2, STONE);
     for (let k = 0; k < 7; k++) { const up = this.r(0.1, 0.7); put(-0.85 + (k + 0.5) * 1.7 / 7, top + up / 2, 0, 1.7 / 7, up, 0.2, STONE, this.r(0.35, 0.65)); }
-    for (const k of [-1, 1]) { put(k * 0.82, 1.22, 0, 0.1, 2.44, 0.34, BRONZE); put(0, 3.45, k * 0.115, 1.7, 0.11, 0.07, BRONZE); }
-    put(0, 2.47, 0, 1.74, 0.16, 0.34, BRONZE, 0.7);
+    for (const k of [-1, 1]) { put(k * 0.82, 1.22, 0, 0.1, 2.44, 0.327, BRONZE); put(0, 3.45, k * 0.095, 1.7, 0.11, 0.07, BRONZE); }
+    put(0, 2.47, 0, 1.73, 0.16, 0.346, BRONZE, 0.7);
     for (const f of [-1, 1]) {
-      put(1.24, 1.16, f * 0.15, 0.74, 2.1, 0.05, DOOR, 0.5); put(1.24, 2.24, f * 0.15, 0.5, 0.14, 0.05, DOOR, 0.5);
-      for (const v of [0.5, 1.2, 1.9]) put(1.24, v, f * 0.16, 0.66, 0.08, 0.03, DOOR, 0.9);
-      this.disc(X ? [px + 1.24, 1.5, py + f * 0.16] : [px + f * 0.16, 1.5, py + 1.24], 0.16, 0.03, X ? 'z' : 'x', BRONZE, 0.8);
+      put(leaf, 1.32, f * 0.14, 0.74, 2, 0.05, DOOR, 0.5); put(leaf, 2.39, f * 0.14, 0.5, 0.14, 0.05, DOOR, 0.5);
+      for (const v of [0.5, 1.2, 1.9]) put(leaf, v, f * 0.155, 0.66, 0.08, 0.03, DOOR, 0.9);
+      this.disc(X ? [px + leaf, 1.55, py + f * 0.159] : [px + f * 0.159, 1.55, py + leaf], 0.16, 0.03, X ? 'z' : 'x', BRONZE, 0.8);
     }
   }
   /** A floor of grating with its top at `top`, broken along the sides that `open` names. */
