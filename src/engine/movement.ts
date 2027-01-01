@@ -264,18 +264,22 @@ function search(c: Ctx, start: Pt | Node[], pass: Pass, step: number): Node[] {
     const k = j * W + i;
     if (done[k]) return;
     const p = { x: i * step, y: j * step };
+    let link: Node | null = null;
     // Any-angle: prefer linking straight to the parent when that line is clear.
     for (const via of from.prev ? [from.prev, from] : [from]) {
+      const flat = via.g + dist(via, p);
       // The least it could cost, before looking at heights.
-      const least = via.g + dist(via, p) - (pass.jump ? MAX_JUMP : 0);
+      const least = flat - (pass.jump ? MAX_JUMP : 0);
       if (least > pass.max + EPS || least >= best[k] - EPS) continue;
       const g = via.g + spend(c, via, p, pass.jump);
       if (g > pass.max + EPS || g >= best[k] - EPS) continue;
       if (!ok(via, p)) continue;
       best[k] = g;
-      heap.push({ ...p, g, prev: via });
-      break;
+      link = via;
+      // Nothing beats a straight line, unless it climbs: then the way round may be shorter.
+      if (g <= flat + EPS) break;
     }
+    if (link) heap.push({ ...p, g: best[k], prev: link });
   };
   const spread = (n: Node, i: number, j: number) => {
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) tryEdge(n, i + dx, j + dy);
@@ -350,18 +354,20 @@ export function pathTo(s: GameState, u: Unit, to: Pt, max: number, jumps = true)
     if (p.jump && !jumps) break;
     if (d > p.max + (p.jump ? MAX_JUMP : 0) + EPS) continue;
     const ok = (a: Pt) => segOk(c, a, to) && !crosses(c, a, to, p.avoid);
-    const cost = spend(c, root, to, p.jump);
-    if (cost <= p.max + EPS && ok(root)) return describe(s, u, c, { ...direct, g: cost }, p.jump);
+    const cost = spend(c, root, to, p.jump), straight = cost <= p.max + EPS && ok(root) ? { ...direct, g: cost } : null;
+    // A straight line that climbs can be longer than the way round.
+    if (straight && cost <= d + EPS) return describe(s, u, c, straight, p.jump);
     // Neither grid always finds the shortest route, so try the coarse one too. Without it, spots
     // that `reach` offers an AI on the 1" grid could be refused here by a fraction of an inch.
     for (const step of [STEP, 1]) {
       const near = flood(c, root, p, step)
         .map(n => ({ n, g: n.g + spend(c, n, to, p.jump) }))
-        .filter(e => e.g <= p.max + EPS)
+        .filter(e => e.g <= (straight ? cost - EPS : p.max + EPS))
         .sort((a, b) => a.g - b.g);
       const hit = near.find(e => ok(e.n));
       if (hit) return describe(s, u, c, { ...to, g: hit.g, prev: hit.n }, p.jump);
     }
+    if (straight) return describe(s, u, c, straight, p.jump);
   }
   return null;
 }
@@ -444,15 +450,16 @@ function chargeTo(s: GameState, u: Unit, target: Unit, max: number, jumps: boole
       return e.g <= p.max + EPS && clear(e) && segOk(c, n, e) && !crosses(c, n, e, p.avoid) ? e : null;
     };
     const direct = ok(root);
-    if (direct) return describe(s, u, c, direct, p.jump);
-    if (!p.jump && !hope(p.max, ok)) continue;
-    let best: Node | null = null;
+    // As in `pathTo`: one that climbs can be longer than the way round.
+    if (direct && direct.g <= dist(root, direct) + EPS) return describe(s, u, c, direct, p.jump);
+    if (!direct && !p.jump && !hope(p.max, ok)) continue;
+    let best = direct;
     for (const n of flood(c, root, p, STEP)) {
       // They come nearest first, so the rest can only be longer.
       if (best && n.g >= best.g) break;
       if (contact(n).d > 1.5) continue;
       const e = ok(n);
-      if (e && (!best || e.g < best.g)) best = e;
+      if (e && (!best || e.g < best.g - EPS)) best = e;
     }
     if (best) return describe(s, u, c, best, p.jump);
   }
