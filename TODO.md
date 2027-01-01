@@ -2,7 +2,6 @@
 
 - **Dawnward Vigil balance.** It still wins a little too often with the Official AI (61%), see `docs/ai-roadmap.md`.
 - **Auras** and the rarer army book rules, marked `missing` in `rules/army.json`.
-- **AIs that jump** between platforms.
 - **Splitting Blast hits.** The official rules let the defender choose, and the game does it by itself. Only if it is wanted: it was
   discussed on 2026-12-30 and not asked for.
 - **A finished game keeps drawing.** With the end screen open, a page used about 4 processor cores, against 0.1 for an idle
