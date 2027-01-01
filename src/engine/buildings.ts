@@ -1,4 +1,5 @@
 import type { Pt, Terrain } from './types';
+import { levelAt, ptInside } from './geometry';
 import { TOWERS } from './terrain';
 
 /**
@@ -15,6 +16,12 @@ export const enterable = (t: Terrain | undefined): t is Terrain => t?.kind === '
 export const MAX_CLIMB = 3;
 /** Buildings have a ladder all the way up. Anything else that is tall is out of reach. */
 export const hasLadder = enterable;
+
+/** Is the higher of two points outside on a building, and the other one lower? Then there is a storey between them. Low platforms and containers don't count. */
+export function storeysApart(p: Pt, q: Pt, terrain: Terrain[]): boolean {
+  const a = levelAt(p, terrain), b = levelAt(q, terrain), top = a > b ? p : q;
+  return a !== b && terrain.some(t => enterable(t) && t.h === Math.max(a, b) && ptInside(top, t));
+}
 
 /** A door in an outer wall, by its middle, and which way is out. */
 export interface Door extends Pt { nx: number; ny: number }

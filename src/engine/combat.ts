@@ -3,6 +3,7 @@ import { atHalf, baseRadius, has, isRanged, unitHas, useBoons, val } from './rul
 import { baseInside, dist, gap, ptInside, visiblePoints } from './geometry';
 import { d6, roll } from './rng';
 import { edge } from './challenge';
+import { storeysApart } from './buildings';
 import { sameRoom, standing } from './movement';
 
 export interface AttackOpts { melee: boolean; charging: boolean; hold: boolean; wild?: Wild | null }
@@ -309,11 +310,11 @@ export function impact(s: GameState, u: Unit, t: Unit, models: number) {
   plainHits(s, t, hits);
 }
 
-/** Models of `u` close enough to strike. Defenders may step up to 3" first, so they reach further. At a door or on stairs everyone gets a turn. */
-export function strikers(u: Unit, t: Unit, defending: boolean): number {
+/** Models of `u` close enough to strike, and on the same storey. Defenders may step up to 3" first, so they reach further. At a door everyone gets a turn. */
+export function strikers(s: GameState, u: Unit, t: Unit, defending: boolean): number {
   if (!sameRoom(u, t)) return u.models.length;
-  const rr = baseRadius(u.def) + baseRadius(t.def);
-  return u.models.filter(m => t.models.some(n => dist(m, n) - rr <= (defending && !unitHas(u, 'Immobile') ? 6 : 3))).length;
+  const reach = baseRadius(u.def) + baseRadius(t.def) + (defending && !unitHas(u, 'Immobile') ? 6 : 3);
+  return u.models.filter(m => t.models.some(n => dist(m, n) <= reach && (u.inside !== undefined || !storeysApart(m, n, s.terrain)))).length;
 }
 
 export const deadlyFirst = (a: { rules: Rule[] }, b: { rules: Rule[] }) => +has(b, 'Deadly') - +has(a, 'Deadly');
