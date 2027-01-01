@@ -817,7 +817,7 @@ export class GameView {
       this.drawTable();
       await table.settled();
     };
-    const settle = async (put?: { unit: string; to: Pt; into?: number; floor?: number }) => {
+    const settle = async (put?: Parameters<typeof moved>[2]) => {
       walking = false;
       // Units step apart after a melee, so not until its dice have been seen.
       now = was.pending[0]?.t === 'strikeBack' ? was : moved(was, next, put);
@@ -828,7 +828,7 @@ export class GameView {
     const arrive = async () => {
       if (now !== was || was.pending[0]?.t === 'strikeBack') return;
       if (walking) await walk(pts[pts.length - 1], pts.slice(at));
-      await settle(trip ? { unit: trip.unit.id, to: pts[pts.length - 1], into: trip.path.into, floor: trip.path.floor } : undefined);
+      await settle(trip ? { unit: trip.unit.id, to: pts[pts.length - 1], into: trip.path.into, floor: trip.path.floor, lanes: trip.path.lanes } : undefined);
     };
     this.drawText();
     for (const l of lines) {

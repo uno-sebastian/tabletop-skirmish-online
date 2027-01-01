@@ -27,7 +27,7 @@ import { HOPS, hold } from './flee';
 import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
 import { surfaceAt } from '../sound/cues';
 import { FLOOR, Scenery } from './terrain';
-import { fresh, standing, type Step } from '../../engine/movement';
+import { arrived, fresh, standing, type Step } from '../../engine/movement';
 import { LEVEL, type Door } from '../../engine/buildings';
 
 /** How fast a unit runs off the table, in inches a second, and how far past the edge it gets before the hand takes it away. */
@@ -1032,7 +1032,7 @@ export class Table {
       const home = u.status === 'board' ? u.models : shelf.get(u.id) ?? [];
       const a = home[0], away = u.status !== 'board';
       const stray = pose ? null : marks.astray.get(u.id) ?? null;
-      const placing = !!pose && (away || state.phase === 'deploy'), there = pose ? standing(state, placing ? fresh(u, pose.to) : u, pose.to, pose.into, pose.floor) : u, inside = away && !pose ? null : there.inside ?? null, floor = there.floor ?? 0;
+      const placing = !!pose && (away || state.phase === 'deploy'), end = pose?.lanes?.[0]?.at(-1), there = !pose ? u : end && end.x === pose.to.x && end.y === pose.to.y && pose.lanes!.length === u.models.length ? arrived(u, pose) : standing(state, placing ? fresh(u, pose.to) : u, pose.to, pose.into, pose.floor), inside = away && !pose ? null : there.inside ?? null, floor = there.floor ?? 0;
       const at: Pt[] = stray ? formation(stray, u.def.models, baseRadius(u.def)) : pose ? there.models : home;
       const face = marks.aim?.unit === u.id ? marks.aim.at : null;
       const lead = this.minis.get(`${u.id}/0`), was = lead && { x: lead.goal.x, y: lead.goal.z };
