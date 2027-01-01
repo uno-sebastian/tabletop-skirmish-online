@@ -4,9 +4,9 @@ import { dist, gap, gapTo, ptInside } from '../engine/geometry';
 import { enterable, floorsOf, roomOf } from '../engine/buildings';
 import { canDeploy, canPlaceObjective, chargePath, access, berths, depth, foesOf, inMines, reach, settleIn, type Node, type Path } from '../engine/movement';
 import { canShoot, carriers, expected, shooters, spellWounds } from '../engine/combat';
-import { actor, counting, placeable, ready, unitOf } from '../engine/game';
+import { actor, counting, mayDo, placeable, ready, unitOf } from '../engine/game';
 import { canCast, mendable, spare, spellTargets } from '../engine/spells';
-import { at, meleeOut, noise, nudge, within, type AI } from './shared';
+import { at, meleeOut, noise, nudge, withFreeMoves, within, type AI } from './shared';
 
 /**
  * Scores every sensible action for every ready unit on objective control, expected damage
@@ -97,9 +97,10 @@ function bestActivation(s: GameState, u: Unit, k: Weights, floor: number, all: O
   if (u.shaken) { all.push({ score: 6, action: { t: 'activate', unit: u.id, action: 'hold' } }); return all[all.length - 1]; }
   const gun = shooty(s, u), hasGun = reachOf(u) > 0;
   const here = standValue(s, u, gun, k);
-  let best: Option = { score: shotValue(s, u, true), action: { t: 'activate', unit: u.id, action: 'hold' } };
+  let best: Option = { score: mayDo(s, u, 'hold') ? shotValue(s, u, true) : -Infinity, action: { t: 'activate', unit: u.id, action: 'hold' } };
   const kinds = new Map<string, Option>([['hold', best]]);
   const consider = (score: number, action: Action & { t: 'activate' }) => {
+    if (!mayDo(s, u, action.action)) return;
     const o = { score, action }, was = kinds.get(action.action);
     if (!was || score > was.score) kinds.set(action.action, o);
     if (score > best.score) best = o;
@@ -304,8 +305,9 @@ function mistake(s: GameState, me: Player, k: Weights, roll: () => number): Acti
   return any(all, roll).action;
 }
 
-function choose(state: GameState, k: Weights, slips: number): Action {
-  const s = structuredClone(state);
+const choose = (state: GameState, k: Weights, slips: number): Action => { const s = structuredClone(state); return withFreeMoves(s, () => plan(s, k, slips)); };
+
+function plan(s: GameState, k: Weights, slips: number): Action {
   const me = actor(s), p = s.pending[0];
   if (p?.t === 'strikeBack') return { t: 'strikeBack', yes: true };
   if (p?.t === 'dispel') return dispel(s, p, me);

@@ -85,7 +85,7 @@ const some = (sound: Sound, n: number): Cue[] => (n > 0 ? [{ sound, n: Math.min(
 const POWERS: [RegExp, Sound][] = [
   [/ spends \d+ to resist$/, 'ward'], [/^\d+ extra tokens? behind /, 'surge'], [/ is unpredictable: /, 'wild'],
   [/ is (Fearless and holds firm|Steadfast and recovers)$/, 'resolve'], [/ is (Fearless|Steadfast)$/, 'falter'], [/ will not retreat$/, 'grim'],
-  [/ counters$/, 'counter'], [/ slips away$/, 'dash'], [/ arrives from ambush$/, 'emerge'],
+  [/ counters$/, 'counter'], [/ slips away$/, 'dash'], [/ bounds up to \d+"$/, 'dash'], [/ teleports$/, 'emerge'], [/ arrives from ambush$/, 'emerge'],
 ];
 /** The words of a spell, before anybody knows whether it works. */
 export const castSound = (x: Spell | undefined): Sound => (x?.kind === 'bless' ? 'cast.gift' : 'cast.harm');

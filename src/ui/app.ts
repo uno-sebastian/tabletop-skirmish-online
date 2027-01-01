@@ -2,6 +2,7 @@ import { STATE_VERSION, type Action, type Bonuses, type GameState, type Player, 
 import { actor, newGame, ready, reduce } from '../engine/game';
 import { nameTwins, plainName } from '../engine/twins';
 import { AIS, MENU, findAI } from '../ai';
+import { allowed } from '../ai/shared';
 import { guestIdentity, judgeGuest } from '../net/protocol';
 import {
   allTeams, cleanTeam, customTeams, deleteTeam, findTeam, loadGame, loadOnline, newId, playerName, saveGame, saveOnline, saveTeam,
@@ -237,7 +238,7 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
       console.error('AI chose an illegal action, using a safe one instead', e);
       report(e, true);
       const s = ses.state, u = ready(s, 1)[0];
-      next = reduce(s, s.active ? { t: 'end' } : s.phase === 'play' ? { t: 'activate', unit: u.id, action: 'hold' } : { t: 'pass' }, 1);
+      next = reduce(s, s.active ? { t: 'end' } : s.phase === 'play' ? allowed(s, { t: 'activate', unit: u.id, action: 'hold' }) : { t: 'pass' }, 1);
     }
     // Once for each attack, however many weapons and spells go into it.
     const once = `${was.round} ${(was.active ?? next.active)?.unit ?? was.seq} ${mood}`;

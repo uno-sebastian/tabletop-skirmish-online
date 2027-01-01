@@ -5,9 +5,9 @@ import {
   canDeploy, canPlaceObjective, chargePath, depth, foesOf, isDifficult, reach, type Ground, type Path,
 } from '../engine/movement';
 import { canShoot, deadlyFirst, expected, inCover, inCoverTerrain, shooters } from '../engine/combat';
-import { actor, counting, placeable, ready, unitOf } from '../engine/game';
+import { actor, counting, mayDo, placeable, ready, unitOf } from '../engine/game';
 import { canCast, casterLevel, mendable, spellTargets } from '../engine/spells';
-import { at, meleeOut, noise, nudge, type AI } from './shared';
+import { at, meleeOut, noise, nudge, withFreeMoves, type AI } from './shared';
 
 /**
  * OPR's own AI, from the Solo & Co-Op Rules. Each part names the rule it follows;
@@ -140,7 +140,7 @@ interface Charge { target: Unit; path: Path; dmg: number }
 
 /** solo.charge.closest, solo.terrain.avoid. `ok` can demand where the charger ends up. */
 function bestCharge(s: GameState, u: Unit, ok: (end: Pt) => boolean): Charge | null {
-  if (!u.def.weapons.some(isMelee) && !val(u.def, 'Impact')) return null;
+  if ((!u.def.weapons.some(isMelee) && !val(u.def, 'Impact')) || !mayDo(s, u, 'charge')) return null;
   const max = moveOf(u, 'charge');
   const foes = shuffle(foesOf(s, u), noise(s, `charge${u.id}`)).filter(t => gap(u, t) <= max)
     .sort((a, b) => +a.activated - +b.activated || gap(u, a) - gap(u, b));
@@ -211,7 +211,7 @@ export function decide(s: GameState, u: Unit): Decision {
   const charge = (c: Charge): Action => ({ t: 'activate', unit: id, action: 'charge', target: c.target.id });
   const gun = u.def.weapons.some((w, i) => isRanged(w) && !u.spent.includes(i));
   const walk = moveOf(u, 'advance');
-  const firing = (list: Spot[]) => (gun ? list.map(p => ({ ...p, dmg: at(u, p, () => volley(s, u, false)) })).filter(p => p.dmg >= 0) : []);
+  const firing = (list: Spot[]) => (gun && mayDo(s, u, 'advance') ? list.map(p => ({ ...p, dmg: at(u, p, () => volley(s, u, false)) })).filter(p => p.dmg >= 0) : []);
   /** Cover first, then the shortest walk. */
   const settle = <T extends Spot>(list: T[]): T | undefined => {
     const a = [...list].sort((x, y) => x.g - y.g);
@@ -277,19 +277,21 @@ function cast(s: GameState, u: Unit): Action {
   return { t: 'end' };
 }
 
+function plan(s: GameState): Action {
+  const me = actor(s), p = s.pending[0];
+  if (p?.t === 'strikeBack') return { t: 'strikeBack', yes: true };
+  if (p?.t === 'dispel') return { t: 'dispel', n: 0 };
+  if (p) return nudge(s);
+  if (counting(s)) return { t: 'markers', n: null };
+  if (s.phase === 'objectives') return placeObjective(s);
+  if (s.phase !== 'play') return place(s, me);
+  if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit));
+  if (s.active) return shoot(s, unitOf(s, s.active.unit));
+  return decide(s, pickUnit(s, me)).action;
+}
+
 export const official: AI = {
   id: 'official', name: 'Official',
   blurb: "OPR's own solo rules. Predictable, and heads straight for objectives.",
-  choose(state) {
-    const s = structuredClone(state), me = actor(s), p = s.pending[0];
-    if (p?.t === 'strikeBack') return { t: 'strikeBack', yes: true };
-    if (p?.t === 'dispel') return { t: 'dispel', n: 0 };
-    if (p) return nudge(s);
-    if (counting(s)) return { t: 'markers', n: null };
-    if (s.phase === 'objectives') return placeObjective(s);
-    if (s.phase !== 'play') return place(s, me);
-    if (s.active?.stage === 'cast') return cast(s, unitOf(s, s.active.unit));
-    if (s.active) return shoot(s, unitOf(s, s.active.unit));
-    return decide(s, pickUnit(s, me)).action;
-  },
+  choose(state) { const s = structuredClone(state); return withFreeMoves(s, () => plan(s)); },
 };

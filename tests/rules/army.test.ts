@@ -275,6 +275,67 @@ describe('moving', () => {
     skirmish(fought('Hit & Run Fighter'), v.move, 0, 0);
     expect(shoot({ rules: 'Hit & Run Fighter' }, {}, [1]).pending).toEqual([]);
   });
+  const other: Spec = { p: 1, at: { x: 40, y: 40 } };
+  const free = (s: GameState, rule: 'bound' | 'blink', dice: number[] = []) => { rig(...dice); return reduce(s, { t: 'free', unit: 'u0', rule }, 0); };
+  const to = (s: GameState, x: number, y: number) => reduce(s, { t: 'move', to: { x, y } }, 0);
+  rule('army.Bounding', 'D3+1 inches before acting', v => bounds('Bounding', v.dieSize, v.plus));
+  rule('army.Nimble', 'D3 inches before acting', v => bounds('Nimble', v.dieSize, 0));
+  function bounds(rules: string, size: number, plus: number) {
+    const s = scene({ p: 0, at: { x: 10, y: 10 }, rules }, { p: 0, at: { x: 20, y: 10 }, rules }, other);
+    for (const [die, n] of [[1, 1], [2, 1], [3, 2], [6, size]]) expect(free(s, 'bound', [die]).pending[0]).toMatchObject({ t: 'bound', player: 0, unit: 'u0', max: n + plus });
+    const most = size + plus, b = free(s, 'bound', [6]);
+    expect(() => to(b, 10 + most + 0.1, 10)).toThrow();
+    const m = to(b, 10 + most, 10);
+    expect(m.units[0]).toMatchObject({ moved: true, activated: false });
+    // Then it has to be the one to act, with its whole move, and only once.
+    expect(() => hold(m, 'u1')).toThrow();
+    expect(() => free(m, 'bound', [6])).toThrow();
+    expect(reduce(m, { t: 'activate', unit: 'u0', action: 'advance', to: { x: 10 + most, y: 10 + base.advance } }, 0).units[0].models[0].y).toBeCloseTo(10 + base.advance);
+    // It may also stay where it is, but the roll is made.
+    const stay = reduce(b, { t: 'move', to: null }, 0);
+    expect(stay.units[0].moved).toBe(false);
+    expect(() => hold(stay, 'u1')).toThrow();
+  }
+  rule('army.Bounding', 'adds to Nimble, and not for units that may not move', v => {
+    expect(free(scene({ p: 0, at: { x: 10, y: 10 }, rules: 'Bounding, Nimble' }, other), 'bound', [6, 6]).pending[0]).toMatchObject({ max: v.dieSize + v.plus + V('army.Nimble').dieSize });
+    for (const rules of ['', 'Bounding, Immobile']) expect(() => free(scene({ p: 0, at: { x: 10, y: 10 }, rules }, other), 'bound', [6])).toThrow();
+    const s = scene({ p: 0, at: { x: 10, y: 10 }, rules: 'Bounding' }, other);
+    s.units[0].shaken = true;
+    expect(() => free(s, 'bound', [6])).toThrow();
+  });
+  rule('army.Bounding', 'does not get around a minefield', () => {
+    const go = (mines: number) => {
+      const s = scene({ p: 0, at: { x: 10, y: 10 }, tough: 6, w: [], rules: 'Bounding' }, other);
+      s.terrain = [slab('mines', mines, 10, 0.5, 2)];
+      const b = to(free(s, 'bound', [6]), 14, 10);
+      rig(1, 2, 2, 2, 2, 2);
+      return wounds(hold(b), 0);
+    };
+    expect([go(10), go(12), go(20)], 'stood in one, crossed one, came near none').toEqual([1, 1, 0]);
+  });
+  rule('army.Teleport', 'near before an Advance or a Charge, far before a Rush', v => {
+    const s = scene({ p: 0, at: { x: 10, y: 10 }, rules: 'Teleport' }, { p: 1, at: { x: 10, y: 20 } });
+    // Right through a wall.
+    s.terrain = [slab('block', 11.5, 10, 0.3, 5)];
+    const b = free(s, 'blink');
+    expect(() => to(b, 10 + v.rush + 0.1, 10)).toThrow();
+    expect(() => to(b, 11.5, 10), 'not into it').toThrow();
+    const near = to(b, 10 + v.near, 10), far = to(b, 10 + v.near + 0.1, 10), x = 10 + v.near;
+    expect(() => hold(near)).toThrow();
+    expect(reduce(near, { t: 'activate', unit: 'u0', action: 'advance', to: { x: x + base.advance, y: 10 } }, 0).units[0].models[0].x).toBeCloseTo(x + base.advance);
+    rig(1);
+    expect(reduce(near, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0).log.some(l => / charges /.test(l.text))).toBe(true);
+    for (const a of [{ action: 'hold' }, { action: 'advance', to: { x: 15, y: 10 } }, { action: 'charge', target: 'u1' }] as const)
+      expect(() => reduce(far, { t: 'activate', unit: 'u0', ...a }, 0)).toThrow('only Rush');
+    expect(reduce(far, { t: 'activate', unit: 'u0', action: 'rush', to: { x: 20, y: 10 } }, 0).units[0].models[0].x).toBeCloseTo(20);
+    expect(() => free(near, 'blink'), 'once').toThrow();
+  });
+  rule('army.Teleport', 'can be called off, and follows Bounding', () => {
+    const s = scene({ p: 0, at: { x: 10, y: 10 }, rules: 'Teleport, Bounding' }, { p: 0, at: { x: 20, y: 10 } }, other);
+    expect(hold(reduce(free(s, 'blink'), { t: 'move', to: null }, 0), 'u1').units[1].activated).toBe(true);
+    expect(to(free(to(free(s, 'bound', [6]), 14, 10), 'blink'), 17, 10).units[0].models[0].x).toBe(17);
+    expect(() => free(to(free(s, 'blink'), 12, 10), 'bound', [6]), 'bounding comes first').toThrow();
+  });
   const arrive = (mine: string, theirs: string, gap: number) => {
     const s = scene({ p: 0, at: { x: 1, y: 1 }, rules: mine }, { p: 1, at: { x: 24, y: 20 }, rules: theirs });
     s.units[0].status = 'reserve'; s.units[0].models = []; s.phase = 'ambush';

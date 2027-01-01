@@ -9,7 +9,7 @@ import { access, bays, berths, canDeploy, canPlaceObjective, chargePath, depth, 
 import { edge } from '../engine/challenge';
 import { LEVEL, doorsOf, enterable, floorsOf, openingsOf, type Door } from '../engine/buildings';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
-import { MARKERS, NUDGE, RuleError, actor, arranging, canNudge, counting, placeable, score } from '../engine/game';
+import { BLINK, MARKERS, RuleError, actor, arranging, canNudge, counting, freeMoves, fresh, nudgeMax, mayDo, placeable, score } from '../engine/game';
 import { MOST_WORDS, cleanWords, type Live, type Look, type Plan } from '../net/live';
 import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
@@ -1016,6 +1016,7 @@ export class GameView {
       this.reaches.clear(); this.ways.clear(); this.doorways.clear(); this.spots.clear(); this.storey = null;
       const u = this.unit(this.sel);
       if (s.active) this.sel = s.active.unit;
+      else if (s.start) this.sel = s.start.unit;
       else if (!u || u.owner !== actor(s) || u.activated || u.status === 'dead' || s.phase !== 'play') this.sel = null;
       // Against the AI, players choose every unit themselves.
       if (this.mine && this.ses.mode !== 'ai') {
@@ -1102,7 +1103,7 @@ export class GameView {
     const pend = s.pending[0];
     if (pend) return pend.unit === id && pend.t !== 'strikeBack' && pend.t !== 'dispel';
     if (s.phase !== 'play') return this.canPlace(u);
-    return !s.active && u.owner === actor(s) && u.status === 'board' && !u.activated && !u.shaken && !unitHas(u, 'Immobile');
+    return !s.active && u.owner === actor(s) && fresh(s, u) && !u.shaken && !unitHas(u, 'Immobile');
   }
 
   /** A unit is being carried over the table. Nothing is final until Confirm. */
@@ -1171,12 +1172,13 @@ export class GameView {
     const free = !this.mode || this.loose;
     if (over && over.owner !== u.owner && (free || this.mode === 'charge')) {
       if (!u.def.weapons.some(isMelee) && !val(u.def, 'Impact')) { this.error = 'This unit has no melee attacks.'; return; }
+      if (!mayDo(this.s, u, 'charge')) { this.error = 'After teleporting that far it can only rush.'; return; }
       this.mode = 'charge'; this.loose ||= free;
       this.aimCharge(u, over);
       return;
     }
     if (this.mode === 'charge' && !free) { this.error = 'Drop it on an enemy to charge.'; return; }
-    for (const m of free ? ['advance', 'rush'] as const : [this.mode as 'advance' | 'rush']) {
+    for (const m of free ? (['advance', 'rush'] as const).filter(m => mayDo(this.s, u, m)) : [this.mode as 'advance' | 'rush']) {
       this.mode = m; this.loose ||= free;
       if (this.aimAt(u, p, m)) return;
     }
@@ -1327,7 +1329,7 @@ export class GameView {
     this.error = '';
     if (this.mine && this.tryBoard(p, hit)) { this.draw(); return; }
     if (hit) {
-      if (this.mine && this.s.phase === 'play' && !this.s.active && !this.s.pending.length && hit.owner === actor(this.s) && !hit.activated) {
+      if (this.mine && this.s.phase === 'play' && !this.s.active && !this.s.pending.length && hit.owner === actor(this.s) && fresh(this.s, hit)) {
         this.sel = hit.id; this.look = null; this.mode = null; this.ghost = null;
       } else this.look = hit.id;
     } else {
@@ -1357,12 +1359,12 @@ export class GameView {
     if (pend) {
       if (pend.t === 'strikeBack' || pend.t === 'dispel') return false;
       const u = this.unit(pend.unit)!;
-      const max = NUDGE[pend.t], push = pend.t === 'push';
+      const max = nudgeMax(pend), push = pend.t === 'push';
       const from = u.models[0], d = dist(from, p);
       const to = d <= max ? p : { x: from.x + ((p.x - from.x) * max) / d, y: from.y + ((p.y - from.y) * max) / d };
-      if (!canNudge(s, u, to, max, push)) { this.error = 'No room there. Units stay 1" apart, off solid terrain, and pay to climb.'; return true; }
+      if (!canNudge(s, u, to, pend)) { this.error = `No room there. Units stay 1" apart${pend.t === 'blink' ? ' and off solid terrain' : ', off solid terrain, and pay to climb'}.`; return true; }
       const drop = push ? dropTo(s, u, to) : 0;
-      this.ghost = { to, path: null, action: { t: 'move', to }, note: `${dist(from, to).toFixed(1)}"${drop ? `, falls ${drop}"` : ''}` };
+      this.ghost = { to, path: null, action: { t: 'move', to }, note: `${dist(from, to).toFixed(1)}"${drop ? `, falls ${drop}"` : ''}${pend.t === 'blink' && dist(from, to) > BLINK.move + 1e-6 ? ', then it must rush' : ''}` };
       return true;
     }
     const u = this.unit(this.sel);
@@ -1413,7 +1415,7 @@ export class GameView {
     if (!path) return false;
     this.ghost = {
       to: p, path, action: { t: 'activate', unit: u.id, action: mode, to: p },
-      note: `${mode === 'rush' ? 'Rush' : 'Advance'} ${path.len.toFixed(1)}"${path.difficult ? ', difficult ground' : ''}${path.dangerous || inMines(s, u) ? ', dangerous ground' : ''}${this.jumpNote(path, u)}`,
+      note: `${mode === 'rush' ? 'Rush' : 'Advance'} ${path.len.toFixed(1)}"${path.difficult ? ', difficult ground' : ''}${path.dangerous || s.start?.mines || inMines(s, u) ? ', dangerous ground' : ''}${this.jumpNote(path, u)}`,
     };
     return true;
   }
@@ -1636,7 +1638,7 @@ export class GameView {
   /** Every building the unit could go into, at a walk if that is enough. */
   private allRooms(u: Unit): { i: number; path: Path; mode: 'advance' | 'rush' }[] {
     if (this.mode === 'charge') return [];
-    const near = this.mode === 'rush' ? [] : this.rooms(u, 'advance').map(r => ({ ...r, mode: 'advance' as const }));
+    const near = this.mode === 'rush' || !mayDo(this.s, u, 'advance') ? [] : this.rooms(u, 'advance').map(r => ({ ...r, mode: 'advance' as const }));
     return this.mode === 'advance' ? near : [...near, ...this.rooms(u, 'rush').filter(r => !near.some(n => n.i === r.i)).map(r => ({ ...r, mode: 'rush' as const }))];
   }
 
@@ -1700,7 +1702,7 @@ export class GameView {
       case 'look': {
         const t = this.unit(id);
         if (this.mine && t && this.canPlace(t)) { this.sel = id; this.look = null; this.ghost = null; }
-        else if (this.mine && t && t.owner === actor(this.s) && this.s.phase === 'play' && !this.s.active && !t.activated && t.status === 'board') {
+        else if (this.mine && t && t.owner === actor(this.s) && this.s.phase === 'play' && !this.s.active && fresh(this.s, t)) {
           this.sel = id; this.look = null; this.mode = null; this.ghost = null;
         } else this.look = id;
         break;
@@ -1709,6 +1711,7 @@ export class GameView {
         if (!this.mine) return;
         switch (b.dataset.act) {
           case 'hold': if (u) return this.send({ t: 'activate', unit: u.id, action: 'hold' }); break;
+          case 'free': if (u) return this.send({ t: 'free', unit: u.id, rule: id as 'bound' | 'blink' }); break;
           case 'mode': {
             this.mode = id as typeof this.mode; this.loose = false; this.ghost = null; this.error = ''; this.look = null;
             // With only one enemy to charge there is nothing to choose. Cancel then goes back to all the options.
@@ -1846,7 +1849,7 @@ export class GameView {
       if (k.id === this.look || this.picks.includes(k.id)) rings.set(k.id, 'look');
       else if (k.id === this.sel) rings.set(k.id, 'sel');
       else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
-      else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && k.status === 'board' && !k.activated)) rings.set(k.id, 'can');
+      else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && fresh(s, k))) rings.set(k.id, 'can');
     }
     const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray, climbs: [], climber: null };
     if (s.phase === 'objectives' && !counting(s)) out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
@@ -1957,8 +1960,8 @@ export class GameView {
         return head('resist the spell?', `${esc(u.def.name)} casts ${esc(x.name)} on ${pend.targets.map(id => esc(this.unit(id)?.def.name)).join(' and ')}. ${spellText(x)}. It takes a casting roll of ${need(0)}+${most ? ', and each token you spend makes that harder' : ''}.`)
           + `<div class="pick">${Array.from({ length: most + 1 }, (_, n) => `<button data-act="dispel" data-id="${n}">${n ? `Spend ${n} token${n > 1 ? 's' : ''}` : 'Let it through'} <small>${n ? need(n) === need(n - 1) ? `still ${need(n)}+` : `they need ${need(n)}+` : `works on ${need(n)}+`}</small></button>`).join('')}</div>`;
       }
-      return head(pend.t === 'push' ? 'push the enemy' : pend.t === 'skirmish' ? 'hit and run' : 'consolidate', pend.t === 'push'
-        ? `Drag it, or click where to push ${esc(u.def.name)}, up to 2" away.` : `Drag ${esc(u.def.name)}, or click where it should move, up to 3".`)
+      return head({ push: 'push the enemy', skirmish: 'hit and run', consolidate: 'consolidate', bound: 'move first', blink: 'teleport' }[pend.t], pend.t === 'push'
+        ? `Drag it, or click where to push ${esc(u.def.name)}, up to 2" away.` : `Drag ${esc(u.def.name)}, or click where it should ${pend.t === 'blink' ? `appear, up to ${BLINK.rush}" away. Over ${BLINK.move}" away it can only rush afterwards` : `move, up to ${num(nudgeMax(pend))}"`}.`)
         + err + confirm + (g ? '' : '<div class="acts"><button data-act="stay">Leave it there</button></div>');
     }
     const u = this.unit(this.sel);
@@ -1986,15 +1989,16 @@ export class GameView {
     // A charge is made at one enemy. Once that is picked, all that is left is to confirm it.
     if (g && this.mode === 'charge') return head(unitLabel(u), '') + err + confirm;
 
-    const stuck = unitHas(u, 'Immobile');
+    const stuck = unitHas(u, 'Immobile'), can = (a: ActionKind) => mayDo(s, u, a);
     const fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
     const shoots = this.guns(u).length > 0;
     const mode = (m: 'advance' | 'rush' | 'charge', sub: string, off: boolean) =>
       `<button data-act="mode" data-id="${m}" aria-pressed="${this.mode === m}" ${off ? 'disabled' : ''}>${m[0].toUpperCase() + m.slice(1)} <small>${sub}</small></button>`;
-    const menu = `<div class="modes"><button data-act="hold">Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
-      ${mode('advance', `${moveOf(u, 'advance')}"${shoots ? ', then shoot' : ''}`, stuck)}
+    const menu = `<div class="modes"><button data-act="hold" ${can('hold') ? '' : 'disabled'}>Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
+      ${mode('advance', `${moveOf(u, 'advance')}"${shoots ? ', then shoot' : ''}`, stuck || !can('advance'))}
       ${mode('rush', `${moveOf(u, 'rush')}", no shooting`, stuck)}
-      ${mode('charge', `${moveOf(u, 'charge')}", then fight`, stuck || !fights)}</div>`;
+      ${mode('charge', `${moveOf(u, 'charge')}", then fight`, stuck || !fights || !can('charge'))}</div>`
+      + (g || this.mode ? '' : this.freeHtml(u));
     let hint = `${stuck ? 'Choose an action.' : 'Drag it to move or charge, or choose an action.'}${shoots ? ' Dashed rings show how far its weapons reach.' : ''}`;
     let targets = '';
     if (this.mode === 'charge') {
@@ -2007,6 +2011,12 @@ export class GameView {
     const rooms = g ? [] : this.allRooms(u);
     if (rooms.length) targets += `<div class="pick">${rooms.map(r => `<button data-act="into" data-id="${r.i}">Go inside the building <small>${r.mode === 'rush' ? 'Rush ' : ''}${r.path.len.toFixed(1)}"</small></button>`).join('')}</div>`;
     return head(unitLabel(u), hint) + menu + err + targets + confirm;
+  }
+
+  /** What the unit can do before it acts. */
+  private freeHtml(u: Unit): string {
+    const list = freeMoves(this.s, u), roll = [unitHas(u, 'Bounding') ? 'D3+1"' : '', unitHas(u, 'Nimble') ? 'D3"' : ''].filter(Boolean).join(' and ');
+    return list.length ? `<div class="pick">${list.map(r => `<button data-act="free" data-id="${r}">${r === 'blink' ? `Teleport first <small>up to ${BLINK.rush}"` : `Move first <small>${roll}`}</small></button>`).join('')}</div>` : '';
   }
 
   private arrangeHtml(head: (t: string, p: string) => string, err: string): string {

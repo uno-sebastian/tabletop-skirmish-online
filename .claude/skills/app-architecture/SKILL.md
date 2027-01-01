@@ -17,6 +17,7 @@ action, and returns the copy, or throws `RuleError` with a message fit to show t
 - Phases: `objectives`, `deploy`, `scout`, then each round `ambush` and `play`, finally `over`.
 - Deployment alternates, unless `GameState.deployLast` names a side, as in every game against the AI. Then the other side is `arranging`: it can `deploy`
   units again and again, `reserve` or `recall` them, and ends with `deployed`. The state holds the unfinished layout, so it survives a reload.
+- Before it activates, a unit can make a `free` move (Bounding, Nimble, Teleport). `GameState.start` then says that it is the one to activate, and `mayDo` which actions are left.
 - An activation: `activate`, then `cast` or `mend` if possible, then `shoot` any number of times or a melee, then `end`.
   `active.stage` says which part it is in. Stages with nothing to do are skipped.
 - `endActivation` runs morale, then waits if a push is pending. `passTurn` hands over or ends the round.
