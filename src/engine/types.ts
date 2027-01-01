@@ -106,6 +106,8 @@ export interface Active {
   stage: 'cast' | 'shoot' | 'melee' | 'done';
   /** Who is being charged. */
   foe: string | null;
+  /** That was the closest enemy it could charge. Only worked out for units with a rule about it. */
+  near: boolean;
   /** Spells already tried, and whether Mend was used. */
   cast: number[];
   mended: boolean;
@@ -201,6 +203,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 14;
+export const STATE_VERSION = 15;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

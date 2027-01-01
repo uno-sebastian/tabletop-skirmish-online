@@ -3,7 +3,7 @@ import {
   ROUNDS, STATE_VERSION, other,
   type Action, type Bonuses, type GameState, type Player, type Pt, type Team, type Unit,
 } from './types';
-import { ambusher, atHalf, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
+import { ambusher, atHalf, closeHunter, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
 import { gap, gapTo, levelAt } from './geometry';
 import { d6, rand, roll } from './rng';
 import { mapOf } from './maps';
@@ -317,7 +317,7 @@ function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Playe
   must(s.phase === 'play' && !s.active, 'You cannot activate a unit now');
   must(u.owner === by && u.status === 'board' && !u.activated, 'That unit cannot activate');
   s.active = {
-    unit: u.id, action: a.action, stage: 'cast', foe: a.action === 'charge' ? a.target : null,
+    unit: u.id, action: a.action, stage: 'cast', foe: a.action === 'charge' ? a.target : null, near: false,
     fired: [], targets: [], melee: [], cast: [], mended: false, wild: null,
   };
 
@@ -341,6 +341,8 @@ function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Playe
       must(foe.owner !== by && foe.status === 'board', 'Invalid charge target');
       must(u.def.weapons.some(w => isMelee(w)) || val(u.def, 'Impact'), 'This unit has no melee attacks');
       path = chargePath(s, u, foe, max);
+      const g = gap(u, foe) - 1e-6;
+      s.active.near = closeHunter(u) && !board(s, foe.owner).some(e => gap(u, e) < g && chargePath(s, u, e, max));
     } else if (a.into !== undefined) {
       must(Number.isInteger(a.into), 'That is not a building');
       must(a.to && Number.isFinite(a.to.x) && Number.isFinite(a.to.y), 'That is not a place');

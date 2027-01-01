@@ -24,9 +24,10 @@ function weaponCost(w: Weapon, d: UnitDef): number {
   if (w.range === 0 && has(d, 'Furious')) hit += 0.1;
   if (w.range > 0 && has(d, 'Relentless')) hit += 0.12;
   const melee = w.range === 0, on = (n: string, x: number) => (has(d, n) ? x : 0);
-  hit += on('Precise', 1 / 6) - on('Imprecise', 1 / 6) + on('Predator', hit / 6) + on('Versatile Expert', 0.18) + on('Unpredictable', 0.15);
-  hit += melee ? on('Unpredictable Fighter', 0.15) : on('Good Shot', 1 / 6) - on('Bad Shot', 1 / 6) + on('Unpredictable Shooter', 0.15);
-  const ap = val(w, 'AP') + (melee ? on('Piercing Charge', 0.7) + on('Melee Slayer', 0.3) : on('Piercing Marksman', 0.8)) + on('Slayer', 0.3);
+  hit += on('Precise', 1 / 6) - on('Imprecise', 1 / 6) + on('Predator', hit / 6) + on('Versatile Expert', 0.18) + on('Unpredictable', 0.15)
+    + on('Brutal', 0.12) + on('Versatile Warrior', 0.13);
+  hit += melee ? on('Unpredictable Fighter', 0.15) : on('Good Shot', 1 / 6) - on('Bad Shot', 1 / 6) + on('Unpredictable Shooter', 0.15) + on('Brutal Gunner', 0.12);
+  const ap = val(w, 'AP') + (melee ? on('Piercing Charge', 0.7) + on('Melee Slayer', 0.3) : on('Piercing Marksman', 0.8)) + on('Slayer', 0.3) + on('Piercing Warrior', 0.7);
   let c = w.attacks * Math.max(0.05, hit) * 5.5 * (1 + ap * 0.27);
   c *= w.range === 0 ? 0.8 : 0.55 + w.range / 40;
   const blast = val(w, 'Blast'), deadly = val(w, 'Deadly');
@@ -39,6 +40,7 @@ function weaponCost(w: Weapon, d: UnitDef): number {
     Lacerate: 1.08, Puncture: 1.15, Purge: 1.08, Shatter: 1.15, Smash: 1.05,
   };
   for (const r of w.rules) c *= mult[r.n] ?? 1;
+  c *= 1 + on('Violent', 0.14);
   return melee ? c : c * (1 + on('Quick Shot', 0.2));
 }
 

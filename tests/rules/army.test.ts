@@ -4,7 +4,7 @@ import { ALIASES, RULES, moveLimit } from '../../src/engine/rules';
 import { canDeploy } from '../../src/engine/movement';
 import { expected } from '../../src/engine/combat';
 import { parseRules } from '../../src/data/points';
-import { V, charge, hold, rig, rule, scene, shoot, strikeBack, weapon, wounds, type Spec } from '../helpers';
+import { V, charge, hold, rig, rule, scene, shoot, slab, strikeBack, weapon, wounds, type Spec } from '../helpers';
 import type { GameState } from '../../src/engine/types';
 
 const gun = (r: string, a = 1) => ({ w: [weapon(24, a, r)] });
@@ -106,6 +106,55 @@ describe('piercing', () => {
   rule('army.Versatile Expert', 'takes the better bonus', v => {
     needs(5 - v.hit, { q: 5, rules: 'Versatile Expert' }, { d: 5 }); // Accuracy helps a poor shot more.
     blocks(2 + v.ap, { q: 2, rules: 'Versatile Expert' }, { d: 2 }, 2); // A Quality 2+ unit can't hit better.
+  });
+});
+
+describe('closest target', () => {
+  /** Another enemy, closer than the target. Walled in, nobody can see or reach it. */
+  const closer = (walled = false) => (s: GameState) => {
+    s.units[2].models[0] = { x: 14, y: 10, w: 0 };
+    if (walled) s.terrain = [slab('block', 12.5, 10, 0.3, 2.5), slab('block', 15.5, 10, 0.3, 2.5), slab('block', 14, 7.8, 1.8, 0.3), slab('block', 14, 12.2, 1.8, 0.3)];
+  };
+  const dealt = (r: string, fight: typeof shoot, dice: number[], tweak?: (s: GameState) => void) => wounds(fight({ rules: r }, {}, dice, tweak), 1);
+  rule('army.Brutal', 'natural 6s against the closest', v => {
+    for (const fight of [shoot, charge]) {
+      expect(dealt('Brutal', fight, [6, 1, 1])).toBe(1 + v.extraHits);
+      expect(dealt('Brutal', fight, [5, 1])).toBe(1);
+      expect(dealt('Brutal', fight, [6, 1], closer())).toBe(1);
+      expect(dealt('Brutal', fight, [6, 1, 1], closer(true)), 'the closer one is no valid target').toBe(1 + v.extraHits);
+    }
+    // The extra hit is not a 6 itself, so only one of the two gets the AP.
+    blocks(3, { rules: 'Brutal', ...gun('Fracture') }, { d: 3 }, 5);
+    expect(wounds(shoot({ rules: 'Brutal', ...gun('Fracture') }, { d: 3 }, [6, 4, 4]), 1)).toBe(1);
+  });
+  rule('army.Brutal', 'not when striking back', () => {
+    expect(wounds(strikeBack(charge({}, { rules: 'Brutal' }, [1]), [6, 1]), 0)).toBe(1);
+  });
+  rule('army.Brutal Gunner', 'shooting only', v => {
+    expect(dealt('Brutal Gunner', shoot, [6, 1, 1])).toBe(1 + v.extraHits);
+    expect(dealt('Brutal Gunner', shoot, [6, 1], closer())).toBe(1);
+    expect(dealt('Brutal Gunner', charge, [6, 1])).toBe(1);
+  });
+  rule('army.Violent', 'natural 1s to block', v => {
+    for (const fight of [shoot, charge]) {
+      expect(dealt('Violent', fight, [4, 1])).toBe(1 + v.extraWounds);
+      expect(dealt('Violent', fight, [4, 2])).toBe(1);
+      expect(dealt('Violent', fight, [4, 1], closer())).toBe(1);
+    }
+    expect(wounds(strikeBack(charge({}, { rules: 'Violent' }, [1]), [4, 1]), 0)).toBe(1);
+  });
+  rule('army.Piercing Warrior', 'AP on the closest', v => {
+    for (const fight of [shoot, charge]) {
+      blocks(4 + v.ap, { rules: 'Piercing Warrior' }, {}, 4, fight);
+      blocks(4, { rules: 'Piercing Warrior' }, {}, 4, fight, closer());
+    }
+  });
+  rule('army.Versatile Warrior', 'the better bonus on the closest', v => {
+    for (const fight of [shoot, charge]) {
+      needs(5 - v.hit, { q: 5, rules: 'Versatile Warrior' }, { d: 5 }, fight);
+      needs(5, { q: 5, rules: 'Versatile Warrior' }, { d: 5 }, fight, closer());
+    }
+    blocks(2 + v.ap, { q: 2, rules: 'Versatile Warrior' }, { d: 2 }, 2);
   });
 });
 
@@ -248,7 +297,8 @@ test('names used by army books give the matching rule', () => {
 });
 
 test('previews match the average of many real attacks', () => {
-  const kits: [string, string, string][] = [['Predator', 'Surge', ''], ['Versatile Expert', 'Fracture', 'Fortified'], ['Unpredictable', 'Shred', 'Shielded'], ['', 'Bane', 'Evasive'], ['', 'Rending', 'Protected'], ['Precise', 'Lacerate, AP(1)', 'Regeneration'], ['', 'Deadly(3), AP(1)', 'Spell Resistance'], ['Imprecise', 'Smash', 'Exposed']];
+  const kits: [string, string, string][] = [['Predator', 'Surge', ''], ['Versatile Expert', 'Fracture', 'Fortified'], ['Unpredictable', 'Shred', 'Shielded'], ['', 'Bane', 'Evasive'], ['', 'Rending', 'Protected'], ['Precise', 'Lacerate, AP(1)', 'Regeneration'], ['', 'Deadly(3), AP(1)', 'Spell Resistance'], ['Imprecise', 'Smash', 'Exposed'],
+    ['Brutal', 'AP(1)', ''], ['Violent', 'Shred', ''], ['Versatile Warrior', '', 'Fortified']];
   for (const [mine, w, theirs] of kits) {
     const s = scene({ p: 0, at: { x: 10, y: 10 }, rules: mine, ...gun(w, 12) }, { p: 1, at: { x: 10, y: 24 }, tough: 12, rules: theirs });
     // Too tough to die, so no wounds are wasted.

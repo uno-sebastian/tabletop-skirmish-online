@@ -63,6 +63,11 @@ export const RULES: Record<string, RuleInfo> = {
   'Unpredictable Fighter': { on: 'unit', text: 'Rolls a die in melee: 1-3 gives AP(+1), 4-6 gives +1 to hit.' },
   'Unpredictable Shooter': { on: 'unit', text: 'Rolls a die when shooting: 1-3 gives AP(+1), 4-6 gives +1 to hit.' },
   Valiant: { on: 'unit', text: '+1 to morale tests until it moves each round.' },
+  Brutal: { on: 'unit', text: 'Against the closest enemy it can shoot or charge, natural 6s to hit score one extra hit.' },
+  'Brutal Gunner': { on: 'unit', text: 'Shooting at the closest enemy it can, natural 6s to hit score one extra hit.' },
+  'Piercing Warrior': { on: 'unit', text: 'AP(+1) against the closest enemy it can shoot or charge.' },
+  'Versatile Warrior': { on: 'unit', text: 'AP(+1) or +1 to hit, whichever is better, against the closest enemy it can shoot or charge.' },
+  Violent: { on: 'unit', text: 'Against the closest enemy it can shoot or charge, natural 1s to block cause one extra wound.' },
   'Versatile Expert': { on: 'unit', text: 'Attacks with AP(+1) or +1 to hit, whichever is better.' },
   Wavering: { on: 'unit', text: '-1 to morale tests.' },
   AP: { on: 'weapon', x: true, text: 'Target has -X to its defense rolls.' },
@@ -97,6 +102,10 @@ export const ALIASES: Record<string, string> = {
   'Ballistic Vest': 'Fortified', Guardian: 'Fortified', Primeborn: 'Fortified',
   'Battle-Hardened': 'Valiant', 'Hive Bond': 'Valiant', 'Hold the Line': 'Valiant',
   Battleborn: 'Steadfast', 'Brute Courage': 'Steadfast',
+  Berserker: 'Brutal', Devout: 'Brutal', Ferocious: 'Brutal',
+  'Cyber-Eyes': 'Brutal Gunner', 'Targeting Visor': 'Brutal Gunner',
+  'Badlands Hunter': 'Violent', Infected: 'Violent', Warbound: 'Violent',
+  Havocbound: 'Piercing Warrior', Watchborn: 'Versatile Warrior',
   Bloodborn: 'Predator', 'Clan Warrior': 'Predator', Primal: 'Predator', Psychotic: 'Predator',
   Changebound: 'Screened', 'Machine-Fog': 'Screened',
   Guerrilla: 'Hit & Run', Harassing: 'Hit & Run',
@@ -124,6 +133,8 @@ export const val = (o: HasRules, n: string) =>
   o.rules.reduce((a, r) => (r.n === n ? a + (r.v ?? 1) : a), 0);
 
 export const unitHas = (u: Unit, n: string) => has(u.def, n) || u.boons.some(b => b.n === n);
+/** Has a rule that only works on the closest target, see `nearest` in `combat.ts`. */
+export const closeHunter = (u: Unit) => ['Brutal', 'Brutal Gunner', 'Piercing Warrior', 'Versatile Warrior', 'Violent'].some(n => unitHas(u, n));
 /** Comes from reserve during play. */
 export const ambusher = (u: Unit) => has(u.def, 'Ambush') || has(u.def, 'Infiltrate');
 export const isMelee = (w: Weapon) => w.range === 0 || has(w, 'Assault');

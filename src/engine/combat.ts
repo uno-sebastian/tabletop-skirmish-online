@@ -1,5 +1,5 @@
 import type { GameState, Pt, Rule, Spell, Unit, Weapon, Wild } from './types';
-import { atHalf, baseRadius, has, isRanged, unitHas, useBoons, val } from './rules';
+import { atHalf, baseRadius, closeHunter, has, isRanged, unitHas, useBoons, val } from './rules';
 import { baseInside, dist, gap, ptInside, visiblePoints } from './geometry';
 import { d6, roll } from './rng';
 import { edge } from './challenge';
@@ -69,6 +69,21 @@ interface Profile {
   cover: boolean;
   /** The target re-rolls natural 6s to block. */
   reroll: boolean;
+  /** Extra wounds for each natural 1 to block. */
+  shred: number;
+  /** This is the closest enemy it could attack. Only worked out for units with a rule about it. */
+  near: boolean;
+}
+
+/**
+ * Is `t` the closest enemy this weapon could be fired at, or that the unit could charge? Striking back is neither. Before a charge, any closer
+ * enemy counts, because looking for a route to each would be too slow for the AIs. The charge itself does look, see `Active.near`.
+ */
+function nearest(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): boolean {
+  if (!closeHunter(u) || (o.melee && !o.charging)) return false;
+  if (o.melee && s.active?.unit === u.id && s.active.foe === t.id) return s.active.near;
+  const g = gap(u, t) - 1e-6;
+  return !s.units.some(e => e.owner === t.owner && e.status === 'board' && gap(u, e) < g && (o.melee || shooters(s, u, w, e, o.hold) > 0));
 }
 
 /** One of these is rolled each time the unit attacks. */
@@ -87,7 +102,7 @@ function profile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Prof
   const g = gap(u, t), far = !o.melee && g > 9;
   const charge = o.melee && o.charging, thrust = charge && has(w, 'Thrust');
   const big = t.def.tough >= 9, strong = !atHalf(t);
-  const cover = !o.melee && inCover(s, u, t, w, o.hold);
+  const cover = !o.melee && inCover(s, u, t, w, o.hold), near = nearest(s, u, w, t, o);
   const n = (yes: boolean, x = 1) => (yes ? x : 0);
   const penalty = n(far && unitHas(t, 'Stealth')) + n(unitHas(t, 'Evasive')) + n(o.melee && unitHas(t, 'Melee Evasion'))
     + n(o.melee && unitHas(t, 'Dodge') && !t.fatigued) + n((!o.melee || o.charging) && unitHas(t, 'Screened') && !t.moved);
@@ -96,15 +111,18 @@ function profile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Prof
     mod: n(thrust) + n(unitHas(u, 'Precise')) + n(!o.melee && unitHas(u, 'Good Shot')) - n(!o.melee && unitHas(u, 'Bad Shot'))
       - n(unitHas(u, 'Imprecise')) - (has(w, 'Unstoppable') ? 0 : penalty) + n(o.wild === 'hit') + edge(s, u.owner).hit,
     fatigued: o.melee && (u.fatigued || u.shaken),
-    extraOnSix: n(has(w, 'Surge')) + n(charge && unitHas(u, 'Furious')) + n(far && unitHas(u, 'Relentless')),
+    extraOnSix: n(has(w, 'Surge')) + n(charge && unitHas(u, 'Furious')) + n(far && unitHas(u, 'Relentless'))
+      + n(near && unitHas(u, 'Brutal')) + n(near && !o.melee && unitHas(u, 'Brutal Gunner')),
     sixAp: n(has(w, 'Rending'), 4) + n(has(w, 'Shatter'), 3) + n(has(w, 'Fracture'), 2),
     ap: val(w, 'AP') + n(thrust) + n(charge && unitHas(u, 'Piercing Charge')) + n(far && unitHas(u, 'Piercing Marksman'))
       + n(big && charge && unitHas(u, 'Melee Slayer'), 2) + n(big && (charge || (!o.melee && o.hold)) && unitHas(u, 'Slayer'), 2)
       + n(has(w, 'Purge') && (t.shaken || t.fatigued), 2) + n(has(w, 'Destructive') && strong)
-      + n(has(w, 'Disintegrate') && big, 2) + n(has(w, 'Puncture') && t.def.defense <= 3, 2) + n(o.wild === 'ap'),
+      + n(has(w, 'Disintegrate') && big, 2) + n(has(w, 'Puncture') && t.def.defense <= 3, 2) + n(o.wild === 'ap') + n(near && unitHas(u, 'Piercing Warrior')),
     def: n(cover) + n(unitHas(t, 'Shielded')) - n(unitHas(t, 'Exposed')) + edge(s, t.owner).def,
     cover,
     reroll: has(w, 'Bane') || has(w, 'Lacerate') || (has(w, 'Decimate') && strong) || (!o.melee && has(w, 'Smash') && g > w.range / 2),
+    shred: n(has(w, 'Shred')) + n(near && unitHas(u, 'Violent')),
+    near,
   };
 }
 
@@ -120,7 +138,7 @@ function average(u: Unit, w: Weapon, n: number, t: Unit, p: Profile): number {
   const blast = Math.min(Math.max(1, val(w, 'Blast')), t.models.length);
   const fail = (ap: number) => {
     const miss = 1 - (7 - face(t.def.defense, p.def - apOn(t, ap))) / 6;
-    return miss + (p.reroll ? miss / 6 : 0) + (has(w, 'Shred') ? 1 / 6 : 0);
+    return miss + (p.reroll ? miss / 6 : 0) + p.shred / 6;
   };
   const keen = p.sixAp ? six : 0;
   let wounds = dice * blast * ((pHit - keen + p.extraOnSix * six) * fail(p.ap) + keen * fail(p.ap + p.sixAp));
@@ -129,10 +147,10 @@ function average(u: Unit, w: Weapon, n: number, t: Unit, p: Profile): number {
   return wounds;
 }
 
-/** Versatile Expert picks the better bonus for each attack. */
+/** Versatile Expert and Versatile Warrior pick the better bonus for each attack. */
 function versatile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Profile {
   const p = profile(s, u, w, t, o);
-  if (!unitHas(u, 'Versatile Expert')) return p;
+  if (!unitHas(u, 'Versatile Expert') && !(p.near && unitHas(u, 'Versatile Warrior'))) return p;
   const hit = { ...p, mod: p.mod + 1 }, ap = { ...p, ap: p.ap + 1 };
   return average(u, w, 1, t, hit) >= average(u, w, 1, t, ap) ? hit : ap;
 }
@@ -183,7 +201,7 @@ export function applyWounds(s: GameState, t: Unit, packets: number[], o: WoundOp
 }
 
 /** What the defender's rolls depend on. */
-interface Guard { def: number; cover: boolean; reroll: boolean; spell?: boolean }
+interface Guard { def: number; cover: boolean; reroll: boolean; shred: number; spell?: boolean }
 
 function blockHits(s: GameState, t: Unit, w: Weapon | null, hits: number[], g: Guard) {
   if (!hits.length || !t.models.length) return;
@@ -195,7 +213,7 @@ function blockHits(s: GameState, t: Unit, w: Weapon | null, hits: number[], g: G
     if (d === 6 && g.reroll) d = d6(s);
     dice.push(d);
     if (d < need(ap)) fails++;
-    if (d === 1 && w && has(w, 'Shred')) fails++;
+    if (d === 1) fails += g.shred;
   }
   const same = hits.every(a => a === hits[0]);
   s.log.push({
@@ -258,7 +276,7 @@ function land(s: GameState, w: Weapon, t: Unit, hits: number[], g: Guard): Unit[
 /** Hits from a spell: no roll to hit, no cover, no Shielded. */
 const asWeapon = (x: Spell): Weapon => ({ name: x.name, range: x.range, attacks: x.hits, rules: x.rules });
 const spellGuard = (s: GameState, w: Weapon, t: Unit): Guard => ({
-  def: (unitHas(t, 'Exposed') ? -1 : 0) + edge(s, t.owner).def, cover: false, spell: true, reroll: has(w, 'Bane') || has(w, 'Lacerate'),
+  def: (unitHas(t, 'Exposed') ? -1 : 0) + edge(s, t.owner).def, cover: false, spell: true, reroll: has(w, 'Bane') || has(w, 'Lacerate'), shred: has(w, 'Shred') ? 1 : 0,
 });
 export function spellHits(s: GameState, x: Spell, t: Unit) {
   const w = asWeapon(x);
@@ -275,7 +293,7 @@ export function spellHits(s: GameState, x: Spell, t: Unit) {
 export function spellWounds(s: GameState, x: Spell, t: Unit): number {
   const w = asWeapon(x), g = spellGuard(s, w, t);
   const miss = 1 - (7 - face(t.def.defense, g.def - apOn(t, val(w, 'AP')))) / 6;
-  let n = x.hits * (has(w, 'Surge') ? 7 / 6 : 1) * Math.min(Math.max(1, val(w, 'Blast')), t.models.length) * (miss + (g.reroll ? miss / 6 : 0) + (has(w, 'Shred') ? 1 / 6 : 0));
+  let n = x.hits * (has(w, 'Surge') ? 7 / 6 : 1) * Math.min(Math.max(1, val(w, 'Blast')), t.models.length) * (miss + (g.reroll ? miss / 6 : 0) + g.shred / 6);
   n *= Math.min(Math.max(1, val(w, 'Deadly')), t.def.tough);
   for (const need of ignoreRolls(t, !ignoresRegen(w), true)) n *= (need - 1) / 6;
   return n;
@@ -283,7 +301,7 @@ export function spellWounds(s: GameState, x: Spell, t: Unit): number {
 
 /** Hits without a weapon: Impact and Retaliate. */
 function plainHits(s: GameState, t: Unit, n: number) {
-  blockHits(s, t, null, Array(n).fill(0), { def: +unitHas(t, 'Shielded') - +unitHas(t, 'Exposed') + edge(s, t.owner).def, cover: false, reroll: false });
+  blockHits(s, t, null, Array(n).fill(0), { def: +unitHas(t, 'Shielded') - +unitHas(t, 'Exposed') + edge(s, t.owner).def, cover: false, reroll: false, shred: 0 });
 }
 export function retaliate(s: GameState, u: Unit, t: Unit, wounds: number) {
   const n = wounds * val(u.def, 'Retaliate');
