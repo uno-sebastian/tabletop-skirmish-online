@@ -14,18 +14,18 @@ import { at, meleeOut, noise, nudge, withFreeMoves, within, type AI } from './sh
  * The difficulty levels in `levels.ts` are this with other weights, or with mistakes.
  */
 
-/** Tuning knobs. `npm run sim` shows whether a change helps. */
+/** Tuning knobs, found with `npm run tune`. `npm run sim` shows whether a change helps. */
 export const WEIGHTS = {
   /** Value of standing on an objective that is: already covered by a friend / held by an enemy unit / ours / free. */
-  covered: 2, contested: 22, ours: 9, free: 34,
+  covered: 2, contested: 33, ours: 9, free: 42,
   /** Multiplier per round, and in the last round. */
-  perRound: 0.2, lastRound: 2.5,
+  perRound: 0.22, lastRound: 3.5,
   /** Pull towards an objective out of reach. */
-  pull: 0.75,
-  cover: 4, mines: -15,
+  pull: 0.9,
+  cover: 2.4, mines: -13,
   /** How much a shooter fears being charged. */
-  fear: 0.25,
-  chargeDealt: 1.25, chargeTaken: 0.8,
+  fear: 0.22,
+  chargeDealt: 0.9, chargeTaken: 0.77,
 };
 export type Weights = typeof WEIGHTS;
 

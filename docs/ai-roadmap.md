@@ -72,15 +72,23 @@ Even with everything on, Official stays weaker than Tactical.
 
 ## Next steps, in order
 
-1. **Automatic tuning.** A script that nudges `WEIGHTS` in `tactical.ts`, plays a few hundred games, and keeps what wins.
-   *Done when:* tuned weights beat the hand-picked ones over 400 games on seeds not used for tuning.
-2. **Two-step lookahead.** For its best five or so moves, Tactical also considers the enemy's best reply. Use average damage
+1. **Two-step lookahead.** For its best five or so moves, Tactical also considers the enemy's best reply. Use average damage
    (`expected()`) instead of rolling dice. Run it in a Web Worker so the page stays responsive.
    *Done when:* beats Tactical at least 60% over 200 games, under 1 second per move.
-3. **Search with simulated games** (Monte Carlo tree search). Play many quick games ahead with Tactical or Official making
+2. **Search with simulated games** (Monte Carlo tree search). Play many quick games ahead with Tactical or Official making
    both sides' moves. The match runner and pure engine already allow this; the engine would need to be faster, mostly in
    route finding.
-4. **Watch mode.** AI against AI on the board, to see why an AI loses instead of only how often.
+3. **Watch mode.** AI against AI on the board, to see why an AI loses instead of only how often.
+
+## Tuning
+
+`npm run tune` nudges all `WEIGHTS` of Tactical at once, plays the nudges against each other, and keeps a step in the winning direction if it wins.
+On 1 January 2027, two rounds on seed 100 (4800 games, 22 minutes) raised the value of objectives, above all contested ones and in the last round, and
+lowered cover and charge damage. The second round found nothing better. Rounded, the new weights scored 53.9, 52.9, 52.8 and 53.9% against the hand-picked
+ones on seeds 501 to 504, which weren't used for tuning: 53.4% +/- 2.4 over 1600 games. That is a small gain, and 400 games alone don't prove it.
+
+The tables above were measured with the weights from before. Cautious and Aggressive share the new values where they have none of their own, and
+haven't been measured again.
 
 ## Speed
 
@@ -102,5 +110,5 @@ unit before it makes a mistake. `npm run sim` reports 3 to 4 times these times, 
 ## Measuring
 
 - 60 games detects only large differences (about 13 points either way). Use 200 or more before accepting a change.
-- Tune on one `--seed` and confirm on another.
+- Tune on one `--seed` and confirm on others: `npm run tune -- --check '{"fear":0.3}' --games 400 --seed 501` plays changed weights against the current ones.
 - Look at team results too: an AI that only wins with one team has learned the team, not the game.

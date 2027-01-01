@@ -11,7 +11,8 @@
     "test:e2e": "playwright test",
     "test:e2e:part": "tsx scripts/e2e.ts",
     "walls": "tsx scripts/walls.ts",
-    "sim": "tsx scripts/sim.ts"
+    "sim": "tsx scripts/sim.ts",
+    "tune": "tsx scripts/tune.ts"
   },
   "dependencies": {
     "@fontsource/barlow": "^6.0.1",
