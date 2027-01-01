@@ -1,5 +1,5 @@
 import type { GameState, LogEntry, Player, Pt, Unit } from '../engine/types';
-import { chargePath, enterPath, pathTo, sameRoom, standing, type Path } from '../engine/movement';
+import { arrived, chargePath, enterPath, pathTo, sameRoom, standing, type Path } from '../engine/movement';
 import { moveOf } from '../engine/rules';
 
 /** Log lines in `next` that `prev` doesn't have. The log is cut to 250 lines, so its length says nothing. */
@@ -30,12 +30,16 @@ export function part(text: string): 'start' | 'answer' | 'other' {
 export const strikes = (text: string) => /, \d+ hits?$| ravages /.test(text);
 
 /** `prev` with units moved to where `next` has them, but no losses yet. Shown while the dice decide. `put` places one unit elsewhere. */
-export function moved(prev: GameState, next: GameState, put?: { unit: string; to: Pt; into?: number; floor?: number }): GameState {
+export function moved(prev: GameState, next: GameState, put?: { unit: string; to: Pt } & Pick<Path, 'into' | 'floor' | 'lanes'>): GameState {
   return {
     ...prev,
     units: prev.units.map(u => {
       const n = next.units.find(x => x.id === u.id), a = u.models[0], b = put?.unit === u.id ? put.to : n?.models[0], at = put?.unit === u.id ? { inside: put.into, floor: put.floor } : n ?? {};
-      return a && b && (a.x !== b.x || a.y !== b.y || !sameRoom(u, at)) ? standing(prev, u, b, at.inside, at.floor) : u;
+      if (!a || !b || (a.x === b.x && a.y === b.y && sameRoom(u, at))) return u;
+      if (put?.unit === u.id) return put.lanes ? arrived(u, put) : standing(prev, u, b, at.inside, at.floor);
+      // Losses are taken from the end, and the others stand where they are, also if they had to squeeze in.
+      const there = standing(prev, u, b, at.inside, at.floor);
+      return { ...there, models: there.models.map((m, i) => (n?.models[i] ? { ...m, x: n.models[i].x, y: n.models[i].y } : m)) };
     }),
   };
 }

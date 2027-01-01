@@ -9,7 +9,7 @@ import { d6, rand, roll } from './rng';
 import { mapOf } from './maps';
 import { nameOf } from './terrain';
 import {
-  canPlaceObjective, canSlide, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
+  canPlaceObjective, canSlide, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, regroup, separate, shift, FALL_MIN, type Jump, type Path,
 } from './movement';
 import {
   applyWounds, attack, canShoot, carriers, deadlyFirst, impact, ravage, retaliate, rollWild, shooters, strikers,
@@ -465,12 +465,14 @@ function finishMelee(s: GameState, u: Unit, t: Unit) {
   s.active!.stage = 'done';
   const alive = [u, t].filter(x => x.status === 'board');
   if (alive.length < 2) {
+    if (alive[0] === u) regroup(s, u, t);
     if (alive.length && !unitHas(alive[0], 'Immobile') && alive[0].inside === undefined)
       s.pending.push({ t: 'consolidate', player: alive[0].owner, unit: alive[0].id });
     else endActivation(s);
     return;
   }
   separate(s, u, t);
+  regroup(s, u, t);
   const a = u.hurt + val(t.def, 'Fear'), b = t.hurt + val(u.def, 'Fear');
   if (a === b) s.log.push({ k: 'info', text: 'The melee is a draw' });
   else {
