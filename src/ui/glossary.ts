@@ -1,5 +1,5 @@
 import data from '../data/glossary.json';
-import { ALIASES, RULES } from '../engine/rules';
+import { ALIASES, AURAS, RULES, auraText } from '../engine/rules';
 
 /**
  * Info boxes for game words. The words live in `src/data/glossary.json`, and special rules come from `RULES`.
@@ -15,6 +15,7 @@ export const ENTRIES: Map<string, Entry> = (() => {
   const out = new Map<string, Entry>();
   for (const [term, r] of Object.entries(RULES)) out.set(term, { term, text: r.text, also: [], exact: true });
   for (const [term, same] of Object.entries(ALIASES)) out.set(term, { term, text: `Another name for ${same}.`, also: [], exact: true });
+  for (const n of Object.keys(AURAS)) out.set(`${n} Aura`, { term: `${n} Aura`, text: auraText(n), also: [], exact: true });
   // Without a text, an entry only adds spellings to a special rule.
   for (const e of data.entries as Raw[]) out.set(e.term, { term: e.term, text: e.text ?? out.get(e.term)?.text ?? '', also: e.also ?? [], exact: e.exact ?? (!e.text && out.has(e.term)) });
   return out;

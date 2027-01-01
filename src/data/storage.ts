@@ -1,12 +1,12 @@
 import type { GameState, Rule, Spell, Team, UnitDef, Weapon } from '../engine/types';
 import { STATE_VERSION } from '../engine/types';
-import { BOONS, CURSES, RULES, has, totalWounds } from '../engine/rules';
+import { AURAS, BOONS, CURSES, RULES, has, totalWounds } from '../engine/rules';
 import { BUILTIN } from './teams';
 import { MINIS, OLD_MINIS, PAINTS } from './minis';
 
 const TEAMS = 'wargame.teams.v1', SAVE = 'wargame.save.v1', ONLINE = 'wargame.online.v1', NAME = 'wargame.name';
 
-export const LIMITS = { units: 12, models: 5, weapons: 6, tough: 12, attacks: 12, range: 48, spells: 6, cost: 3, spellHits: 9 };
+export const LIMITS = { units: 12, models: 5, weapons: 6, tough: 12, attacks: 12, range: 48, auras: 4, spells: 6, cost: 3, spellHits: 9 };
 
 const read = <T>(k: string): T | null => {
   try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; }
@@ -69,6 +69,12 @@ export function cleanTeam(raw: any): Team | null {
       }),
       ...known(MINIS, 'mini', renamed(d?.mini)), ...known(PAINTS, 'paint', d?.paint),
     };
+  });
+  // Who an aura was picked for only makes sense once every unit has its id.
+  units.forEach((u, i) => {
+    const auras = arr(arr(raw.units)[i]?.auras).filter((a, k, all) => a && typeof a.n === 'string' && Object.hasOwn(AURAS, a.n) && all.findIndex(b => b?.n === a.n) === k).slice(0, LIMITS.auras)
+      .map(a => ({ n: a.n as string, to: [...new Set(arr(a.to))].filter(id => id !== u.id && units.some(x => x.id === id)).slice(0, 2) as string[] }));
+    if (auras.length) u.auras = auras;
   });
   const armyRule = rules([raw.armyRule], 'unit')[0];
   const spells = arr(raw.spells).slice(0, LIMITS.spells).map(spell);

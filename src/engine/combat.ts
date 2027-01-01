@@ -1,5 +1,5 @@
 import type { GameState, Pt, Rule, Spell, Unit, Weapon, Wild } from './types';
-import { atHalf, baseRadius, closeHunter, has, isRanged, rangeOn, unitHas, useBoons, val } from './rules';
+import { armed, atHalf, baseRadius, closeHunter, endAuras, giftText, has, isRanged, rangeOn, unitHas, useBoons, val } from './rules';
 import { baseInside, dist, gap, ptInside, visiblePoints } from './geometry';
 import { d6, roll } from './rng';
 import { edge } from './challenge';
@@ -13,7 +13,7 @@ export const carriers = (u: Unit, w: Weapon) => Math.min(w.count ?? u.def.models
 /** Carriers in range and line of sight of the target. */
 export function shooters(s: GameState, u: Unit, w: Weapon, t: Unit, hold: boolean): number {
   const rr = baseRadius(u.def) + baseRadius(t.def);
-  const blind = hold && has(w, 'Indirect'), range = rangeOn(w.range, t);
+  const blind = hold && has(armed(u, w, false), 'Indirect'), range = rangeOn(w.range, t);
   return u.models.slice(0, carriers(u, w)).filter(m =>
     t.models.some(n => dist(m, n) - rr <= range
       && (blind || visiblePoints(m, n, baseRadius(t.def), s.terrain, u, t) > 0))).length;
@@ -24,6 +24,7 @@ export const inCoverTerrain = (s: GameState, u: Unit, m: Pt) => u.inside !== und
   && (u.def.models > 1 ? baseInside(m, baseRadius(u.def), t) : ptInside(m, t)));
 
 export function inCover(s: GameState, u: Unit, t: Unit, w: Weapon, hold: boolean): boolean {
+  w = armed(u, w, false);
   if (has(w, 'Blast') || has(w, 'Ignores Cover')) return false;
   const ignoreSight = hold && has(w, 'Indirect');
   const r = baseRadius(t.def);
@@ -149,6 +150,7 @@ function average(u: Unit, w: Weapon, n: number, t: Unit, p: Profile): number {
 
 /** Versatile Expert and Versatile Warrior pick the better bonus for each attack. */
 function versatile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Profile {
+  w = armed(u, w, o.melee);
   const p = profile(s, u, w, t, o);
   if (!unitHas(u, 'Versatile Expert') && !(p.near && unitHas(u, 'Versatile Warrior'))) return p;
   const hit = { ...p, mod: p.mod + 1 }, ap = { ...p, ap: p.ap + 1 };
@@ -157,6 +159,7 @@ function versatile(s: GameState, u: Unit, w: Weapon, t: Unit, o: AttackOpts): Pr
 
 /** Average wounds this attack should cause, for the UI preview and the AI. */
 export function expected(s: GameState, u: Unit, w: Weapon, n: number, t: Unit, o: AttackOpts): number {
+  w = armed(u, w, o.melee);
   if (o.wild || !isWild(u, o.melee)) return average(u, w, n, t, versatile(s, u, w, t, o));
   return (['hit', 'ap'] as Wild[]).reduce((a, wild) => a + average(u, w, n, t, versatile(s, u, w, t, { ...o, wild })) / 2, 0);
 }
@@ -171,6 +174,14 @@ function ignoreRolls(t: Unit, regen: boolean, spell: boolean): number[] {
 }
 
 export interface WoundOpts { regen?: boolean; spell?: boolean; /** Nothing can ignore these. */ sure?: boolean }
+
+/** Takes a unit out of the game, with its auras. */
+export function destroy(s: GameState, u: Unit, how: string) {
+  u.status = 'dead';
+  u.models = [];
+  s.log.push({ k: 'bad', p: u.owner, text: `${u.def.name} ${how}` });
+  for (const x of endAuras(s.units, u)) s.log.push({ k: 'info', p: u.owner, text: `${x.unit.def.name} loses ${x.gifts.map(giftText).join(' and ')}` });
+}
 
 /** Puts wounds on the unit. `packets` that don't carry over come from Deadly. Returns wounds suffered. */
 export function applyWounds(s: GameState, t: Unit, packets: number[], o: WoundOpts = {}): number {
@@ -192,8 +203,7 @@ export function applyWounds(s: GameState, t: Unit, packets: number[], o: WoundOp
   }
   t.hurt += taken;
   if (!t.models.length) {
-    t.status = 'dead';
-    s.log.push({ k: 'bad', p: t.owner, text: `${t.def.name} destroyed` });
+    destroy(s, t, 'destroyed');
   } else if (taken) {
     s.log.push({ k: 'info', p: t.owner, text: `${t.def.name} takes ${taken} wound${taken > 1 ? 's' : ''}` });
   }
@@ -226,6 +236,7 @@ function blockHits(s: GameState, t: Unit, w: Weapon | null, hits: number[], g: G
 
 /** Resolves one weapon's attack in full. Returns the units that were attacked. */
 export function attack(s: GameState, u: Unit, w: Weapon, n: number, t: Unit, o: AttackOpts): Unit[] {
+  w = armed(u, w, o.melee);
   const p = versatile(s, u, w, t, o);
   const need = p.fatigued ? 6 : face(p.need, p.mod);
   const dice = roll(s, n * w.attacks);
@@ -310,7 +321,7 @@ export function retaliate(s: GameState, u: Unit, t: Unit, wounds: number) {
   plainHits(s, t, n);
 }
 export function ravage(s: GameState, u: Unit, t: Unit, models: number) {
-  const x = val(u.def, 'Ravage');
+  const x = val(u.def, 'Ravage') + val({ rules: u.auras }, 'Ravage');
   if (!x || !models || u.fatigued || u.shaken) return;
   const dice = roll(s, x * models), n = dice.filter(d => d === 6).length;
   s.log.push({ k: 'dice', p: u.owner, dice, need: 6, text: `${u.def.name} ravages ${t.def.name}` });

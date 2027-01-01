@@ -3,7 +3,7 @@ import {
   ROUNDS, STATE_VERSION, other,
   type Action, type ActionKind, type Bonuses, type GameState, type Pending, type Player, type Pt, type Team, type Unit,
 } from './types';
-import { ambusher, atHalf, closeHunter, has, isMelee, moveOf, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
+import { ambusher, armed, atHalf, closeHunter, has, isMelee, moveOf, shareAuras, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
 import { dist, gap, gapTo, levelAt } from './geometry';
 import { d6, rand, roll } from './rng';
 import { mapOf } from './maps';
@@ -12,7 +12,7 @@ import {
   canBlink, canPlaceObjective, canSlide, slidesOverMines, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, separate, shift, FALL_MIN, type Jump, type Path,
 } from './movement';
 import {
-  applyWounds, attack, canShoot, carriers, deadlyFirst, impact, ravage, retaliate, rollWild, shooters, strikers,
+  applyWounds, attack, canShoot, carriers, deadlyFirst, destroy, impact, ravage, retaliate, rollWild, shooters, strikers,
 } from './combat';
 import { edge, rollBurst, score } from './challenge';
 import { COMMON_SPELLS, MAX_TOKENS, canCast, mendable, resolveSpell, spare, spellTargets, spendTokens } from './spells';
@@ -44,9 +44,10 @@ export function newGame(teams: [Team, Team], names: [string, string], seed: numb
   teams.forEach((t, p) => t.units.forEach((def, i) => s.units.push({
     id: `${p}-${i}`, owner: p as Player, def: withArmyRule(t, def), models: [], status: 'waiting',
     activated: false, shaken: false, fatigued: false, ambushRound: 0, spent: [], hurt: 0,
-    moved: false, ran: false, tokens: 0, boons: [],
+    moved: false, ran: false, tokens: 0, boons: [], auras: [],
   })));
   nameTwins(s.units);
+  shareAuras(s.units);
   if (ask) {
     s.turn = deployLast === null ? 0 : other(deployLast);
     s.log.push({ k: 'head', text: 'Setting up' });
@@ -453,7 +454,7 @@ type Which = 'all' | 'counter' | 'rest';
 
 function strike(s: GameState, u: Unit, t: Unit, charging: boolean, which: Which) {
   const list = u.def.weapons
-    .map((w, i) => ({ w, i, rules: w.rules }))
+    .map((x, i) => { const w = armed(u, x, true); return { w, i, rules: w.rules }; })
     .filter(e => isMelee(e.w) && !u.spent.includes(e.i))
     .filter(e => which === 'all' || has(e.w, 'Counter') === (which === 'counter'))
     .sort(deadlyFirst);
@@ -471,7 +472,7 @@ function strike(s: GameState, u: Unit, t: Unit, charging: boolean, which: Which)
 }
 
 const hasStrikes = (u: Unit, which: Which) => u.def.weapons.some((w, i) =>
-  isMelee(w) && !u.spent.includes(i) && (which === 'all' || has(w, 'Counter') === (which === 'counter')));
+  isMelee(w) && !u.spent.includes(i) && (which === 'all' || has(armed(u, w, true), 'Counter') === (which === 'counter')));
 
 function startMelee(s: GameState, u: Unit, t: Unit) {
   const act = s.active!;
@@ -545,9 +546,7 @@ function morale(s: GameState, u: Unit, lostMelee: boolean, attacker: Player | nu
   }
   if (ok) return;
   if (lostMelee && atHalf(u)) {
-    u.status = 'dead';
-    u.models = [];
-    s.log.push({ k: 'bad', p: u.owner, text: `${u.def.name} routs` });
+    destroy(s, u, 'routs');
     return;
   }
   if (u.shaken) return;

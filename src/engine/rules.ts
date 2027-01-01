@@ -1,4 +1,4 @@
-import type { Rule, Team, Unit, UnitDef, Weapon } from './types';
+import type { Gift, Rule, Team, Unit, UnitDef, Weapon } from './types';
 
 /**
  * Every special rule the engine implements. Descriptions are our own short summaries
@@ -133,16 +133,56 @@ export function useBoons(u: Unit, when: 'attack' | 'defend' | 'move' | 'morale')
   for (const b of u.boons) if (BOONS[b.n] === when) b.used = true;
 }
 
+/**
+ * What each aura gives: a unit rule, or with `on` a rule for the weapons used in melee or for shooting. The names are the official ones,
+ * without "Aura". Auras of rules that the game doesn't have are left out.
+ */
+export const AURAS: Record<string, Omit<Gift, 'from'>> = {
+  ...Object.fromEntries([
+    'Ambush', 'Bounding', 'Bravery', 'Evasive', 'Fast', 'Fearless', 'Flying', 'Fortified', 'Furious', 'Hit & Run Fighter', 'Hit & Run Shooter', 'Infiltrate',
+    'Melee Evasion', 'Melee Shrouding', 'Melee Slayer', 'No Retreat', 'Piercing Charge', 'Piercing Marksman', 'Predator', 'Protected', 'Quick Shot',
+    'Ranged Shrouding', 'Rapid Advance', 'Rapid Rush', 'Regeneration', 'Relentless', 'Scout', 'Screened', 'Shielded', 'Spell Resistance', 'Steadfast',
+    'Stealth', 'Strider', 'Teleport', 'Unpredictable Fighter', 'Unpredictable Shooter',
+  ].map(n => [n, { n }])),
+  'Precision Shooter': { n: 'Good Shot' }, Ravage: { n: 'Ravage', v: 1 },
+  ...Object.fromEntries(['Bane', 'Counter', 'Rending', 'Shred', 'Thrust', 'Unstoppable'].map(n => [`${n} in Melee`, { n, on: 'melee' as const }])),
+  ...Object.fromEntries(['Bane', 'Ignores Cover', 'Indirect', 'Rending', 'Shred', 'Unstoppable'].map(n => [`${n} when Shooting`, { n, on: 'shooting' as const }])),
+};
+/** What an aura or a part of it gives, in words. */
+export const giftText = (g: Omit<Gift, 'from'>) => `${ruleText(g)}${g.on === 'melee' ? ' in melee' : g.on ? ' when shooting' : ''}`;
+export const auraText = (n: string) => `Its own unit and up to 2 friends, picked before the game, have ${giftText(AURAS[n])}. Those on the board lose it when this unit is destroyed.`;
+
+/** Gives every unit what the auras in its team were picked for. */
+export function shareAuras(units: Unit[]) {
+  for (const u of units) for (const a of u.def.auras ?? []) {
+    const friends = a.to.slice(0, 2).map(id => units.find(x => x !== u && x.owner === u.owner && x.def.id === id));
+    for (const x of new Set([u, ...friends])) x?.auras.push({ ...AURAS[a.n], from: u.id });
+  }
+}
+/** Takes away what a destroyed unit gave to those on the board, and returns them with what each lost. Units still in reserve keep it. */
+export function endAuras(units: Unit[], from: Unit): { unit: Unit; gifts: Gift[] }[] {
+  return units.filter(x => x !== from && x.status === 'board').map(unit => {
+    const gifts = unit.auras.filter(a => a.from === from.id);
+    unit.auras = unit.auras.filter(a => a.from !== from.id);
+    return { unit, gifts };
+  }).filter(x => x.gifts.length);
+}
+/** The weapon as this unit uses it, with what auras give to it. */
+export function armed(u: Unit, w: Weapon, melee: boolean): Weapon {
+  const more = u.auras.filter(a => a.on === (melee ? 'melee' : 'shooting') && !has(w, a.n));
+  return more.length ? { ...w, rules: [...w.rules, ...more.map(a => ({ n: a.n }))] } : w;
+}
+
 type HasRules = { rules: Rule[] };
 export const has = (o: HasRules, n: string) => o.rules.some(r => r.n === n);
 export const val = (o: HasRules, n: string) =>
   o.rules.reduce((a, r) => (r.n === n ? a + (r.v ?? 1) : a), 0);
 
-export const unitHas = (u: Unit, n: string) => has(u.def, n) || u.boons.some(b => b.n === n);
+export const unitHas = (u: Unit, n: string) => has(u.def, n) || u.boons.some(b => b.n === n) || u.auras.some(a => a.n === n && !a.on);
 /** Has a rule that only works on the closest target, see `nearest` in `combat.ts`. */
 export const closeHunter = (u: Unit) => ['Brutal', 'Brutal Gunner', 'Piercing Warrior', 'Versatile Warrior', 'Violent'].some(n => unitHas(u, n));
 /** Comes from reserve during play. */
-export const ambusher = (u: Unit) => has(u.def, 'Ambush') || has(u.def, 'Infiltrate');
+export const ambusher = (u: Unit) => unitHas(u, 'Ambush') || unitHas(u, 'Infiltrate');
 export const isMelee = (w: Weapon) => w.range === 0 || has(w, 'Assault');
 export const isRanged = (w: Weapon) => w.range > 0;
 
@@ -160,9 +200,9 @@ export function moveLimit(d: HasRules, a: Move): number {
   const i = ['advance', 'rush', 'charge'].indexOf(a);
   return Object.entries(PACE).reduce((n, [r, add]) => n + (has(d, r) ? add[i] : 0), a === 'advance' ? 6 : 12);
 }
-/** The same for a unit in play, including spells on it. */
+/** The same for a unit in play, including spells and auras on it. */
 export const moveOf = (u: Unit, a: Move) =>
-  moveLimit({ rules: [...u.def.rules, ...u.boons.filter(b => !has(u.def, b.n))] }, a);
+  moveLimit({ rules: [...u.def.rules, ...u.boons, ...u.auras.filter(x => !x.on)] }, a);
 
 /** How far a weapon or a charge reaches when it is aimed at `t`. Shrouding shortens it, but not to less than 6". */
 export function rangeOn(range: number, t: Unit, charge = false): number {

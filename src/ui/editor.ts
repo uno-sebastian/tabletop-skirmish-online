@@ -1,8 +1,8 @@
 import type { Spell, Team, UnitDef } from '../engine/types';
-import { RULES, rulesText, val, withArmyRule } from '../engine/rules';
+import { AURAS, RULES, rulesText, val } from '../engine/rules';
 import { COMMON_SPELLS } from '../engine/spells';
 import { LIMITS, cleanTeam, newId, spellGifts, teamPoints, teamWarnings } from '../data/storage';
-import { parseRules, suggestPoints } from '../data/points';
+import { parseRules, priceIn, suggestPoints } from '../data/points';
 import { MINIS, PAINTS } from '../data/minis';
 import { esc, num } from './dom';
 
@@ -27,7 +27,10 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
   const nums = (f: string, label: string, v: number, lo: number, hi: number) =>
     inp(f, label, num(v), `type="number" inputmode="numeric" min="${lo}" max="${hi}" required`);
 
-  const price = (d: UnitDef) => suggestPoints(withArmyRule(team, d));
+  const price = (d: UnitDef) => priceIn(team, d);
+  /** After something that can change what several units cost. */
+  const reprice = () => team.units.forEach((d, i) => { el.querySelector(`[data-sug="${i}"]`)!.textContent = String(price(d)); });
+  const called = (i: number) => `${i + 1}. ${team.units[i].name}`;
   const choice = (f: string, label: string, v: string, options: [string, string][]) =>
     `<label>${label}<select data-f="${f}">${options.map(([k, t]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
 
@@ -48,6 +51,11 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
       ${list.length < LIMITS.spells ? '<button data-ed="adds">Add spell</button>' : ''}</div></fieldset>`;
   };
 
+  const auraHtml = (d: UnitDef, i: number) => (d.auras ?? []).map((a, k) => `<div class="row weapon">
+      ${choice(`${i}.aura.${k}.n`, 'Aura', a.n, Object.keys(AURAS).filter(n => n === a.n || !d.auras!.some(b => b.n === n)).sort().map(n => [n, `${n}: ${RULES[AURAS[n].n].text}`]))}
+      ${[0, 1].map(j => `<label>${j ? 'And for' : 'Also for'}<select data-f="${i}.aura.${k}.${j}"><option value="">Nobody</option>${team.units.map((x, m) => (x === d ? '' : `<option value="${esc(x.id)}" data-called="${m}" ${a.to[j] === x.id ? 'selected' : ''}>${esc(called(m))}</option>`)).join('')}</select></label>`).join('')}
+      <button data-ed="delr" data-i="${i}" data-j="${k}" aria-label="Remove the ${esc(a.n)} Aura">Remove</button></div>`).join('');
+
   const unitHtml = (d: UnitDef, i: number) => `<fieldset class="unit"><legend>${esc(d.name)}</legend>
     <div class="row">${inp(`${i}.name`, 'Name', d.name, 'maxlength="32" class="wide"')}
       ${nums(`${i}.models`, 'Models', d.models, 1, LIMITS.models)}${nums(`${i}.quality`, 'Quality', d.quality, 2, 6)}
@@ -58,6 +66,7 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
     <div class="row">${inp(`${i}.rules`, 'Special rules, separated by commas', rulesText(d.rules), 'class="wide" placeholder="Hero, Fear(1)"')}
       <button data-ed="suggest" data-i="${i}">Suggest points: <span data-sug="${i}">${price(d)}</span></button></div>
     <p class="error" data-err="${i}.rules"></p>
+    ${auraHtml(d, i)}
     ${d.weapons.map((w, j) => `<div class="row weapon">${inp(`${i}.${j}.name`, 'Weapon', w.name, 'maxlength="32"')}
       ${nums(`${i}.${j}.range`, 'Range in inches, 0 for melee', w.range, 0, LIMITS.range)}${nums(`${i}.${j}.attacks`, 'Attacks', w.attacks, 1, LIMITS.attacks)}
       ${d.models > 1 ? nums(`${i}.${j}.count`, 'Carried by', w.count ?? d.models, 1, d.models) : ''}
@@ -65,6 +74,7 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
       <button data-ed="delw" data-i="${i}" data-j="${j}" aria-label="Remove ${esc(w.name)}">Remove</button></div>
       <p class="error" data-err="${i}.${j}.rules"></p>`).join('')}
     <div class="acts">${d.weapons.length < LIMITS.weapons ? `<button data-ed="addw" data-i="${i}">Add weapon</button>` : ''}
+      ${(d.auras?.length ?? 0) < LIMITS.auras ? `<button data-ed="addr" data-i="${i}">Add aura</button>` : ''}
       <button data-ed="dup" data-i="${i}">Duplicate unit</button><button data-ed="delu" data-i="${i}">Remove unit</button></div></fieldset>`;
 
   const sumHtml = () => `<b>${team.units.length} unit${team.units.length === 1 ? '' : 's'}, ${teamPoints(team)} pts</b>${teamWarnings(team).map(w => `<p class="warn">${esc(w)}</p>`).join('')}`;
@@ -91,8 +101,7 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
     const key = k[k.length - 1];
     if (key === 'armyRule') {
       if (t.value) team.armyRule = { n: t.value }; else delete team.armyRule;
-      team.units.forEach((d, i) => { el.querySelector(`[data-sug="${i}"]`)!.textContent = String(price(d)); });
-      return;
+      return reprice();
     }
     if (k.length === 1) { (team as any)[key] = t.value; return; }
     if (k[0] === 'spell') {
@@ -110,17 +119,26 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
       return;
     }
     const d = team.units[+k[0]];
+    if (k[1] === 'aura') {
+      const a = d.auras![+k[2]];
+      if (key === 'n') { a.n = t.value; return draw(); }
+      a.to = [...new Set([0, 1].map(j => el.querySelector<HTMLSelectElement>(`[data-f="${k[0]}.aura.${k[2]}.${j}"]`)!.value).filter(Boolean))];
+      return reprice();
+    }
     const obj: any = k.length === 3 ? d.weapons[+k[1]] : d;
     if (key === 'rules') {
       const r = parseRules(t.value, RULES, k.length === 3 ? 'weapon' : 'unit');
       obj.rules = r.rules;
       el.querySelector(`[data-err="${f}"]`)!.textContent = r.unknown.length
-        ? `Not supported here, so it will be ignored: ${r.unknown.join(', ')}` : '';
+        ? `Not supported here, so it will be ignored: ${r.unknown.join(', ')}${r.unknown.some(x => /\baura$/i.test(x)) ? '. Auras have their own button below.' : ''}` : '';
     } else if (key === 'mini' || key === 'paint') {
       if (t.value) obj[key] = t.value; else delete obj[key];
     } else if (key === 'name') {
       obj.name = t.value;
-      if (k.length === 2) t.closest('fieldset')!.querySelector('legend')!.textContent = t.value;
+      if (k.length === 2) {
+        t.closest('fieldset')!.querySelector('legend')!.textContent = t.value;
+        for (const o of el.querySelectorAll(`[data-called="${k[0]}"]`)) o.textContent = called(+k[0]);
+      }
     } else if (t.value !== '' && t.checkValidity()) obj[key] = Math.round(+t.value);
     el.querySelector(`[data-sug="${k[0]}"]`)!.textContent = String(price(d));
     el.querySelector('.sum')!.innerHTML = sumHtml();
@@ -157,6 +175,8 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
       case 'adds': (team.spells ??= []).push({ name: 'New spell', cost: 1, kind: 'hits', range: 18, targets: 1, hits: 2, rules: [], gives: '' }); break;
       case 'dels': team.spells!.splice(i, 1); if (!team.spells!.length) delete team.spells; break;
       case 'delw': d.weapons.splice(j, 1); break;
+      case 'addr': (d.auras ??= []).push({ n: Object.keys(AURAS).find(n => !d.auras!.some(a => a.n === n))!, to: [] }); break;
+      case 'delr': d.auras!.splice(j, 1); if (!d.auras!.length) delete d.auras; break;
       case 'suggest': d.points = price(d); break;
       case 'cancel': return ev.cancel();
       case 'save': {

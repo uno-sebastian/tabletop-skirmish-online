@@ -1,5 +1,5 @@
-import type { Rule, UnitDef, Weapon } from '../engine/types';
-import { ALIASES, has, val } from '../engine/rules';
+import type { Rule, Team, UnitDef, Weapon } from '../engine/types';
+import { ALIASES, AURAS, has, isMelee, isRanged, val, withArmyRule } from '../engine/rules';
 
 /**
  * Suggested points. OPR's own calculator isn't public, so this is a home-made
@@ -52,6 +52,17 @@ export function suggestPoints(d: UnitDef): number {
   const total = body * d.models + guns + (has(d, 'Hero') ? 10 : 0)
     + val(d, 'Caster') * 12 + (has(d, 'Spell Amplifier') ? 5 : 0) + (has(d, 'Mend') ? 10 : 0);
   return Math.max(5, Math.round(total / 5) * 5);
+}
+
+/** What a unit should cost in this team. The team's own rule and each aura are paid for by every unit that has them. */
+export function priceIn(team: Pick<Team, 'armyRule' | 'units'>, d: UnitDef): number {
+  const out = withArmyRule(team, d);
+  for (const x of team.units) for (const a of x.auras ?? []) {
+    if (x.id !== d.id && !a.to.includes(d.id)) continue;
+    const g = AURAS[a.n], r: Rule = g.v ? { n: g.n, v: g.v } : { n: g.n };
+    for (const to of g.on ? out.weapons.filter(g.on === 'melee' ? isMelee : isRanged) : [out]) if (g.v || !has(to, g.n)) to.rules.push(r);
+  }
+  return suggestPoints(out);
 }
 
 /** Parses "AP(1), Rending" against the known rules. Unknown names are reported, not kept. */

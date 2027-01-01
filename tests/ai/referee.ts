@@ -9,7 +9,7 @@ import { V } from '../helpers';
  */
 const radius = (u: Unit) => (u.def.tough >= 6 ? 0.98 : u.def.tough >= 3 ? 0.63 : 0.5);
 const gap = (a: Unit, b: Unit) => Math.min(...a.models.flatMap(m => b.models.map(n => Math.hypot(m.x - n.x, m.y - n.y)))) - radius(a) - radius(b);
-const has = (u: Unit, n: string) => u.def.rules.some(r => r.n === n);
+const has = (u: Unit, n: string) => [...u.def.rules, ...u.auras.filter(a => !a.on)].some(r => r.n === n);
 const E = 0.02;
 
 export function referee(before: GameState, a: Action, after: GameState) {
@@ -54,6 +54,7 @@ export function referee(before: GameState, a: Action, after: GameState) {
           const slowed = old.boons.some(b => b.n === 'Slow') && !has(u, 'Slow');
           max = V(`action.${a.action}`).move + (has(u, 'Fast') || old.boons.some(b => b.n === 'Fast') ? V('special.Fast')[k] : 0) - (has(u, 'Slow') ? V('special.Slow')[k] : 0);
           max += (has(u, 'Agile') || old.boons.some(b => b.n === 'Agile') ? V('army.Agile')[k] : 0) - (slowed ? V('special.Slow')[k] : 0);
+          max += (has(u, 'Rapid Advance') && a.action === 'advance' ? V('army.Rapid Advance').advance : 0) + (has(u, 'Rapid Rush') && a.action === 'rush' ? V('army.Rapid Rush').rush : 0);
           ok(!old.shaken, `${u.id} moved while Shaken`);
           const jumped = after.log.slice(-12).some(l => l.text === `${u.def.name} jumps`);
           ok(a.action === 'charge' || jumped || max >= d - E, `${u.id} moved ${d}`);

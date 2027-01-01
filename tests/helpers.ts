@@ -7,7 +7,7 @@ import { newGame, reduce } from '../src/engine/game';
 import { BUILTIN } from '../src/data/teams';
 import { riggedDice } from '../src/engine/rng';
 import { parseRules } from '../src/data/points';
-import { RULES, baseRadius } from '../src/engine/rules';
+import { RULES, baseRadius, shareAuras } from '../src/engine/rules';
 import { formation } from '../src/engine/geometry';
 import type { GameState, Player, Pt, Terrain, TerrainKind, UnitDef, Weapon } from '../src/engine/types';
 
@@ -30,7 +30,7 @@ export const diceLeft = () => riggedDice.length;
 export const weapon = (range: number, attacks: number, rules = '', name = 'W'): Weapon =>
   ({ name, range, attacks, rules: parseRules(rules, RULES, 'weapon').rules });
 
-export interface Spec { p: Player; at: Pt; q?: number; d?: number; tough?: number; n?: number; rules?: string; w?: Weapon[] }
+export interface Spec { p: Player; at: Pt; q?: number; d?: number; tough?: number; n?: number; rules?: string; w?: Weapon[]; auras?: UnitDef['auras'] }
 
 /** An empty board in round 1, player 0 to act. Unit ids are u0, u1, ... */
 export function scene(...specs: Spec[]): GameState {
@@ -39,13 +39,14 @@ export function scene(...specs: Spec[]): GameState {
   s.units = specs.map((x, i) => {
     const def: UnitDef = {
       id: `u${i}`, name: `U${i}`, quality: x.q ?? 4, defense: x.d ?? 4, tough: x.tough ?? 1, models: x.n ?? 1, points: 50,
-      rules: parseRules(x.rules ?? '', RULES, 'unit').rules, weapons: x.w ?? [weapon(24, 1), weapon(0, 1)],
+      rules: parseRules(x.rules ?? '', RULES, 'unit').rules, weapons: x.w ?? [weapon(24, 1), weapon(0, 1)], ...(x.auras ? { auras: x.auras } : {}),
     };
     return {
       id: `u${i}`, owner: x.p, def, status: 'board', activated: false, shaken: false, fatigued: false,
-      ambushRound: 0, spent: [], hurt: 0, moved: false, ran: false, tokens: 0, boons: [], models: formation(x.at, def.models, baseRadius(def)).map(m => ({ ...m, w: 0 })),
+      ambushRound: 0, spent: [], hurt: 0, moved: false, ran: false, tokens: 0, boons: [], auras: [], models: formation(x.at, def.models, baseRadius(def)).map(m => ({ ...m, w: 0 })),
     };
   });
+  shareAuras(s.units);
   return s;
 }
 
