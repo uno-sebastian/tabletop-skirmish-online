@@ -66,18 +66,19 @@ function context(s: GameState, u: Unit, target?: Unit, range = Infinity, fresh =
 
 /** Quick box test: could the segment pass within `r` of the piece at all? */
 const close = (p: Pt, q: Pt, t: Terrain, r: number) =>
-  Math.min(p.x, q.x) - r <= t.x + t.hw && Math.max(p.x, q.x) + r >= t.x - t.hw
-  && Math.min(p.y, q.y) - r <= t.y + t.hh && Math.max(p.y, q.y) + r >= t.y - t.hh;
+  (p.x < q.x ? p.x : q.x) - r <= t.x + t.hw && (p.x > q.x ? p.x : q.x) + r >= t.x - t.hw
+  && (p.y < q.y ? p.y : q.y) - r <= t.y + t.hh && (p.y > q.y ? p.y : q.y) + r >= t.y - t.hh;
 
 function segOk(c: Ctx, a: Pt, b: Pt): boolean {
   for (const o of c.offs) {
     const p = { x: a.x + o.x, y: a.y + o.y }, q = { x: b.x + o.x, y: b.y + o.y };
     if (!inBoard(q, c.r - EPS)) return false;
     for (const t of c.blocks) if (close(p, q, t, c.r) && segTerrain(p, q, t) < c.r - EPS) return false;
+    const x0 = p.x < q.x ? p.x : q.x, x1 = p.x < q.x ? q.x : p.x, y0 = p.y < q.y ? p.y : q.y, y1 = p.y < q.y ? q.y : p.y;
     for (const m of c.bodies) {
       // Most are nowhere near, which a box shows sooner.
       const d = m.d + EPS;
-      if (Math.min(p.x, q.x) - d > m.x || Math.max(p.x, q.x) + d < m.x || Math.min(p.y, q.y) - d > m.y || Math.max(p.y, q.y) + d < m.y) continue;
+      if (x0 - d > m.x || x1 + d < m.x || y0 - d > m.y || y1 + d < m.y) continue;
       if (segPt(p, q, m) < m.d) return false;
     }
   }
@@ -97,8 +98,13 @@ const pressed = (p: Pt, r: number, high: Terrain[]) => {
 /** Can the unit end up here? Passing by is easier: see `segOk`. */
 const restOk = (c: Ctx, to: Pt) => segOk(c, to, to) && !c.offs.some(o => pressed({ x: to.x + o.x, y: to.y + o.y }, c.r, c.high));
 
-const crosses = (c: Ctx, a: Pt, b: Pt, ts: Terrain[]) =>
-  ts.some(t => c.offs.some(o => segCrosses({ x: a.x + o.x, y: a.y + o.y }, { x: b.x + o.x, y: b.y + o.y }, t)));
+function crosses(c: Ctx, a: Pt, b: Pt, ts: Terrain[]): boolean {
+  for (const t of ts) {
+    if (!close(a, b, t, c.span)) continue;
+    for (const o of c.offs) if (segCrosses({ x: a.x + o.x, y: a.y + o.y }, { x: b.x + o.x, y: b.y + o.y }, t)) return true;
+  }
+  return false;
+}
 
 export const isDifficult = (t: Terrain) => t.kind === 'woods' || t.kind === 'rubble';
 
@@ -133,7 +139,9 @@ function climb(from: number, to: number, ladder: boolean, jump: boolean, out: { 
  */
 function vertical(c: Ctx, a: Pt, b: Pt, jump: boolean): { cost: number; skip: number; dice: number; fall: number } {
   // Most steps are nowhere near a platform.
-  if (!c.high.some(t => close(a, b, t, c.span))) return FLAT;
+  let some = false;
+  for (const t of c.high) if (close(a, b, t, c.span)) { some = true; break; }
+  if (!some) return FLAT;
   const out = { cost: 0, skip: Infinity, dice: 0, fall: 0 }, len = dist(a, b);
   for (const o of c.offs) {
     const p = { x: a.x + o.x, y: a.y + o.y }, q = { x: b.x + o.x, y: b.y + o.y };
@@ -241,17 +249,30 @@ class Heap {
  * The last few searches. The search doesn't depend on where the unit wants to go, so asking about many
  * spots, as the board does while the mouse moves, needs only one. The key holds everything it depends on.
  */
-const floods = new Map<string, readonly Node[]>();
-function flood(c: Ctx, start: Pt | Node[], pass: Pass, step: number): readonly Node[] {
+const floods = new Map<string, Search>();
+function searching(c: Ctx, start: Pt | Node[], pass: Pass, step: number): Search {
   const key = JSON.stringify([c, start instanceof Array ? start.map(n => [n.x, n.y, n.g]) : [start.x, start.y], pass, step]), old = floods.get(key);
   if (old) return old;
   if (floods.size >= 48) floods.clear();
-  const out = search(c, start, pass, step);
-  floods.set(key, out);
-  return out;
+  const made = search(c, start, pass, step);
+  floods.set(key, made);
+  return made;
+}
+/** Every spot within reach, the nearest first. */
+function flood(c: Ctx, start: Pt | Node[], pass: Pass, step: number): readonly Node[] {
+  const s = searching(c, start, pass, step);
+  while (s.more());
+  return s.out;
+}
+/** The same one at a time, so whoever stops early saves the rest of the search. */
+function* nearest(c: Ctx, start: Pt | Node[], pass: Pass, step: number) {
+  const s = searching(c, start, pass, step);
+  for (let i = 0; i < s.out.length || s.more(); i++) yield s.out[i];
 }
 
-function search(c: Ctx, start: Pt | Node[], pass: Pass, step: number): Node[] {
+/** A search that goes on as far as it is asked to. `more` adds the next nearest spot to `out`, and is false when there are none left. */
+interface Search { out: Node[]; more: () => boolean }
+function search(c: Ctx, start: Pt | Node[], pass: Pass, step: number): Search {
   const W = Math.round(BOARD / step) + 1;
   const best = new Float64Array(W * W).fill(Infinity);
   const done = new Uint8Array(W * W);
@@ -288,14 +309,18 @@ function search(c: Ctx, start: Pt | Node[], pass: Pass, step: number): Node[] {
     const si = Math.floor(root.x / step), sj = Math.floor(root.y / step);
     for (const i of [si, si + 1]) for (const j of [sj, sj + 1]) tryEdge(root, i, j);
   }
-  for (let n = heap.pop(); n; n = heap.pop()) {
-    const i = Math.round(n.x / step), j = Math.round(n.y / step), k = j * W + i;
-    if (done[k]) continue;
-    done[k] = 1;
-    out.push(n);
-    spread(n, i, j);
-  }
-  return out;
+  const more = () => {
+    for (let n = heap.pop(); n; n = heap.pop()) {
+      const i = Math.round(n.x / step), j = Math.round(n.y / step), k = j * W + i;
+      if (done[k]) continue;
+      done[k] = 1;
+      out.push(n);
+      spread(n, i, j);
+      return true;
+    }
+    return false;
+  };
+  return { out, more };
 }
 
 function flyNodes(c: Ctx, start: Pt, max: number, step: number): Node[] {
@@ -360,12 +385,18 @@ export function pathTo(s: GameState, u: Unit, to: Pt, max: number, jumps = true)
     // Neither grid always finds the shortest route, so try the coarse one too. Without it, spots
     // that `reach` offers an AI on the 1" grid could be refused here by a fraction of an inch.
     for (const step of [STEP, 1]) {
-      const near = flood(c, root, p, step)
-        .map(n => ({ n, g: n.g + spend(c, n, to, p.jump) }))
-        .filter(e => e.g <= (straight ? cost - EPS : p.max + EPS))
-        .sort((a, b) => a.g - b.g);
-      const hit = near.find(e => ok(e.n));
-      if (hit) return describe(s, u, c, { ...to, g: hit.g, prev: hit.n }, p.jump);
+      const cap = straight ? cost - EPS : p.max + EPS;
+      let hit: Node | null = null;
+      for (const n of nearest(c, root, p, step)) {
+        // The rest can only be longer, unless a jump shortens it.
+        if (hit && n.g >= hit.g) { if (p.jump) continue; break; }
+        // The least it could cost, before looking at heights, which takes longer.
+        const least = n.g + Math.max(0, dist(n, to) - (p.jump ? MAX_JUMP : 0));
+        if (least > cap || (hit && least >= hit.g)) continue;
+        const g = n.g + spend(c, n, to, p.jump);
+        if (g <= cap && (!hit || g < hit.g) && ok(n)) hit = { ...to, g, prev: n };
+      }
+      if (hit) return describe(s, u, c, hit, p.jump);
     }
     if (straight) return describe(s, u, c, straight, p.jump);
   }
@@ -381,7 +412,7 @@ function touch(c: Ctx, target: Unit, n: Pt, door = false): Pt & { d: number; up:
   let best = { d: Infinity, x: n.x, y: n.y }, pair: [Pt, Pt] | null = null;
   for (const o of c.offs) for (const m of target.models) {
     const ax = n.x + o.x, ay = n.y + o.y;
-    const full = Math.hypot(m.x - ax, m.y - ay), d = Math.max(0, full - rr - CONTACT);
+    const full = Math.sqrt((m.x - ax) ** 2 + (m.y - ay) ** 2), d = Math.max(0, full - rr - CONTACT);
     if (d < best.d) { best = { d, x: n.x + ((m.x - ax) / full) * d, y: n.y + ((m.y - ay) / full) * d }; pair = [o, m]; }
   }
   if (!c.high.length || !pair || door) return { ...best, up: 0 };
@@ -458,7 +489,7 @@ function chargeTo(s: GameState, u: Unit, target: Unit, max: number, jumps: boole
     if (direct && direct.g <= dist(root, direct) + EPS) return describe(s, u, c, direct, p.jump);
     if (!direct && !p.jump && !hope(p.max, ok)) continue;
     let best = direct;
-    for (const n of flood(c, root, p, STEP)) {
+    for (const n of nearest(c, root, p, STEP)) {
       // They come nearest first, so the rest can only be longer.
       if (best && n.g >= best.g) break;
       if (contact(n).d > 1.5) continue;
@@ -579,7 +610,7 @@ export function access(s: GameState, u: Unit, i: number, max: number): Access | 
       const p = describe(s, e.one, e.c, n);
       u.models.forEach((_, k) => ways[k].push({ x: d.x, y: d.y, g: n.g + dist(n, d), floor: d.floor, lane: [...outward(s, u, k, e, p), { x: d.x, y: d.y, h: d.floor * LEVEL }], difficult: p.difficult, dangerous: p.dangerous }));
     }
-  } else u.models.forEach((m, k) => {
+  } else for (const [k, m] of u.models.entries()) {
     const level = levelAt(m, s.terrain);
     // Down through the hatch.
     if (level === t.h && ptInside(m, t)) ways[k].push({ x: m.x, y: m.y, g: LEVEL, floor: floorsOf(t) - 1, lane: [{ x: m.x, y: m.y }, { x: m.x, y: m.y, h: (floorsOf(t) - 1) * LEVEL }], ...clean });
@@ -589,7 +620,9 @@ export function access(s: GameState, u: Unit, i: number, max: number): Access | 
       const p = pathTo(s, alone(u, m), out, max, false);
       if (p) ways[k].push({ x: d.x, y: d.y, g: p.len + dist(out, d), floor: d.floor, lane: [...p.pts, { x: d.x, y: d.y, h: d.floor * LEVEL }], difficult: p.difficult, dangerous: p.dangerous });
     }
-  });
+    // They go in together or not at all, so the others needn't look.
+    if (!ways[k].length) return null;
+  }
   return ways.every(w => w.length) ? { i, max, slow, ways } : null;
 }
 /** The way to these spots on a floor. Every model walks there by itself, and the one with the longest way decides. */
