@@ -13,7 +13,7 @@ const UNIT_MULT: Record<string, number> = {
   Strider: 1.05, Ambush: 1.08, Scout: 1.08, Immobile: 0.65,
   Agile: 1.06, Bravery: 1.05, Dodge: 1.08, Evasive: 1.3, Exposed: 0.8, Fortified: 1.12, 'Hit & Run': 1.1,
   'Hit & Run Fighter': 1.05, 'Hit & Run Shooter': 1.08, Infiltrate: 1.15, 'Melee Evasion': 1.1, 'No Retreat': 1.08,
-  Protected: 1.15, Quick: 1.08, 'Rapid Advance': 1.1, 'Rapid Rush': 1.06, 'Repel Ambushers': 1.03, Screened: 1.1,
+  Protected: 1.15, Quick: 1.08, 'Rapid Advance': 1.1, 'Rapid Rush': 1.06, 'Repel Ambushers': 1.03, Screened: 1.1, 'Ranged Shrouding': 1.06, 'Melee Shrouding': 1.03, Shrouded: 1.08,
   Shielded: 1.25, 'Spell Resistance': 1.17, Steadfast: 1.06, Valiant: 1.04, Wavering: 0.95,
 };
 

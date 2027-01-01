@@ -1,5 +1,5 @@
 import { BOARD, ZONE, other, type GameState, type Player, type Pt, type Terrain, type Unit } from './types';
-import { baseRadius, unitHas } from './rules';
+import { baseRadius, rangeOn, unitHas } from './rules';
 import { crossing, dist, formation, gap, inBoard, levelAt, ptInside, segCrosses, segPt, segTerrain } from './geometry';
 import { solids } from './terrain';
 import { LEVEL, MAX_CLIMB, STAIR, TOO_BIG, doorsOf, enterable, flight, floorsOf, hasLadder, openingsOf, roomOf, stairsOf, WINDING, type Door, type Opening } from './buildings';
@@ -383,8 +383,10 @@ function touch(c: Ctx, target: Unit, n: Pt, door = false): Pt & { d: number; up:
 /**
  * Shortest route that ends in base contact with the target. The AIs never jump, so they skip looking for it. A unit in a building
  * is charged on its own floor if there is room beside it, and otherwise at a door, on the stairs, or through the hatch in the roof.
+ * `max` is the charger's own move, before any Shrouding of the target.
  */
 export function chargePath(s: GameState, u: Unit, target: Unit, max: number, jumps = true): Path | null {
+  max = rangeOn(max, target, true);
   if (gap(u, target) > max + (jumps ? MAX_JUMP : 0)) return null;
   if (target.inside === undefined) {
     if (u.inside === undefined) return chargeTo(s, u, target, max, jumps);

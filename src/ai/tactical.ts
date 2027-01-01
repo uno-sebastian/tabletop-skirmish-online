@@ -1,5 +1,5 @@
 import { BOARD, ROUNDS, ZONE, type Action, type GameState, type Player, type Pt, type Spell, type Unit } from '../engine/types';
-import { BOONS, ambusher, has, isRanged, moveOf, totalWounds, unitHas, woundsLeft } from '../engine/rules';
+import { BOONS, ambusher, has, isRanged, moveOf, rangeOn, totalWounds, unitHas, woundsLeft } from '../engine/rules';
 import { dist, gap, gapTo, ptInside } from '../engine/geometry';
 import { enterable, floorsOf, roomOf } from '../engine/buildings';
 import { canDeploy, canPlaceObjective, chargePath, access, berths, depth, foesOf, inMines, reach, settleIn, type Node, type Path } from '../engine/movement';
@@ -82,7 +82,7 @@ function standValue(s: GameState, u: Unit, gun: boolean, k: Weights): number {
   for (const f of foesOf(s, u)) {
     const g = gap(u, f);
     if (!gun) v += Math.max(0, 6 - g / 5);
-    else if (g < moveOf(f, 'charge') && !f.shaken) v -= Math.min(8, worth(u, meleeOut(s, f, u, true)) * k.fear);
+    else if (g < rangeOn(moveOf(f, 'charge'), u, true) && !f.shaken) v -= Math.min(8, worth(u, meleeOut(s, f, u, true)) * k.fear);
   }
   return v;
 }
@@ -148,7 +148,7 @@ function bestActivation(s: GameState, u: Unit, k: Weights, floor: number, all: O
   const max = moveOf(u, 'charge');
   const charges: { t: Unit; score: number }[] = [];
   for (const t of foesOf(s, u)) {
-    if (gap(u, t) > max) continue;
+    if (gap(u, t) > rangeOn(max, t, true)) continue;
     const out = meleeOut(s, u, t, true);
     if (out <= 0) continue;
     const left = Math.max(0, 1 - out / woundsLeft(t));

@@ -1,5 +1,5 @@
 import type { GameState, Pt, Rule, Spell, Unit, Weapon, Wild } from './types';
-import { atHalf, baseRadius, closeHunter, has, isRanged, unitHas, useBoons, val } from './rules';
+import { atHalf, baseRadius, closeHunter, has, isRanged, rangeOn, unitHas, useBoons, val } from './rules';
 import { baseInside, dist, gap, ptInside, visiblePoints } from './geometry';
 import { d6, roll } from './rng';
 import { edge } from './challenge';
@@ -13,9 +13,9 @@ export const carriers = (u: Unit, w: Weapon) => Math.min(w.count ?? u.def.models
 /** Carriers in range and line of sight of the target. */
 export function shooters(s: GameState, u: Unit, w: Weapon, t: Unit, hold: boolean): number {
   const rr = baseRadius(u.def) + baseRadius(t.def);
-  const blind = hold && has(w, 'Indirect');
+  const blind = hold && has(w, 'Indirect'), range = rangeOn(w.range, t);
   return u.models.slice(0, carriers(u, w)).filter(m =>
-    t.models.some(n => dist(m, n) - rr <= w.range
+    t.models.some(n => dist(m, n) - rr <= range
       && (blind || visiblePoints(m, n, baseRadius(t.def), s.terrain, u, t) > 0))).length;
 }
 
