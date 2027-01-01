@@ -80,9 +80,20 @@ Even with everything on, Official stays weaker than Tactical.
 
 ## Speed
 
-The slowest move is 285 ms (Aggressive), and 97 to 216 ms for the others, on a desktop with nothing else running: 55 single games, measured on
-31 December 2026 in a real build. Running the source with `tsx` is slower, because it adds work of its own. The worst are Mire Brood's large,
-fast units looking for a way to charge, as nearly all of the time is route finding. `npm run sim` reports 3 to 4 times that, because it plays 8 games at once.
+Slowest move in 54 games of each AI against itself, seeds 1 and 2, timed again alone in a bundled build on 1 January 2027:
+
+| AI | Before | Now |
+| --- | --- | --- |
+| Official | 239 ms | 295 ms |
+| Tactical | 471 ms | 348 ms |
+| Easy | 792 ms | 670 ms |
+| Cautious | 511 ms | 486 ms |
+| Aggressive | 628 ms | 368 ms |
+
+"Before" played other games, without walking round buildings. In the same positions with the same routes, 12 of the slowest moves went from 401 to 226 ms
+on average, because route searches now stop once they have the answer. Most moves are far below the aim of 300 ms, but in a few positions it is still
+missed. Nearly all of the time is route finding for Mire Brood's large, fast units, on maps with many buildings. Easy is worst because it weighs up every
+unit before it makes a mistake. `npm run sim` reports 3 to 4 times these times, because it plays 8 games at once.
 
 ## Measuring
 

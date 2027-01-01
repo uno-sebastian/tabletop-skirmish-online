@@ -1,9 +1,11 @@
 import { describe, expect } from 'vitest';
-import { reduce } from '../../src/engine/game';
+import { newGame, reduce } from '../../src/engine/game';
+import { MAPS } from '../../src/engine/maps';
+import { BUILTIN } from '../../src/data/teams';
 import { FLAG, canPlaceObjective, canStand, chargePath, pathTo, reach } from '../../src/engine/movement';
 import { MAX_CLIMB } from '../../src/engine/buildings';
 import { container, landmark } from '../../src/engine/terrain';
-import { levelAt } from '../../src/engine/geometry';
+import { formation, levelAt } from '../../src/engine/geometry';
 import { baseRadius } from '../../src/engine/rules';
 import { V, diceLeft, rig, rule, scene, shoot, slab, wounds, type Spec } from '../helpers';
 import type { GameState, Pt, Terrain } from '../../src/engine/types';
@@ -122,6 +124,32 @@ describe('climbing', () => {
   rule('house.climb', 'walking round is used when shorter', () => {
     const s = on({ x: 20, y: 10 }, [deck(20, 14, 1.5, 2, tall)]);
     expect(len(s, { x: 20, y: 17 }, 12)!).toBeLessThan(7 + tall);
+  });
+  rule('house.climb', 'walking round is used when shorter, also by a unit that could go over the top', () => {
+    const to = { x: 21.5, y: 17.5 };
+    for (const t of [deck(20, 14, 2, 2, low), deck(20, 14, 2, 2, tall)]) for (const max of [12, 16, 24]) {
+      const s = on({ x: 20, y: 11 }, [t], { tough: 1 }), foe = scene({ p: 0, at: { x: 20, y: 11 } }, { p: 1, at: { x: to.x, y: to.y + 1.2 } });
+      foe.terrain = [t];
+      // Round the corner it is under 9 inches. Straight over the top costs the climb as well.
+      expect(len(s, to, max)!).toBeLessThan(9);
+      expect(reach(s, s.units[0], max).find(n => n.x === to.x && n.y === to.y)!.g).toBeLessThan(9);
+      expect(chargePath(foe, foe.units[0], foe.units[1], max)!.len).toBeLessThan(9);
+    }
+  });
+  rule('house.climb', 'no spot on any map is farther by the route shown than by the one that was found first', () => {
+    for (const map of MAPS) for (const at of [{ x: 12, y: 10 }, { x: 24, y: 24 }, { x: 35, y: 30 }]) {
+      const s = newGame([BUILTIN[0], BUILTIN[1]], ['A', 'B'], 7, null, map.id), u = s.units.find(x => x.def.models > 1)!;
+      s.units = [u];
+      u.status = 'board';
+      u.models = formation(at, u.def.models, baseRadius(u.def)).map(m => ({ ...m, w: 0 }));
+      if (!canStand(s, u, at)) continue;
+      for (const n of reach(s, u, 12, 'clear').filter((_, i) => i % 41 === 0)) {
+        const p = pathTo(s, u, n, 12)!;
+        expect(p.len).toBeLessThanOrEqual(n.g + 1e-6);
+        // More movement than it needs doesn't send it another way.
+        expect(pathTo(s, u, n, 16)!.len).toBeLessThanOrEqual(p.len + 1e-6);
+      }
+    }
   });
   rule('house.climb', 'charging someone above costs the climb', () => {
     const s = scene({ p: 0, at: { x: 20, y: 10 } }, { p: 1, at: { x: 20, y: 16 } });
