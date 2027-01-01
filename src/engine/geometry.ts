@@ -2,14 +2,17 @@ import { BOARD, type Pt, type Terrain, type Unit } from './types';
 import { baseRadius } from './rules';
 import { wallsOf } from './terrain';
 
-export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
+/** Length of a vector. `Math.hypot` is several times slower, and browsers may round it differently. */
+const len = (x: number, y: number) => Math.sqrt(x * x + y * y);
+
+export const dist = (a: Pt, b: Pt) => len(a.x - b.x, a.y - b.y);
 
 /** Distance from point p to segment ab. */
 export function segPt(a: Pt, b: Pt, p: Pt): number {
   const dx = b.x - a.x, dy = b.y - a.y;
   const l2 = dx * dx + dy * dy;
   const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-  return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+  return len(a.x + t * dx - p.x, a.y + t * dy - p.y);
 }
 
 export function ptInside(p: Pt, t: Terrain): boolean {
@@ -49,7 +52,7 @@ export const segCrosses = (a: Pt, b: Pt, t: Terrain) =>
   t.round ? segPt(a, b, t) <= t.hw : segCrossesRect(a, b, t);
 
 const ptRect = (p: Pt, t: Terrain) =>
-  Math.hypot(Math.max(0, Math.abs(p.x - t.x) - t.hw), Math.max(0, Math.abs(p.y - t.y) - t.hh));
+  len(Math.max(0, Math.abs(p.x - t.x) - t.hw), Math.max(0, Math.abs(p.y - t.y) - t.hh));
 
 /** Clearance between a segment and a terrain piece. */
 export function segTerrain(a: Pt, b: Pt, t: Terrain): number {
