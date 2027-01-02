@@ -70,7 +70,7 @@ test('your own spell is told while you may already act, and your next step puts 
   await meet(page, { '0-0': [24, 30, 6], '0-1': [28, 30], '1-0': [24, 14] }, [6], 0, 'hotseat');
   await tap(page, 24, 30);
   await hold(page);
-  await page.locator('[data-act=spell]:not([disabled])').first().click();
+  await page.locator('[data-act=spell]:not([data-why])').first().click();
   if (await page.locator('[data-act=pick][aria-pressed=true]').count() === 0) await page.locator('[data-act=pick]').first().click();
   await page.locator('[data-act=cast]').click();
   await expect(card(page)).toContainText('It works!');

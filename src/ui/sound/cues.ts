@@ -91,6 +91,9 @@ const POWERS: [RegExp, Sound][] = [
 /** The words of a spell, before anybody knows whether it works. */
 export const castSound = (x: Spell | undefined): Sound => (x?.kind === 'bless' ? 'cast.gift' : 'cast.harm');
 
+/** Somebody is thinking of casting it. */
+export const museSound = (x: Spell): Sound => (x.kind === 'bless' ? 'muse.gift' : 'muse.harm');
+
 /**
  * What one line of the log sounds like, once its dice have landed. `attack` is the attack that it belongs to.
  * With `fought`, the dice have already fought it out in the tray, with the noise that goes with it.
@@ -115,10 +118,11 @@ export function cuesOf(l: LogEntry, s: GameState, attack: Attack | null, fought 
   return own ? some(own.sound, dice.length || 1) : [];
 }
 
-/** What the music should be for: `fight` is the one being played out, and apart from that, players may be choosing targets or whether to strike back. */
-export function sceneOf(s: GameState, fight: { melee: boolean } | null): Scene {
+/** What the music should be for: `fight` is the one being played out, and `spell` says that one is being cast, rolled for or told. Apart from that, players may be choosing targets, or whether to strike back or to resist. */
+export function sceneOf(s: GameState, fight: { melee: boolean } | null, spell = false): Scene {
   if (s.phase === 'over') return 'calm';
   if (fight) return fight.melee ? 'melee' : 'ranged';
   if (s.pending[0]?.t === 'strikeBack') return 'melee';
+  if (spell || s.pending[0]?.t === 'dispel') return 'magic';
   return !s.pending.length && s.active?.stage === 'shoot' ? 'ranged' : 'calm';
 }

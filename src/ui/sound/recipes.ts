@@ -6,7 +6,7 @@ import { clipOf } from './clip';
 export type Sound =
   | `die.${Surface | 'felt' | 'die'}` | `step.${Surface}` | `thonk.${Surface}` | `topple.${Surface}` | 'slup'
   | `swing.${Blade}` | `gun.${Gun}` | 'slice' | 'shatter' | 'parry' | 'ricochet' | 'ignore'
-  | `spell.${Element}.${0 | 1}` | `bless.${0 | 1}` | `curse.${0 | 1}` | 'fizzle' | 'mend' | `cast.${'harm' | 'gift'}`
+  | `spell.${Element}.${0 | 1}` | `bless.${0 | 1}` | `curse.${0 | 1}` | 'fizzle' | 'mend' | `cast.${'harm' | 'gift'}` | `muse.${'harm' | 'gift'}`
   | 'ward' | 'surge' | 'wild' | 'resolve' | 'falter' | 'grim' | 'counter' | 'dash' | 'emerge'
   | `whoosh.${'melee' | 'ranged' | 'won' | 'lost' | 'start'}` | `wreck.${'cut' | 'break'}` | 'scream' | 'select'
   | 'jump' | `climb.${'wood' | 'metal'}`
@@ -329,6 +329,18 @@ export const RECIPES: Record<Sound, Recipe> = {
     k.ring(784, BELL, { at: 0.05, a: 0.03, dur: 0.9, g: 0.09 });
   },
 
+  // Somebody is only thinking of a spell: a breath of the sounds above, without their swell.
+  'muse.harm': k => {
+    for (const f of [82, 123]) k.tone({ f, a: 0.22, dur: 0.85, g: 0.15, type: 'sawtooth', cut: 520 });
+    k.hiss({ f: 420, to: 1100, q: 3, a: 0.3, dur: 0.75, g: 0.16 });
+    k.ring(311, BELL, { at: 0.08, a: 0.04, dur: 0.7, g: 0.06 });
+  },
+  'muse.gift': k => {
+    for (const f of [262, 393]) k.tone({ f, a: 0.22, dur: 0.85, g: 0.11, type: 'triangle' });
+    k.hiss({ f: 2200, to: 4200, q: 4, a: 0.3, dur: 0.75, g: 0.1 });
+    k.ring(784, BELL, { at: 0.08, a: 0.04, dur: 0.7, g: 0.06 });
+  },
+
   /** A shield of tokens goes up against a spell. */
   ward: k => { k.ring(k.vary(392, 0.02), GLASS, { a: 0.03, dur: 0.8, g: 0.24 }); k.tone({ f: 196, to: 147, a: 0.05, dur: 0.5, g: 0.28 }); k.hiss({ f: 1500, to: 700, q: 3, dur: 0.25, g: 0.25 }); },
   /** More tokens go into one. */
@@ -426,4 +438,4 @@ export const LEVEL: Partial<Record<Sound, number>> = {
 };
 
 /** How much of a sound comes back from the walls of the room. Anything else gets a little. */
-export const echo = (s: Sound) => (/^(turn|boom|whoosh|wreck|triumph|loss|bless|curse|spell|cast|crash)/.test(s) ? 0.4 : /^(gun|parry|ricochet|ignore|mend|ward|surge|wild|resolve|falter|grim|counter|dash|emerge)/.test(s) ? 0.2 : /^(hum|cry|slup|select)/.test(s) ? 0.04 : 0.07);
+export const echo = (s: Sound) => (/^(turn|boom|whoosh|wreck|triumph|loss|bless|curse|spell|cast|muse|crash)/.test(s) ? 0.4 : /^(gun|parry|ricochet|ignore|mend|ward|surge|wild|resolve|falter|grim|counter|dash|emerge)/.test(s) ? 0.2 : /^(hum|cry|slup|select)/.test(s) ? 0.04 : 0.07);

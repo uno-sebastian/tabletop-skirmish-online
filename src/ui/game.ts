@@ -1,16 +1,16 @@
 import {
   BOARD, ROUNDS, other,
-  type Action, type ActionKind, type GameState, type LogEntry, type Player, type Pt, type Unit,
+  type Action, type ActionKind, type GameState, type LogEntry, type Player, type Pt, type Spell, type Unit,
 } from '../engine/types';
 import { untouched, zoneText } from '../engine/layouts';
-import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
+import { ambusher, baseRadius, has, isMelee, isRanged, unitHas, val } from '../engine/rules';
 import { dist, gap, gapTo, inBoard, levelAt, ptInside, segTerrain, visiblePoints } from '../engine/geometry';
 import { heightOf, infoOf, nameOf } from '../engine/terrain';
-import { access, bays, berths, canDeploy, canPlaceObjective, hasRoom, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, type Access, type Path } from '../engine/movement';
+import { access, arrived, bays, berths, canDeploy, canPlaceObjective, hasRoom, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, standing, type Access, type Path } from '../engine/movement';
 import { edge } from '../engine/challenge';
 import { doorsOf, enterable, floorAtHeight, floorsOf, openingsOf, type Door } from '../engine/buildings';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
-import { BLINK, MARKERS, RuleError, actor, arranging, canNudge, counting, freeMoves, fresh, nudgeMax, mayDo, placeable, score } from '../engine/game';
+import { BLINK, MARKERS, RuleError, actor, arranging, canNudge, counting, freeMoves, fresh, hasShot, moveLeft, nudgeMax, mayCast, mayDo, placeable, score, whyNot } from '../engine/game';
 import { MOST_WORDS, cleanWords, type Live, type Look, type Plan } from '../net/live';
 import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
@@ -25,17 +25,18 @@ import { purse, unitLabel } from './label';
 import { cryHtml, ponderHtml, type Cry, type Ponder } from './ponder';
 import { fleeTime } from './table/flee';
 import { wreckTime, type How } from './table/wreck';
-import { attackOf, castSound, cuesOf, sceneOf, type Attack } from './sound/cues';
+import { attackOf, castSound, cuesOf, museSound, sceneOf, type Attack } from './sound/cues';
 import { peekCard, spellCard, spellText, unitCard } from './cards';
 import { clash, duel, fallen, fate, journey, moved, newLines, part, screams, why, type Clash, type Fall } from './rolls';
 import { ROWS, deal, featsOf, readingTime, viewOf, type Feat, type Sign, type View } from './feats';
 import { clashHtml, clashTime, ending, fallHtml, fallTime, featHtml, finaleHtml, introHtml, roundHtml, roundTime } from './pomp';
 import { explaining, openAt } from './glossary';
+import { tintOf } from './table/magic';
 import { MOST, Stage, type Cast, type Mood } from './table/stage';
 import { MARK, OBJECTIVE, TICK, Table, type Climb, type Fight, type Marks, type Ring, type Tape } from './table/table';
 import { DiceTray } from './table/dice';
 import type { Mic, Voice } from '../net/voice';
-import { canCast, castNeed, mendable, spare, spellTargets } from '../engine/spells';
+import { canCast, castNeed, mendable, spare, spellTargets, tried } from '../engine/spells';
 
 export interface Session {
   mode: 'hotseat' | 'ai' | 'host' | 'guest';
@@ -78,6 +79,12 @@ interface Storey { unit: string; b: number; f: number; until: number }
 const REMEMBER = 4000;
 /** How close to a building a unit must be to be offered its ladder, and how far it is moved aside to fit on another floor, in inches. */
 const BESIDE = 1, ASIDE = 1;
+/** How long a gray button says why it is gray, in milliseconds. */
+const EXCUSE = 2500;
+/** A button that can't be used now if there is a `why`. It can still be pressed, and then says so. */
+const grayed = (why: string) => (why ? `aria-disabled="true" data-why="${esc(why)}"` : '');
+/** Inches for a button, rounded down so that it never promises too much. */
+const inches = (n: number) => `${Math.floor(n * 10 + 1e-6) / 10}"`;
 /** Two clicks this close together, in milliseconds, are a double click. */
 const DOUBLE = 450;
 /** With dice off, the time between the sounds of two log lines, in seconds, and how many are heard. */
@@ -119,6 +126,8 @@ const NOTE = 6000, NOTE_CHAR = 60, NOTES = 3;
 const TALK = 100;
 /** Height at the foot of the page that is kept for the choices when the whole table is shown, in pixels. */
 const DOCK = 170;
+/** A player who looks through the spells is heard only this often, in milliseconds. */
+const MUSE = 700;
 /** How often the other player is told where the unit in this player's hand is, in milliseconds. */
 const TELL = 66;
 
@@ -220,12 +229,14 @@ export class GameView {
       <div class="banner" aria-hidden="true" hidden></div>
       <p class="turn" role="status" hidden></p>
       <div class="tip" hidden></div>
+      <div class="excuse" role="status" data-plain hidden></div>
       <aside class="peek" aria-label="Unit details" hidden></aside>
     </div>`;
     const o = { signal: this.abort.signal };
     // Messages that lie on top of everything stay clear of the choices, see `--dock` in the styles.
     this.dockSize.observe(this.q('.dock'));
     root.addEventListener('click', e => this.onButton(e), o);
+    root.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') this.excuse((e.target as Element).closest<HTMLElement>('[data-why]')); }, o);
     root.querySelector('.say')!.addEventListener('submit', e => { e.preventDefault(); this.say(); }, o);
     root.querySelector('.feat')!.addEventListener('click', () => { if (this.card?.timed) this.untell(); }, o);
     // Buttons that stand for a unit show its card too, by mouse or by keyboard.
@@ -397,7 +408,7 @@ export class GameView {
     const s = this.s, u = this.unit(r.unit), foe = this.unit(r.at[0] ?? null);
     let path: Path | null = null;
     if (u && r.act && r.to && s.phase === 'play' && !s.active && !s.pending.length && u.status === 'board' && u.owner === actor(s))
-      path = r.act !== 'charge' ? r.into === undefined ? pathTo(s, u, r.to, moveOf(u, r.act)) : enterPath(s, u, r.into, moveOf(u, r.act), r.floor, r.to) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveOf(u, 'charge')) : null;
+      path = r.act !== 'charge' ? r.into === undefined ? pathTo(s, u, r.to, moveLeft(s, u, r.act)) : enterPath(s, u, r.into, moveLeft(s, u, r.act), r.floor, r.to) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveLeft(s, u, 'charge')) : null;
     this.traced = { key, path };
     return path;
   }
@@ -429,6 +440,7 @@ export class GameView {
       k: 'plan', seq: s.seq, unit: flag ? null : h?.unit ?? s.pending[0]?.unit ?? this.sel, to: h?.to ?? g?.to ?? null, held: !!h, bad: !!h?.bad,
       act: a?.t === 'activate' && a.action !== 'hold' ? a.action : null, at: a?.t === 'activate' && a.action === 'charge' ? [a.target] : this.picks,
       ...((a?.t === 'activate' || a?.t === 'deploy') && 'into' in a && a.into !== undefined ? { into: a.into, ...(a.floor ? { floor: a.floor } : {}) } : {}),
+      ...(this.spell >= 0 && this.caster() ? { spell: this.spell } : {}),
     };
     const text = JSON.stringify(plan), wait = this.toldAt + TELL - performance.now();
     if (text === this.told) return;
@@ -615,8 +627,12 @@ export class GameView {
       const was = this.shown, feats = featsOf(was, next), theirs = (f: Feat) => this.ses.me !== null && f.p !== this.ses.me;
       // What players have just chosen to do is no news to them. Units still off the table are told of once they stand on it.
       const news = feats.filter(f => f.by.status === 'board' && (!f.chosen || theirs(f))), late = feats.filter(f => f.by.status !== 'board' && theirs(f));
-      this.plead(next, show);
+      // It may have to walk to where it casts first.
+      const walks = show && (next.start?.used ?? 0) > (was.start?.used ?? 0);
+      if (!walks) this.plead(next, show);
       if (show) await this.perform(next, gone, news, late);
+      if (gone.aborted) return;
+      if (walks) this.plead(next, show);
       const falls = fallen(this.shown, next), ends = falls.map(f => ({ ...f, how: fate(this.shown, next, f) })), plan = this.planned() ?? this.foreseen(next);
       let quiet: Promise<void> | null = null;
       if (!show) {
@@ -747,7 +763,7 @@ export class GameView {
       this.tell(views, true);
       const [{ feat }] = views;
       let attack: Attack | null = null, at = 0;
-      if (feat.kind === 'spell') { speaker.play(castSound(feat.spell)); at = SPOKEN; }
+      if (feat.kind === 'spell') { if (was.pending[0]?.t !== 'dispel') this.incant(feat.by, feat.spell); else speaker.play(castSound(feat.spell)); at = SPOKEN; }
       for (const l of views.flatMap(v => v.feat.lines)) {
         attack = attackOf(l, was) ?? attack;
         const list = cuesOf(l, was, attack);
@@ -764,13 +780,22 @@ export class GameView {
       this.rest();
     });
   }
+  /**
+   * A spell is cast, for all to see and hear, whether or not it will work. `there` is the camera on its way to the Caster. The other
+   * side's burst waits for it, because it may begin out of view. The player's own answers the click at once.
+   */
+  private incant(by: Unit, x: Spell | undefined, there: Promise<void> | null = null) {
+    speaker.play(castSound(x));
+    const burst = () => { if (x && !this.abort.signal.aborted) this.table?.cast(by.id, tintOf(x)); };
+    if (there && this.ses.me !== null && by.owner !== this.ses.me) void there.then(burst); else burst();
+  }
   /** A spell waits for someone to resist it. The table shows whom it is for, see `marks`. */
   private plead(next: GameState, show: boolean) {
     const p = next.pending[0];
     if (p?.t !== 'dispel' || this.shown.pending[0]?.t === 'dispel') return;
     const u = this.unit(p.unit);
-    if (u) speaker.play(castSound(next.spells[u.owner][p.spell]));
-    if (show) void this.table!.lookAt([p.unit, ...p.targets], this.clearing());
+    const there = show ? this.table!.lookAt([p.unit, ...p.targets], this.clearing()) : null;
+    if (u) this.incant(u, next.spells[u.owner][p.spell], there);
   }
   /** Leaves the losses in view for a moment, then gives the player their camera back once the fight is over. */
   private async aftermath(next: GameState, gone: AbortSignal) {
@@ -804,8 +829,13 @@ export class GameView {
 
   /** The player has chosen to hold, but not confirmed it yet. */
   private get holding() { const a = this.ghost?.action; return a?.t === 'activate' && a.action === 'hold'; }
-  /** What is planned on the table. Holding changes nothing there. */
-  private get move() { return this.holding ? null : this.ghost; }
+  /** What is planned on the table. Holding, or going no further, changes nothing there. */
+  private get move() { const g = this.ghost; return g?.action.t === 'activate' && !g.path ? null : g; }
+  /** The way that is planned for an Advance or a Rush. A spell can be cast at the end of it, and then the unit may go on from there. */
+  private get trip(): { path: Path; as: 'advance' | 'rush'; to: Pt; into?: number; floor?: number } | null {
+    const g = this.ghost, a = g?.action;
+    return g?.path && a?.t === 'activate' && (a.action === 'advance' || a.action === 'rush') ? { path: g.path, as: a.action, to: a.to, ...(a.into === undefined ? {} : { into: a.into, ...(a.floor ? { floor: a.floor } : {}) }) } : null;
+  }
   /** The move that the player has just confirmed, if it is one along a path. */
   private planned() { const g = this.ghost; return g?.path && g.action.t === 'activate' ? { unit: g.action.unit, path: g.path } : null; }
 
@@ -850,9 +880,10 @@ export class GameView {
       if (gone.aborted) return;
       if (f.kind === 'spell') {
         this.tell([viewOf(f, 0)], false);
-        if (was.pending[0]?.t !== 'dispel') speaker.play(castSound(f.spell));
       }
-      await table.lookAt([f.by.id, ...f.on.map(u => u.id)], this.clearing());
+      const there = table.lookAt([f.by.id, ...f.on.map(u => u.id)], this.clearing());
+      if (f.kind === 'spell' && was.pending[0]?.t !== 'dispel') this.incant(f.by, f.spell, there);
+      await there;
       if (!gone.aborted && f.kind === 'spell' && f.p !== this.ses.me) await new Promise(ok => window.setTimeout(ok, HERALD));
     };
     const war = duel(was, next);
@@ -1133,6 +1164,7 @@ export class GameView {
     if (this.table?.dragging) return this.table.undrag();
     if (!this.table?.measuring) this.storey = null;
     if (this.table?.measuring) { this.table.measuring = false; this.tape = null; }
+    else if (this.spell >= 0) this.dropSpell();
     else if (this.ghost && this.loose) { this.ghost = null; this.mode = null; this.loose = false; }
     else if (this.ghost) this.ghost = null;
     else if (this.mode) this.mode = null;
@@ -1185,6 +1217,7 @@ export class GameView {
     this.look = null; this.error = ''; this.tape = null;
     this.tip(null);
     if (arranging(s)) return this.arrange(u, p, done);
+    this.dropSpell();
     if (s.pending.length || s.phase !== 'play') {
       this.ghost = null;
       this.tryBoard(p, null);
@@ -1240,7 +1273,8 @@ export class GameView {
     const free = !this.mode || this.loose;
     if (over && over.owner !== u.owner && (free || this.mode === 'charge')) {
       if (!u.def.weapons.some(isMelee) && !val(u.def, 'Impact')) { this.error = 'This unit has no melee attacks.'; return; }
-      if (!mayDo(this.s, u, 'charge')) { this.error = 'After teleporting that far it can only rush.'; return; }
+      const no = whyNot(this.s, u, 'charge');
+      if (no) { this.error = `${no}.`; return; }
       this.mode = 'charge'; this.loose ||= free;
       this.aimCharge(u, over);
       return;
@@ -1342,7 +1376,7 @@ export class GameView {
   private drawPeek() {
     const k = this.peek;
     if (!k) return;
-    const u = this.unit(k.id), spell = k.id?.startsWith(SPELL) ? this.s.spells[this.unit(this.s.active?.unit ?? null)?.owner ?? 0][+k.id.slice(SPELL.length)] : null;
+    const u = this.unit(k.id), spell = k.id?.startsWith(SPELL) ? this.s.spells[this.unit(this.s.active?.unit ?? this.sel)?.owner ?? 0][+k.id.slice(SPELL.length)] : null;
     if (this.abort.signal.aborted || !(u || spell) || this.held || (k.from ? !k.from.isConnected : u?.status !== 'board')) return this.closePeek();
     const el = this.q('.peek') as HTMLElement;
     const html = spell ? spellCard(spell) : peekCard(u!, this.s.spells[u!.owner], this.farOf(u!));
@@ -1381,6 +1415,19 @@ export class GameView {
     this.hinting = !!part;
     this.tip(part && `<b>${esc(part.dataset.hint!)}</b> <span>${esc(part.dataset.more ?? '')}</span>`, x, y);
   }
+  private excused = 0;
+  /** Says above a gray button why it can't be used right now, like the buttons for stairs do. */
+  private excuse(b: HTMLElement | null) {
+    const el = this.q('.excuse') as HTMLElement, why = b?.dataset.why;
+    clearTimeout(this.excused);
+    el.hidden = !why;
+    if (!b || !why) return;
+    el.textContent = why;
+    const r = b.getBoundingClientRect();
+    el.style.left = `${Math.max(6, Math.min(r.left + (r.width - el.offsetWidth) / 2, innerWidth - el.offsetWidth - 6))}px`;
+    el.style.top = `${Math.max(6, r.top - el.offsetHeight - 5)}px`;
+    this.excused = window.setTimeout(() => this.excuse(null), EXCUSE);
+  }
   private tip(html: string | null, x = 0, y = 0) {
     const el = this.q('.tip') as HTMLElement;
     el.hidden = !html;
@@ -1407,7 +1454,7 @@ export class GameView {
     if (this.mine && this.tryBoard(p, hit)) { this.draw(); return; }
     if (hit) {
       if (this.mine && this.s.phase === 'play' && !this.s.active && !this.s.pending.length && hit.owner === actor(this.s) && fresh(this.s, hit)) {
-        this.sel = hit.id; this.look = null; this.mode = null; this.ghost = null;
+        this.sel = hit.id; this.look = null; this.mode = null; this.ghost = null; this.dropSpell();
       } else this.look = hit.id;
     } else {
       this.look = null;
@@ -1453,8 +1500,10 @@ export class GameView {
       this.setAt(u, at, p);
       return true;
     }
+    const mage = this.spell >= 0 ? this.caster() : null;
+    // Before it acts, a click on a friend that it can't be cast on chooses that one instead.
+    if (hit && mage && (s.active || hit.owner !== by || this.marksFor(mage).includes(hit.id))) { this.togglePick(hit.id); return true; }
     if (s.active) {
-      if (hit && s.active.stage === 'cast' && this.spell >= 0) { this.togglePick(hit.id); return true; }
       if (hit && hit.owner !== by && this.weapon >= 0) {
         const a = this.unit(s.active.unit)!;
         if (canShoot(s, a, this.weapon, hit)) this.send({ t: 'shoot', weapon: this.weapon, target: hit.id });
@@ -1472,12 +1521,19 @@ export class GameView {
     if (hit && hit.id !== u.id) return false;
     this.loose = false;
     if (!this.aimAt(u, p, this.mode)) { this.error = 'Out of reach, or too close to something.'; this.ghost = null; }
+    // From there the spell may no longer reach them.
+    if (mage) { const ok = this.marksFor(mage); this.picks = this.picks.filter(id => ok.includes(id)); }
     return true;
   }
 
+  /** Plans to go no further than it has gone already to cast a spell. */
+  private stopHere(u: Unit, mode: 'advance' | 'rush') {
+    const to = { x: u.models[0].x, y: u.models[0].y }, shoots = this.guns(u).length > 0 && (mode === 'advance' || unitHas(u, 'Quick Shot'));
+    this.ghost = { to, path: null, action: { t: 'activate', unit: u.id, action: mode, to, ...(u.inside === undefined ? {} : { into: u.inside, ...(u.floor ? { floor: u.floor } : {}) }) }, note: `Stop here${shoots ? ', then shoot' : ''}` };
+  }
   /** Plans a move to `p`, or to the closest legal spot near it. */
   private aimMove(u: Unit, p: Pt, mode: 'advance' | 'rush'): boolean {
-    const s = this.s, max = moveOf(u, mode);
+    const s = this.s, max = moveLeft(s, u, mode);
     let path = pathTo(s, u, p, max);
     if (!path) {
       // Forgive near misses: snap to the closest legal spot within an inch or so.
@@ -1503,7 +1559,7 @@ export class GameView {
   private buildingAt(p: Pt): number | null { const i = this.s.terrain.findIndex(t => enterable(t) && ptInside(p, t)); return i < 0 ? null : i; }
   private accessOf(u: Unit, b: number, mode: 'advance' | 'rush'): Access | null {
     const k = `${u.id}/${mode}/${b}`;
-    if (!this.doorways.has(k)) this.doorways.set(k, unitHas(u, 'Immobile') || u.shaken ? null : access(this.s, u, b, moveOf(u, mode)));
+    if (!this.doorways.has(k)) this.doorways.set(k, unitHas(u, 'Immobile') || u.shaken ? null : access(this.s, u, b, moveLeft(this.s, u, mode)));
     return this.doorways.get(k)!;
   }
   /** `empty` is as if nobody else were there. */
@@ -1522,7 +1578,10 @@ export class GameView {
     return this.reaches.get(k)!.length > 0;
   }
   /** The actions a move may still turn out to be. */
-  private modes(): ('advance' | 'rush')[] { return !this.mode || this.loose ? ['advance', 'rush'] : this.mode === 'charge' ? [] : [this.mode]; }
+  private modes(): ('advance' | 'rush')[] {
+    const u = this.unit(this.held?.unit ?? this.sel);
+    return !this.mode || this.loose ? (['advance', 'rush'] as const).filter(m => !u || mayDo(this.s, u, m)) : this.mode === 'charge' ? [] : [this.mode];
+  }
   /** The storey that a unit is on, or would be on, in or on a building. */
   private storeyOf(u: Unit, b: number): number | null {
     return u.inside === b ? u.floor ?? 0 : u.inside === undefined && ptInside(u.models[0], this.s.terrain[b]) ? floorsOf(this.s.terrain[b]) : null;
@@ -1717,7 +1776,7 @@ export class GameView {
   }
 
   private aimCharge(u: Unit, t: Unit) {
-    const path = chargePath(this.s, u, t, moveOf(u, 'charge'));
+    const path = chargePath(this.s, u, t, moveLeft(this.s, u, 'charge'));
     if (!path) { this.error = `${t.def.name} is out of charge reach.`; this.ghost = null; return; }
     this.look = t.id;
     this.ghost = {
@@ -1732,10 +1791,46 @@ export class GameView {
     return `. Needs a jump: ${n === 1 ? 'roll 2+' : `roll 2+ on all ${n} dice`}, or fall ${Math.max(...path.jumps.map(j => j.fall))}"`;
   }
 
+  /** The unit that could cast a spell right now: the one that is chosen, or after moving the active one. */
+  private caster(): Unit | null { const s = this.s, u = this.unit(s.active?.unit ?? this.sel); return u && unitHas(u, 'Caster') && mayCast(s, u) ? u : null; }
+  /** The game as it will be when that unit casts: with the unit at the end of the way that is planned for it. */
+  private casting(u: Unit): { s: GameState; u: Unit } {
+    const g = this.ghost, t = this.trip, s = this.s;
+    if (!g || !t || s.active || this.sel !== u.id) return { s, u };
+    if (this.ahead?.g !== g || this.ahead.s !== s) {
+      const then = t.path.lanes ? arrived(u, t.path) : standing(s, u, t.to);
+      this.ahead = { g, s, then: { s: { ...s, units: s.units.map(k => (k === u ? then : k)) }, u: then } };
+    }
+    return this.ahead.then;
+  }
+  private ahead: { g: Ghost; s: GameState; then: { s: GameState; u: Unit } } | null = null;
+  /** Everyone that the chosen spell can be cast on. */
+  private marksFor(u: Unit): string[] { const at = this.casting(u), x = at.s.spells[u.owner][this.spell]; return x ? spellTargets(at.s, at.u, x).map(t => t.id) : []; }
+  /** Thinks better of a spell. */
+  private dropSpell() { this.spell = -1; this.picks = []; this.boost = 0; }
+  /** The spell that somebody is thinking of: this player, or the other one as far as is known. */
+  private brewing(): { unit: Unit; spell: Spell; id: string } | null {
+    const s = this.s, r = this.watching(), u = this.mine ? this.caster() : r && this.unit(r.unit), i = this.mine ? this.spell : r?.spell ?? -1, x = u ? s.spells[u.owner][i] : undefined;
+    return u && x && u.owner === actor(s) && mayCast(s, u) ? { unit: u, spell: x, id: `${s.seq} ${u.id} ${i}` } : null;
+  }
+  private brewed = '';
+  private mused = -Infinity;
+  /** Lets it be heard when somebody starts thinking of a spell, or of another one. */
+  private muse() {
+    const b = this.brewing(), id = b?.id ?? '', now = performance.now();
+    if (id === this.brewed) return;
+    this.brewed = id;
+    if (!b || now - this.mused < MUSE) return;
+    this.mused = now;
+    speaker.play(museSound(b.spell));
+  }
+
   private togglePick(id: string) {
-    const s = this.s, a = this.unit(s.active!.unit)!, x = s.spells[a.owner][this.spell];
+    const s = this.s, a = this.caster();
+    if (!a) return;
+    const x = s.spells[a.owner][this.spell];
     if (this.picks.includes(id)) this.picks = this.picks.filter(k => k !== id);
-    else if (!spellTargets(s, a, x).some(t => t.id === id)) this.error = `${x.name} cannot reach or affect that unit.`;
+    else if (!this.marksFor(a).includes(id)) this.error = `${x.name} cannot reach or affect that unit.`;
     else this.picks = [...this.picks, id].slice(-x.targets);
   }
 
@@ -1748,7 +1843,8 @@ export class GameView {
   private onButton(e: Event) { this.noticing(() => this.press(e)); }
   private press(e: Event) {
     const b = (e.target as Element).closest<HTMLElement>('[data-act]');
-    if (!b) return;
+    this.excuse(b);
+    if (!b || b.dataset.why) { if (b) speaker.play('select'); return; }
     const id = b.dataset.id ?? '', u = this.unit(this.sel);
     switch (b.dataset.act) {
       case 'quit': return this.askToLeave();
@@ -1782,15 +1878,18 @@ export class GameView {
         const t = this.unit(id);
         if (this.mine && t && this.canPlace(t)) { this.sel = id; this.look = null; this.ghost = null; }
         else if (this.mine && t && t.owner === actor(this.s) && this.s.phase === 'play' && !this.s.active && fresh(this.s, t)) {
-          this.sel = id; this.look = null; this.mode = null; this.ghost = null;
+          this.sel = id; this.look = null; this.mode = null; this.ghost = null; this.dropSpell();
         } else this.look = id;
         break;
       }
       default:
         if (!this.mine) return;
+        // What came of the last spell lies where the unit may go next. Choosing that means it has been read.
+        if (!this.playing && ['hold', 'mode', 'spell'].includes(b.dataset.act!)) this.hush();
         switch (b.dataset.act) {
           case 'hold':
             if (!u) break;
+            this.dropSpell();
             this.mode = null; this.loose = false; this.error = ''; this.look = null;
             this.ghost = { to: u.models[0], path: null, action: { t: 'activate', unit: u.id, action: 'hold' }, note: `Hold here${this.guns(u).length ? ', then shoot' : ''}` };
             // A Shaken unit has nothing else to choose from.
@@ -1798,25 +1897,35 @@ export class GameView {
             break;
           case 'free': if (u) return this.send({ t: 'free', unit: u.id, rule: id as 'bound' | 'blink' }); break;
           case 'mode': {
+            this.dropSpell();
             this.mode = id as typeof this.mode; this.loose = false; this.ghost = null; this.error = ''; this.look = null;
             // With only one enemy to charge there is nothing to choose. Cancel then goes back to all the options.
             const list = u && id === 'charge' ? foesOf(this.s, u).filter(t => this.chargeable(u, t)) : [];
             if (u && list.length === 1) { this.loose = true; this.aimCharge(u, list[0]); }
+            // Having moved to cast, it may well have gone far enough.
+            if (u && id !== 'charge' && this.s.start?.used) this.stopHere(u, id as 'advance' | 'rush');
             break;
           }
           case 'storey': { const [b, f] = id.split(':').map(Number), l = this.lodger(); if (l) { this.error = ''; if (!this.restorey(l.u, b, f)) speaker.play('select'); } else if (u && this.ghost && b in this.s.terrain) { this.error = ''; if (!this.changeStorey(u, b, f)) speaker.play('select'); } break; }
           case 'aim': { const t = this.unit(id); if (u && t) this.aimCharge(u, t); break; }
           case 'confirm': if (this.ghost) return this.send(this.ghost.action); break;
           case 'cancel': return this.cancel();
-          case 'weapon': this.weapon = +id; break;
-          case 'spell': this.spell = +id; this.picks = []; this.boost = 0; this.error = ''; {
-            const a = this.unit(this.s.active!.unit)!, list = spellTargets(this.s, a, this.s.spells[a.owner][this.spell]);
-            if (list.length === 1) this.picks = [list[0].id];
+          case 'weapon': this.dropSpell(); this.weapon = +id; break;
+          case 'spell': {
+            const a = this.caster(), again = this.spell === +id;
+            this.dropSpell();
+            this.error = '';
+            if (!a) break;
+            this.look = null;
+            if (again) break;
+            this.spell = +id;
+            const list = this.marksFor(a);
+            if (list.length === 1) this.picks = list;
             break;
           }
           case 'pick': this.togglePick(id); break;
           case 'boost': this.boost = +id; break;
-          case 'cast': return this.send({ t: 'cast', spell: this.spell, targets: this.picks, boost: this.boost });
+          case 'cast': { const a = this.caster(); const t = this.trip; if (a) return this.send({ t: 'cast', unit: a.id, spell: this.spell, targets: this.picks, boost: this.boost, ...(t && !this.s.active ? { move: { as: t.as, to: t.to, ...(t.into === undefined ? {} : { into: t.into, floor: t.floor ?? 0 }) } } : {}) }); break; }
           case 'dispel': return this.send({ t: 'dispel', n: +id });
           case 'mend': return this.send({ t: 'mend', unit: id });
           case 'fire': return this.send({ t: 'shoot', weapon: this.weapon, target: id });
@@ -1918,14 +2027,16 @@ export class GameView {
 
   private reachOf(u: Unit, mode: 'advance' | 'rush'): Pt[] {
     const k = `${u.id}/${mode}`;
-    if (!this.reaches.has(k)) this.reaches.set(k, reach(this.s, u, moveOf(u, mode)));
+    if (!this.reaches.has(k)) this.reaches.set(k, reach(this.s, u, moveLeft(this.s, u, mode)));
     return this.reaches.get(k)!;
   }
 
   private drawTable() {
     const at = this.staged, s = at?.state ?? this.s;
     this.table?.sync(s, at ? { ...this.marks(s), pose: at.pose } : this.marks(s));
-    speaker.setScene(sceneOf(s, this.fight));
+    // The call-out is there from the words of a spell until everybody has read what came of it.
+    speaker.setScene(sceneOf(s, this.fight, !!this.card?.views.some(v => v.feat.kind === 'spell')));
+    this.muse();
     this.share();
   }
 
@@ -1936,22 +2047,29 @@ export class GameView {
     return p?.t === 'dispel' ? new Map([[p.unit, { text: 'Casting', tone: 'wait' }], ...p.targets.map((id): [string, Sign] => [id, { text: 'Target', tone: 'wait' }])]) : null;
   }
 
+  /** Who has sparks around it: a unit whose player is thinking of a spell, or one that has cast it and waits for the answer. */
+  private magic(s: GameState): Marks['magic'] {
+    const p = s.pending[0], from = p?.t === 'dispel' ? s.units.find(u => u.id === p.unit) : null, b = from ? { unit: from, spell: s.spells[from.owner][(p as { spell: number }).spell] } : this.brewing();
+    return b?.spell ? { unit: b.unit.id, tint: tintOf(b.spell) } : null;
+  }
+
   /** Everything on the table that isn't part of the game state. */
   private marks(s: GameState): Marks {
     const by = actor(s), u = this.unit(this.sel), g = this.move, h = this.held, rings = new Map<string, Ring>();
     const act = s.active ? this.unit(s.active.unit) : null;
-    const canPick = act && s.active!.stage === 'cast' && this.spell >= 0 ? spellTargets(s, act, s.spells[act.owner][this.spell]).map(t => t.id) : [];
+    const mage = this.mine && this.spell >= 0 ? this.caster() : null, canPick = mage ? this.marksFor(mage) : [];
     const charging = this.mine && u && this.mode === 'charge' && !g ? foesOf(s, u).filter(t => this.chargeable(u, t)).map(t => t.id) : [];
     // Outlines take the place of rings while two units fight.
     for (const k of this.fight ? [] : s.units) {
       if (k.id === this.look || this.picks.includes(k.id)) rings.set(k.id, 'look');
       else if (k.id === this.sel) rings.set(k.id, 'sel');
-      else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
+      else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && !mage && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
       else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && fresh(s, k))) rings.set(k.id, 'can');
     }
-    const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), astray: this.astray, climbs: [], climber: null };
+    const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), magic: this.magic(s), astray: this.astray, climbs: [], climber: null };
     if (s.phase === 'objectives' && !counting(s)) out.glow = { key: `objectives ${JSON.stringify(s.objectives)}`, at: () => this.freeGround(s), pulse: this.mine };
-    if (this.mine && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
+    // While a spell is aimed, only its own targets count.
+    if (this.mine && !mage && u && u.owner === by && u.status === 'board' && !u.activated && !u.shaken && !s.active && !s.pending.length && s.phase === 'play') {
       out.threats = this.threats(u, h, g);
       out.doors = this.allRooms(u).flatMap((i): Door[] => doorsOf(s.terrain[i], s.terrain));
       if (this.firing(u, h)) for (const r of new Set(this.guns(u).map(w => w.range)))
@@ -1964,7 +2082,7 @@ export class GameView {
       const b = g?.path ? g.path.into : u.inside, f = b === undefined ? 0 : g?.path ? g.path.floor ?? 0 : this.storeyFor(u, b);
       if (b !== undefined && f < floorsOf(s.terrain[b]) && this.canReach(u, b, f, m)) out.reach.push({ at: this.reaches.get(`${u.id}/${m}/${b}/${f}`)!, color, floor: f });
     }
-    if (this.mine && act && s.active!.stage === 'shoot' && this.weapon >= 0)
+    if (this.mine && act && !mage && s.active!.stage === 'shoot' && this.weapon >= 0)
       out.circles.push({ at: act.models[0], r: num(act.def.weapons[this.weapon].range + baseRadius(act.def)), color: '#ffcf5c' });
     if (act) {
       const foe = this.unit(s.active!.targets.at(-1) ?? s.active!.foe);
@@ -2018,7 +2136,7 @@ export class GameView {
   private guns(u: Unit) { return u.def.weapons.filter((w, i) => isRanged(w) && !u.spent.includes(i)); }
   private chargeable(u: Unit, t: Unit) {
     const k = `${u.id}>${t.id}`;
-    if (!this.reaches.has(k)) this.reaches.set(k, chargePath(this.s, u, t, moveOf(u, 'charge')) ? [t.models[0]] : []);
+    if (!this.reaches.has(k)) this.reaches.set(k, chargePath(this.s, u, t, moveLeft(this.s, u, 'charge')) ? [t.models[0]] : []);
     return this.reaches.get(k)!.length > 0;
   }
 
@@ -2085,28 +2203,33 @@ export class GameView {
       + '<div class="acts"><button class="main" data-act="hold">Recover</button><button data-act="cancel">Pick another</button></div>';
 
     // A charge is made at one enemy. Once that is picked, all that is left is to confirm it.
-    if (g && this.mode === 'charge') return head(unitLabel(u), '') + err + confirm;
+    if (g && this.mode === 'charge') return head(unitLabel(u), '') + this.earlyHtml(u, 'Cancel the charge first', true) + err + confirm;
 
-    const stuck = unitHas(u, 'Immobile'), can = (a: ActionKind) => mayDo(s, u, a);
+    const stuck = unitHas(u, 'Immobile'), used = s.start?.used ?? 0, no = (a: ActionKind) => (stuck && a !== 'hold' ? 'It can\'t move' : whyNot(s, u, a));
     const fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
     const shoots = this.guns(u).length > 0;
-    const mode = (m: 'advance' | 'rush' | 'charge', sub: string, off: boolean) =>
-      `<button data-act="mode" data-id="${m}" aria-pressed="${this.mode === m}" ${off ? 'disabled' : ''}>${m[0].toUpperCase() + m.slice(1)} <small>${sub}</small></button>`;
-    const menu = `<div class="modes"><button data-act="hold" aria-pressed="${this.holding}" ${can('hold') ? '' : 'disabled'}>Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
-      ${mode('advance', `${moveOf(u, 'advance')}"${shoots ? ', then shoot' : ''}`, stuck || !can('advance'))}
-      ${mode('rush', `${moveOf(u, 'rush')}", no shooting`, stuck)}
-      ${mode('charge', `${moveOf(u, 'charge')}", then fight`, stuck || !fights || !can('charge'))}</div>`
+    const mode = (m: 'advance' | 'rush' | 'charge', sub: string, why = no(m)) =>
+      `<button data-act="mode" data-id="${m}" aria-pressed="${this.mode === m}" ${grayed(why)}>${m[0].toUpperCase() + m.slice(1)} <small>${sub}</small></button>`;
+    const menu = `<div class="modes"><button data-act="hold" aria-pressed="${this.holding}" ${grayed(no('hold'))}>Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
+      ${mode('advance', `${inches(moveLeft(s, u, 'advance'))}${used ? ' left' : ''}${shoots ? ', then shoot' : ''}`)}
+      ${mode('rush', `${inches(moveLeft(s, u, 'rush'))}${used ? ' left' : ''}, no shooting`)}
+      ${mode('charge', `${inches(moveLeft(s, u, 'charge'))}${used ? ' left' : ''}, then fight`, fights ? no('charge') : 'It has no melee attacks')}</div>`
       + (g || this.mode ? '' : this.freeHtml(u));
     let hint = `${stuck ? 'Choose an action.' : 'Drag it to move or charge, or choose an action.'}${shoots ? ' Dashed rings show how far its weapons reach.' : ''}`;
     let targets = '';
     if (this.mode === 'charge') {
-      const list = foesOf(s, u).filter(t => chargePath(s, u, t, moveOf(u, 'charge')));
+      const list = foesOf(s, u).filter(t => chargePath(s, u, t, moveLeft(s, u, 'charge')));
       hint = list.length ? 'Choose who to charge.' : 'Nobody is within charge reach.';
       targets = `<div class="pick">${list.map(t => {
         return `<button data-act="aim" data-id="${esc(t.id)}">${unitLabel(t)}</button>`;
       }).join('')}</div>`;
-    } else if (this.mode) hint = 'Click a shaded spot, or drag the unit there.';
-    return head(unitLabel(u), hint) + menu + err + targets + confirm;
+    } else if (this.mode) hint = used ? 'Confirm to stop here, or click a shaded spot to go on.' : 'Click a shaded spot, or drag the unit there.';
+    // While it may still be on the move, its spells can be cast from wherever that leads. Any other choice has to be taken back first.
+    const acting = !!g || !!this.mode, early = this.earlyHtml(u, this.holding ? 'Cancel Hold first' : this.mode === 'charge' ? 'Cancel the charge first' : '', acting), trip = this.trip, back = early && acting && !g ? '<div class="acts"><button data-act="cancel">Cancel</button></div>' : '', left = `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left`;
+    // A spell that has been chosen is all there is to decide on. Cancel leads back.
+    if (early && this.spell >= 0) return head(`cast with ${unitLabel(u)}`, `It has ${left}. ${trip ? `Casting moves it ${trip.path.len.toFixed(1)}" first, and then it can go on with what is left.` : 'It can still act afterwards.'}`) + early;
+    if (early && trip) hint = 'Cast a spell from there and go on afterwards, or confirm to end its move there.';
+    return head(unitLabel(u), early && !acting ? `Cast a spell, drag it or choose an action. It has ${left}.` : hint) + early + menu + err + targets + confirm + back;
   }
 
   /** What the unit can do before it acts. */
@@ -2137,38 +2260,54 @@ export class GameView {
       <div class="acts"><button class="main" data-act="deployed" ${todo ? 'disabled' : ''}>Confirm</button></div>`;
   }
 
-  private castHtml(head: (t: string, p: string) => string, err: string): string {
-    const s = this.s, u = this.unit(s.active!.unit)!, list = s.spells[u.owner], x = list[this.spell];
-    const mend = mendable(s, u);
-    const next = s.active!.foe ? 'Go on to melee' : s.active!.action === 'rush' && !unitHas(u, 'Quick Shot') ? 'End activation' : 'Go on to shooting';
-    const spells = list.map((k, i) => `<button data-act="spell" data-plain data-id="${i}" aria-pressed="${i === this.spell}" ${canCast(s, u, i) ? '' : 'disabled'}>${esc(k.name)}
-      <small>${s.active!.cast.includes(i) ? 'already tried' : k.cost > u.tokens ? `needs ${num(k.cost)} tokens` : canCast(s, u, i) ? `${num(k.cost)} token${k.cost > 1 ? 's' : ''}` : 'no target'}</small></button>`).join('');
+  /** The spells to choose from, and for the chosen one what it does, whom it is for and how many tokens go into it. With `off` they are only there to be seen, and that is why. */
+  private spellsHtml(unit: Unit, off = ''): string {
+    const { s, u } = this.casting(unit), list = s.spells[u.owner], x = off ? undefined : list[this.spell];
+    const why = (k: Spell, i: number) => tried(s, u).includes(i) ? 'Already tried this time' : k.cost > u.tokens ? 'Not enough spell tokens' : off || (canCast(s, u, i) ? '' : 'No target in range and in sight');
+    // Before the unit acts or shoots there is more to choose from, so then the list makes room for the chosen one.
+    const alone = !!x && s.active?.stage !== 'cast', spells = alone ? '' : list.map((k, i) => `<button data-act="spell" data-plain data-id="${i}" aria-pressed="${!off && i === this.spell}" ${grayed(why(k, i))}>${esc(k.name)}
+      <small>${tried(s, u).includes(i) ? 'already tried' : k.cost > u.tokens ? `needs ${num(k.cost)} tokens` : canCast(s, u, i) ? `${num(k.cost)} token${k.cost > 1 ? 's' : ''}` : 'no target'}</small></button>`).join('');
     let aim = '';
     if (x) {
       const more = spare(s, u, u.owner) - x.cost, extra = Math.min(3, more);
-      aim = `<p class="note">${spellText(x)}</p><div class="pick">${spellTargets(s, u, x).map(t =>
+      aim = `<p class="note">${alone ? `<span data-plain>${esc(x.name)}</span>, ${num(x.cost)} token${x.cost > 1 ? 's' : ''}. ` : ''}${spellText(x)}</p><div class="pick">${spellTargets(s, u, x).map(t =>
         `<button data-act="pick" data-id="${esc(t.id)}" aria-pressed="${this.picks.includes(t.id)}">${unitLabel(t)}</button>`).join('')}</div>
-        ${extra > 0 ? `<p>Extra tokens make the casting roll easier. ${purse(s, u, u.owner, x.cost)}</p><div class="pick">${Array.from({ length: extra + 1 }, (_, n) =>
+        ${extra > 0 ? `<p>Extra tokens make the casting roll easier. ${purse(s, u, u.owner, x.cost)}</p><div class="pick extra">${Array.from({ length: extra + 1 }, (_, n) =>
         `<button data-act="boost" data-id="${n}" aria-pressed="${n === this.boost}">${n ? `${n} extra` : 'None'} <small>needs ${castNeed(u, n)}+${n ? ` · ${more - n} left` : ''}</small></button>`).join('')}</div>` : ''}
-        <div class="acts"><button class="main" data-act="cast" ${this.picks.length ? '' : 'disabled'}>Cast, needs ${castNeed(u, this.boost)}+</button></div>`;
+        <div class="acts"><button class="main" data-act="cast" ${this.picks.length ? '' : 'disabled'}>Cast, needs ${castNeed(u, this.boost)}+</button><button data-act="cancel">Cancel</button></div>`;
     }
+    return `<div class="pick">${spells}</div>${this.error ? `<p class="error" role="alert">${esc(this.error)}</p>` : ''}${aim}`;
+  }
+  /** The spells of a unit that has more to choose from than those. It gets less room with `tight`, while the table matters more. */
+  private earlyHtml(u: Unit, off = '', tight = false): string {
+    const s = this.s;
+    if (!unitHas(u, 'Caster') || !mayCast(s, u) || !s.spells[u.owner].length) return '';
+    return `<section class="early${tight && this.spell < 0 ? ' tight' : ''}">${this.spellsHtml(u, off)}</section>`;
+  }
+
+  private castHtml(head: (t: string, p: string) => string, err: string): string {
+    const s = this.s, u = this.unit(s.active!.unit)!, mend = mendable(s, u);
+    const next = s.active!.foe ? 'Go on to melee' : hasShot(s, u) ? 'Go on to shooting' : 'End activation';
     const caster = unitHas(u, 'Caster');
     return head(caster ? `cast with ${unitLabel(u)}` : 'heal a friend', caster ? `It has ${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left. Unspent tokens carry over, up to 6.` : 'Restores up to 3 wounds.')
-      + (caster ? `<div class="pick">${spells}</div>` : '') + err + aim
+      + (caster ? this.spellsHtml(u) : err)
       + (mend.length ? `<div class="pick">${mend.map(t => `<button data-act="mend" data-id="${esc(t.id)}">Heal ${unitLabel(t)}</button>`).join('')}</div>` : '')
       + `<div class="acts"><button data-act="end">${next}</button></div>`;
   }
 
   private shootHtml(head: (t: string, p: string) => string, err: string): string {
     const s = this.s, a = s.active!, u = this.unit(a.unit)!, hold = a.action === 'hold';
+    // Until the first shot it can still cast.
+    const spells = this.earlyHtml(u);
+    if (spells && this.spell >= 0) return head(`cast with ${unitLabel(u)}`, `It has ${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left, and can still shoot afterwards.`) + spells;
     const foes = foesOf(s, u);
     const guns = u.def.weapons.map((w, i) => ({ w, i })).filter(e => isRanged(e.w));
     const w = u.def.weapons[this.weapon];
     const targets = w ? foes.filter(t => canShoot(s, u, this.weapon, t)).map(t => {
       return `<button data-act="fire" data-id="${esc(t.id)}">${unitLabel(t)}${inCover(s, u, t, w, hold) ? ' <small>in cover</small>' : ''}</button>`;
     }).join('') : '';
-    return head(`shoot with ${unitLabel(u)}`, 'Pick a weapon, then a target. Up to two targets.')
-      + `<div class="pick guns">${guns.map(({ w: x, i }) => {
+    return head(`shoot with ${unitLabel(u)}`, `Pick a weapon, then a target. Up to two targets.${spells && s.spells[u.owner].some((_, i) => canCast(s, u, i)) ? ' Spells only before the first shot.' : ''}`)
+      + spells + `<div class="pick guns">${guns.map(({ w: x, i }) => {
         const ok = foes.some(t => canShoot(s, u, i, t));
         return `<button data-act="weapon" data-id="${i}" aria-pressed="${i === this.weapon}" ${ok ? '' : 'disabled'}>${esc(x.name)}
           <small>${a.fired.includes(i) ? 'fired' : ok ? `${num(x.range)}"${has(x, 'Limited') ? ', once per game' : ''}` : 'no target'}</small></button>`;

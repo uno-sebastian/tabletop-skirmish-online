@@ -449,6 +449,176 @@ test('cast a spell, and resist it', async ({ page }) => {
   clean();
 });
 
+test('cast a spell before choosing an action, with sparks that say so', async ({ page }) => {
+  const clean = strict(page);
+  // The spell fizzles, so the target lives.
+  await meet(page, { '0-0': [24, 30, 2], '0-1': [30, 30], '1-0': [24, 20], '1-1': [6, 4] }, [1], 0, 'hotseat');
+  const sparks = () => page.evaluate(() => (window as any).table.sparks.count), heard = () => page.evaluate(() => (window as any).speaker.heard.filter((s: string) => /^(muse|cast)/.test(s)));
+  const spell = page.locator('[data-act=spell]'), actions = page.locator('.modes button');
+  await tap(page, 24, 30);
+  await expect(spell).toHaveCount(1);
+  await expect(actions).toHaveCount(4);
+  // Above the actions.
+  expect((await spell.boundingBox())!.y).toBeLessThan((await actions.first().boundingBox())!.y);
+  expect(await sparks()).toBe(0);
+
+  // Thinking of it, and thinking better of it.
+  await spell.click();
+  await expect.poll(sparks).toBeGreaterThan(5);
+  expect(await heard()).toEqual(['muse.harm']);
+  await expect(page.locator('[data-act=cast]')).toHaveText('Cast, needs 4+');
+  await page.locator('.prompt').getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(sparks).toBe(0);
+  await expect(actions).toHaveCount(4);
+  // Choosing another unit or an action puts it away too.
+  await spell.click();
+  await tap(page, 30, 30);
+  await expect(page.locator('.prompt h2')).toContainText('Scrap Gang');
+  await expect(spell).toHaveCount(0);
+  await tap(page, 24, 30);
+  await expect(actions).toHaveCount(4);
+
+  await spell.click();
+  await page.locator('[data-act=cast]').click();
+  await expect(page.locator('.log')).toContainText('which fizzles');
+  expect(await page.evaluate(() => (window as any).table.sparks.bursts)).toBe(1);
+  expect(await heard()).toContain('cast.harm');
+  const s = await state(page);
+  expect([s.active, s.turn, s.start.unit]).toEqual([null, 0, '0-0']);
+  // It goes on to act, and no other unit can. It has tried its only spell.
+  await expect(actions).toHaveCount(4);
+  await expect(spell).toBeDisabled();
+  await tap(page, 30, 30);
+  await expect(page.locator('.prompt h2')).toContainText('Crew Boss');
+  await page.getByRole('button', { name: /^Advance/ }).click();
+  await tap(page, 24, 33);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(async () => (await state(page)).active?.stage).toBe('shoot');
+  clean();
+});
+
+test('spells stay in view while an action is chosen, and can be cast until the first shot', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [24, 30, 2], '0-1': [30, 30], '1-0': [24, 20], '1-1': [6, 4] }, [1], 0, 'hotseat');
+  const spell = page.locator('[data-act=spell]'), actions = page.locator('.modes button'), cancel = page.locator('.prompt').getByRole('button', { name: 'Cancel' }), shot = (n: string) => process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }) : null;
+  await tap(page, 24, 30);
+  await expect(spell).toBeEnabled();
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await expect(spell).toBeVisible();
+  await expect(spell).toBeDisabled();
+  await shot('early-hold');
+  await cancel.click();
+  await expect(spell).toBeEnabled();
+  // While it may still be on the move it can cast.
+  for (const name of [/^Advance/, /^Rush/]) {
+    await page.getByRole('button', { name }).click();
+    await expect(spell).toBeEnabled();
+    await cancel.click();
+    await expect(page.locator('.modes [aria-pressed=true]')).toHaveCount(0);
+    await expect(actions).toHaveCount(4);
+  }
+  await page.getByRole('button', { name: /^Advance/ }).click();
+  await tap(page, 24, 29);
+  await expect(page.getByRole('button', { name: 'Confirm' })).toBeInViewport({ ratio: 1 });
+  await expect(spell).toBeEnabled();
+  await shot('early-advance');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('.prompt h2')).toContainText('ast with');
+  await expect(spell).toBeEnabled();
+  await page.getByRole('button', { name: 'Go on to shooting' }).click();
+  // No shot has been fired, so nothing is lost yet.
+  await expect(page.locator('.prompt h2')).toContainText('hoot with');
+  await expect(spell).toBeEnabled();
+  await shot('early-shoot');
+  await spell.click();
+  await expect(page.locator('[data-act=weapon]')).toHaveCount(0);
+  await cancel.click();
+  await spell.click();
+  await page.locator('[data-act=cast]').click();
+  await expect(page.locator('.log')).toContainText('which fizzles');
+  await expect(page.locator('.prompt h2')).toContainText('hoot with');
+  await expect(spell).toBeDisabled();
+  clean();
+});
+
+test('casting in the middle of a move uses up that much of it, and gray buttons say why', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [24, 40, 3], '0-1': [34, 44], '1-0': [24, 20], '1-1': [6, 4] }, [1, 1, 1], 0, 'hotseat');
+  // Two more spells like the one it has, and one that it can't pay for.
+  await page.evaluate(() => { const l = (window as any).game.state.spells[0], x = l[0]; l.push({ ...x, name: 'Second' }, { ...x, name: 'Dear', cost: 6 }); x.cost = l[1].cost = 1; });
+  const spell = (n: string | RegExp) => page.locator('[data-act=spell]').filter({ hasText: n }), mode = (n: RegExp) => page.locator('.modes button').filter({ hasText: n }), excuse = page.locator('.excuse'), shot = (n: string) => process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }) : null;
+  const at = async () => (await state(page)).units.find((u: any) => u.id === '0-0').models[0].y, heard = () => page.evaluate(() => (window as any).speaker.heard.filter((s: string) => /^muse/.test(s)).length);
+  await tap(page, 24, 40);
+  await expect(excuse).toBeHidden();
+  await spell('Dear').click({ force: true });
+  await expect(excuse).toHaveText('Not enough spell tokens');
+  await shot('why-spell');
+  expect(await heard()).toBe(0);
+  // Out of range from here, but not from where it is going.
+  await expect(spell('Second')).toBeDisabled();
+  await spell('Second').click({ force: true });
+  await expect(excuse).toHaveText('No target in range and in sight');
+  await mode(/^Advance/).click();
+  await expect(excuse).toBeHidden();
+  await tap(page, 24, 37);
+  await expect(page.locator('.note').first()).toContainText('Advance 3.0"');
+  await expect(spell('Second')).toBeEnabled();
+  await spell('Second').click();
+  await expect(page.locator('.prompt')).toContainText('Casting moves it 3.0" first');
+  await shot('cast-from');
+  // Nothing has happened yet, and Cancel goes back to the planned move.
+  expect(await at()).toBe(40);
+  await page.locator('.prompt').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm' })).toBeVisible();
+  await spell('Second').click();
+  await page.locator('[data-act=cast]').click();
+  await expect(page.locator('.log')).toContainText('Crew Boss moves 3.0"');
+  await expect(page.locator('.log')).toContainText('casts Second');
+  expect(await at()).toBeCloseTo(37);
+  // Half of its Advance is left, and it can't hold any more.
+  await expect(mode(/^Advance/)).toContainText('3" left');
+  await expect(mode(/^Rush/)).toContainText('9" left');
+  await expect(mode(/^Charge/)).toContainText('9" left');
+  await mode(/^Hold/).click({ force: true });
+  await expect(excuse).toHaveText('It has already moved');
+  await shot('why-hold');
+  await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0);
+
+  // Further than an Advance, and another spell.
+  await mode(/^Rush/).click();
+  await expect(page.locator('.note').first()).toContainText('Stop here');
+  await tap(page, 24, 32);
+  await expect(page.locator('.note').first()).toContainText('Rush 5.0"');
+  await page.locator('[data-act=spell]:not([data-why])').click();
+  await page.locator('[data-act=cast]').click();
+  await expect.poll(at).toBeCloseTo(32);
+  await expect(mode(/^Rush/)).toContainText('4" left');
+  await expect(mode(/^Advance/)).toBeDisabled();
+  await mode(/^Advance/).click({ force: true });
+  await expect(excuse).toHaveText('Not enough movement');
+  // It goes away by itself.
+  await expect(excuse).toBeHidden({ timeout: long(6000) });
+  await mode(/^Rush/).click();
+  await shot('stop-here');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(async () => (await state(page)).turn).toBe(1);
+  expect(await at()).toBeCloseTo(32);
+  clean();
+});
+
+test('a Caster with nobody to shoot is told that going on ends its activation', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [24, 30, 2], '0-1': [30, 30], '1-0': [24, 14], '1-1': [6, 4] }, [], 0, 'hotseat');
+  await tap(page, 24, 30);
+  await page.getByRole('button', { name: /^Rush/ }).click();
+  await tap(page, 24, 27);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('[data-act=spell]')).toBeEnabled();
+  await page.locator('.prompt').getByRole('button', { name: 'End activation' }).click();
+  await expect.poll(async () => (await state(page)).turn).toBe(1);
+  clean();
+});
+
 test('jump between platforms', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');
@@ -1157,9 +1327,9 @@ for (const [w, h, panel] of [[1280, 800, 'open'], [1280, 800, 'shut'], [1000, 76
   await page.addInitScript(p => localStorage.setItem('wargame.panel', p), panel);
   await page.setViewportSize({ width: w, height: h });
   await meet(page, { '0-0': [24, 30], '1-0': [24, 18] }, [], 0);
-  // Whatever tells or asks the player something belongs in the dock. The others are the table, its tools, and what covers the page for a moment.
+  // Whatever tells or asks the player something belongs in the dock. The others are the table, its tools, what covers the page for a moment, and boxes that belong to what is pointed at or pressed.
   expect(await page.locator('.game > *').evaluateAll(l => l.filter(e => e.tagName !== 'DIALOG').map(e => e.classList[0]))).toEqual(
-    ['table', 'bar', 'tools', 'dock', 'show-panel', 'panel', 'notes', 'banner', 'turn', 'tip', 'peek']);
+    ['table', 'bar', 'tools', 'dock', 'show-panel', 'panel', 'notes', 'banner', 'turn', 'tip', 'excuse', 'peek']);
   // Each kind of message in turn, on top of the choices and not over them.
   const at = await page.evaluate(async () => {
     const q = (s: string) => document.querySelector<HTMLElement>(s)!, out: Record<string, number[]> = {}, frame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));

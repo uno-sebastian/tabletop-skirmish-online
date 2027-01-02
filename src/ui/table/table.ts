@@ -21,6 +21,7 @@ import { BoardDice } from './boarddice';
 import { Peeps, whole, type Box, type Thing } from './peep';
 import type { Movable } from './terrain';
 import { Outlines } from './outline';
+import { Sparks, type Spot } from './magic';
 import { clatter, onPage } from './dice';
 import { speaker } from '../sound';
 import { labelParts, orbs } from '../label';
@@ -84,6 +85,8 @@ export interface Marks {
   fight: Fight | null;
   /** The caster of a spell and its targets, or the units that a special rule is about, by id. */
   signs: Map<string, Sign> | null;
+  /** A unit whose player is thinking of a spell, or that has cast one that may still be resisted, and the color of it. */
+  magic: { unit: string; tint: string } | null;
   /** Units that have just run away, by id. They leave the table on foot instead of falling over. */
   fled: Set<string> | null;
   /** Units that stand where they may not, and the spot. */
@@ -304,6 +307,7 @@ export class Table {
   /** How far past its usual limits the camera may look, in inches. */
   private slack = 0;
   private outlines = new Outlines(SIDES.map(c => new Color(c.glow)));
+  readonly sparks = new Sparks(() => calm() || weak());
   /** Arrowheads that run from a shooter to its target. */
   private stream: { heads: Mesh[]; a: Vector3; b: Vector3; lift: number } | null = null;
   private streamKey = '';
@@ -391,7 +395,7 @@ export class Table {
     this.ledge.visible = false;
     scene.add(this.ledge);
     this.scenery = new Scenery(state.terrain, lookOf(state.map));
-    scene.add(this.scenery.group, this.tokens, this.marks);
+    scene.add(this.scenery.group, this.tokens, this.marks, this.sparks.mesh);
     this.dice = new BoardDice({
       scene, props: () => this.props(), touch: () => this.touch(),
       knock: list => clatter(list, 30, k => ({ sound: `die.${this.surface({ x: k.x, y: k.z })}`, pan: this.pan({ x: k.x, y: k.z }) })),
@@ -451,6 +455,7 @@ export class Table {
     this.dice.clear();
     this.fly?.auto?.();
     this.outlines.dispose();
+    this.sparks.dispose();
     this.drawStream(null);
     if (this.glow) this.free(new Group().add(this.glow));
     // Painted models are shared between games, so they stay.
@@ -811,6 +816,7 @@ export class Table {
     this.dice.tick(dt);
     this.throb(now);
     this.run(now);
+    this.brew(dt);
     this.watchOut(dt);
     if (!this.dirty) { this.slow = 0; return; }
     this.dirty = false;
@@ -910,6 +916,19 @@ export class Table {
     });
     this.dirty = true;
   }
+
+  // ---- Spells ----
+
+  private spots(id: string): Spot[] {
+    return [...this.minis.values()].filter(m => m.unit === id && !m.dying && !m.flight).map(m => { const { x, y, z } = m.group.position; return { x, y, z, r: m.r, tall: m.tall }; });
+  }
+  /** Sparks rise from a unit for as long as its player is thinking of a spell. */
+  private brew(dt: number) {
+    const m = this.view?.marks.magic;
+    if (this.sparks.tick(dt, m ? this.spots(m.unit) : [], m?.tint ?? '')) this.dirty = true;
+  }
+  /** Sparks burst out of a unit that casts a spell of this color. */
+  cast(id: string, tint: string) { this.sparks.burst(this.spots(id), tint); this.dirty = true; }
 
   private animate(dt: number) {
     let moving = false;

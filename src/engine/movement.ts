@@ -199,12 +199,14 @@ function spend(c: Ctx, a: Pt, b: Pt, jump = false): number {
 /** Which ground a route may use: anything, anything but dangerous, or neither difficult nor dangerous. */
 export type Ground = 'any' | 'noMines' | 'clear';
 
+/** How far a unit can still go over difficult ground, out of `max`. What it has moved already before casting a spell counts too. */
+const slowly = (s: GameState, u: Unit, max: number) => Math.max(0, Math.min(6 - (s.start?.unit === u.id ? s.start.used : 0), max));
 /** Preferred order: clean route, then slow through difficult, then risk the mines. */
 function passes(s: GameState, u: Unit, max: number, ground: Ground): Pass[] {
   if (unitHas(u, 'Flying')) return [{ avoid: [], max }];
   const diff = unitHas(u, 'Strider') ? [] : s.terrain.filter(isDifficult);
   const mine = s.terrain.filter(t => t.kind === 'mines');
-  const slow = Math.min(6, max);
+  const slow = slowly(s, u, max);
   const out: Pass[] = [{ avoid: [...diff, ...mine], max }];
   if (ground === 'clear') return out;
   if (diff.length) out.push({ avoid: mine, max: slow });
@@ -731,7 +733,7 @@ interface Entry extends Pt { g: number; floor: number; lane: Step[]; difficult: 
 export interface Access { i: number; max: number; slow: number; ways: Entry[][] }
 export function access(s: GameState, u: Unit, i: number, max: number): Access | null {
   if (!mayEnter(s, u, i)) return null;
-  const t = s.terrain[i], r = baseRadius(u.def), slow = unitHas(u, 'Strider') || unitHas(u, 'Flying') ? max : Math.min(6, max), f = floorAt(u);
+  const t = s.terrain[i], r = baseRadius(u.def), slow = unitHas(u, 'Strider') || unitHas(u, 'Flying') ? max : slowly(s, u, max), f = floorAt(u);
   const clean = { difficult: false, dangerous: false }, ways: Entry[][] = u.models.map(() => []);
   if (u.inside === i) {
     u.models.forEach((m, k) => ways[k].push({ x: m.x, y: m.y, g: 0, floor: f, lane: [{ x: m.x, y: m.y, h: heightOf(t, f) }], ...clean }));

@@ -45,6 +45,8 @@ test('messages are cut to size and lose what can\'t be seen', () => {
 test('news from the other player is checked before it is shown', () => {
   const plan = { k: 'plan', seq: 3, unit: '1-0', to: { x: 4, y: 5, z: 'no' }, held: 1, bad: false, act: 'fly', at: ['0-1', 7], more: '<b>' };
   expect(cleanLive(plan)).toEqual({ k: 'plan', seq: 3, unit: '1-0', to: { x: 4, y: 5 }, held: false, bad: false, act: null, at: ['0-1'] });
+  expect(cleanLive({ ...plan, spell: 2 })).toMatchObject({ spell: 2 });
+  for (const spell of [-1, 0.5, '2', 1e9, null]) expect(cleanLive({ ...plan, spell })).not.toHaveProperty('spell');
   expect(cleanLive({ ...plan, into: 4 })).toMatchObject({ into: 4 });
   for (const into of [-1, 0.5, '4', 1e9]) expect(cleanLive({ ...plan, into })).not.toHaveProperty('into');
   expect(cleanLive({ ...plan, to: { x: 1e9, y: NaN } })).toMatchObject({ to: null });

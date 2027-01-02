@@ -1,7 +1,7 @@
 import type { Action, GameState, Pt, Unit } from '../engine/types';
 import { baseRadius, isMelee, val } from '../engine/rules';
 import { dist, formation, gapTo } from '../engine/geometry';
-import { BLINK, canNudge, freeMoves, nudgeMax, mayDo, unitOf, type Nudge } from '../engine/game';
+import { begun, BLINK, canNudge, freeMoves, nudgeMax, mayDo, unitOf, type Nudge } from '../engine/game';
 import { canBlink, dropTo, follow, inMines, shift, slidesOverMines, type Path } from '../engine/movement';
 import { carriers, expected } from '../engine/combat';
 import { edge } from '../engine/challenge';
@@ -104,7 +104,7 @@ export function withFreeMoves(s: GameState, plan: () => Action): Action {
     const u = unitOf(s, p.unit), { x, y } = u.models[0], was = s.start;
     // What would this unit do if it stood here? That may be something else than a moment ago, so a step towards an objective is next best.
     s.pending = [];
-    s.start ??= { unit: u.id, bound: true, blink: null, mines: false };
+    s.start ??= { ...begun(u.id), bound: true };
     const a = plan();
     s.pending = [p];
     s.start = was;
