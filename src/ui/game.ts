@@ -3,14 +3,14 @@ import {
   type Action, type ActionKind, type GameState, type LogEntry, type Player, type Pt, type Spell, type Unit,
 } from '../engine/types';
 import { untouched, zoneText } from '../engine/layouts';
-import { ambusher, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
+import { ambusher, baseRadius, has, isMelee, isRanged, unitHas, val } from '../engine/rules';
 import { dist, gap, gapTo, inBoard, levelAt, ptInside, segTerrain, visiblePoints } from '../engine/geometry';
 import { heightOf, infoOf, nameOf } from '../engine/terrain';
-import { access, bays, berths, canDeploy, canPlaceObjective, hasRoom, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, type Access, type Path } from '../engine/movement';
+import { access, arrived, bays, berths, canDeploy, canPlaceObjective, hasRoom, chargePath, depth, dropTo, enterPath, foesOf, inMines, mayEnter, pathTo, reach, settleIn, standing, type Access, type Path } from '../engine/movement';
 import { edge } from '../engine/challenge';
 import { doorsOf, enterable, floorAtHeight, floorsOf, openingsOf, type Door } from '../engine/buildings';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
-import { BLINK, MARKERS, RuleError, actor, arranging, canNudge, counting, freeMoves, fresh, hasShot, nudgeMax, mayCast, mayDo, placeable, score } from '../engine/game';
+import { BLINK, MARKERS, RuleError, actor, arranging, canNudge, counting, freeMoves, fresh, hasShot, moveLeft, nudgeMax, mayCast, mayDo, placeable, score, whyNot } from '../engine/game';
 import { MOST_WORDS, cleanWords, type Live, type Look, type Plan } from '../net/live';
 import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
@@ -79,6 +79,12 @@ interface Storey { unit: string; b: number; f: number; until: number }
 const REMEMBER = 4000;
 /** How close to a building a unit must be to be offered its ladder, and how far it is moved aside to fit on another floor, in inches. */
 const BESIDE = 1, ASIDE = 1;
+/** How long a gray button says why it is gray, in milliseconds. */
+const EXCUSE = 2500;
+/** A button that can't be used now if there is a `why`. It can still be pressed, and then says so. */
+const grayed = (why: string) => (why ? `aria-disabled="true" data-why="${esc(why)}"` : '');
+/** Inches for a button, rounded down so that it never promises too much. */
+const inches = (n: number) => `${Math.floor(n * 10 + 1e-6) / 10}"`;
 /** Two clicks this close together, in milliseconds, are a double click. */
 const DOUBLE = 450;
 /** With dice off, the time between the sounds of two log lines, in seconds, and how many are heard. */
@@ -223,12 +229,14 @@ export class GameView {
       <div class="banner" aria-hidden="true" hidden></div>
       <p class="turn" role="status" hidden></p>
       <div class="tip" hidden></div>
+      <div class="excuse" role="status" data-plain hidden></div>
       <aside class="peek" aria-label="Unit details" hidden></aside>
     </div>`;
     const o = { signal: this.abort.signal };
     // Messages that lie on top of everything stay clear of the choices, see `--dock` in the styles.
     this.dockSize.observe(this.q('.dock'));
     root.addEventListener('click', e => this.onButton(e), o);
+    root.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') this.excuse((e.target as Element).closest<HTMLElement>('[data-why]')); }, o);
     root.querySelector('.say')!.addEventListener('submit', e => { e.preventDefault(); this.say(); }, o);
     root.querySelector('.feat')!.addEventListener('click', () => { if (this.card?.timed) this.untell(); }, o);
     // Buttons that stand for a unit show its card too, by mouse or by keyboard.
@@ -400,7 +408,7 @@ export class GameView {
     const s = this.s, u = this.unit(r.unit), foe = this.unit(r.at[0] ?? null);
     let path: Path | null = null;
     if (u && r.act && r.to && s.phase === 'play' && !s.active && !s.pending.length && u.status === 'board' && u.owner === actor(s))
-      path = r.act !== 'charge' ? r.into === undefined ? pathTo(s, u, r.to, moveOf(u, r.act)) : enterPath(s, u, r.into, moveOf(u, r.act), r.floor, r.to) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveOf(u, 'charge')) : null;
+      path = r.act !== 'charge' ? r.into === undefined ? pathTo(s, u, r.to, moveLeft(s, u, r.act)) : enterPath(s, u, r.into, moveLeft(s, u, r.act), r.floor, r.to) : foe?.status === 'board' && foe.owner !== u.owner ? chargePath(s, u, foe, moveLeft(s, u, 'charge')) : null;
     this.traced = { key, path };
     return path;
   }
@@ -619,8 +627,12 @@ export class GameView {
       const was = this.shown, feats = featsOf(was, next), theirs = (f: Feat) => this.ses.me !== null && f.p !== this.ses.me;
       // What players have just chosen to do is no news to them. Units still off the table are told of once they stand on it.
       const news = feats.filter(f => f.by.status === 'board' && (!f.chosen || theirs(f))), late = feats.filter(f => f.by.status !== 'board' && theirs(f));
-      this.plead(next, show);
+      // It may have to walk to where it casts first.
+      const walks = show && (next.start?.used ?? 0) > (was.start?.used ?? 0);
+      if (!walks) this.plead(next, show);
       if (show) await this.perform(next, gone, news, late);
+      if (gone.aborted) return;
+      if (walks) this.plead(next, show);
       const falls = fallen(this.shown, next), ends = falls.map(f => ({ ...f, how: fate(this.shown, next, f) })), plan = this.planned() ?? this.foreseen(next);
       let quiet: Promise<void> | null = null;
       if (!show) {
@@ -817,8 +829,13 @@ export class GameView {
 
   /** The player has chosen to hold, but not confirmed it yet. */
   private get holding() { const a = this.ghost?.action; return a?.t === 'activate' && a.action === 'hold'; }
-  /** What is planned on the table. Holding changes nothing there. */
-  private get move() { return this.holding ? null : this.ghost; }
+  /** What is planned on the table. Holding, or going no further, changes nothing there. */
+  private get move() { const g = this.ghost; return g?.action.t === 'activate' && !g.path ? null : g; }
+  /** The way that is planned for an Advance or a Rush. A spell can be cast at the end of it, and then the unit may go on from there. */
+  private get trip(): { path: Path; as: 'advance' | 'rush'; to: Pt; into?: number; floor?: number } | null {
+    const g = this.ghost, a = g?.action;
+    return g?.path && a?.t === 'activate' && (a.action === 'advance' || a.action === 'rush') ? { path: g.path, as: a.action, to: a.to, ...(a.into === undefined ? {} : { into: a.into, ...(a.floor ? { floor: a.floor } : {}) }) } : null;
+  }
   /** The move that the player has just confirmed, if it is one along a path. */
   private planned() { const g = this.ghost; return g?.path && g.action.t === 'activate' ? { unit: g.action.unit, path: g.path } : null; }
 
@@ -1256,7 +1273,8 @@ export class GameView {
     const free = !this.mode || this.loose;
     if (over && over.owner !== u.owner && (free || this.mode === 'charge')) {
       if (!u.def.weapons.some(isMelee) && !val(u.def, 'Impact')) { this.error = 'This unit has no melee attacks.'; return; }
-      if (!mayDo(this.s, u, 'charge')) { this.error = 'After teleporting that far it can only rush.'; return; }
+      const no = whyNot(this.s, u, 'charge');
+      if (no) { this.error = `${no}.`; return; }
       this.mode = 'charge'; this.loose ||= free;
       this.aimCharge(u, over);
       return;
@@ -1397,6 +1415,19 @@ export class GameView {
     this.hinting = !!part;
     this.tip(part && `<b>${esc(part.dataset.hint!)}</b> <span>${esc(part.dataset.more ?? '')}</span>`, x, y);
   }
+  private excused = 0;
+  /** Says above a gray button why it can't be used right now, like the buttons for stairs do. */
+  private excuse(b: HTMLElement | null) {
+    const el = this.q('.excuse') as HTMLElement, why = b?.dataset.why;
+    clearTimeout(this.excused);
+    el.hidden = !why;
+    if (!b || !why) return;
+    el.textContent = why;
+    const r = b.getBoundingClientRect();
+    el.style.left = `${Math.max(6, Math.min(r.left + (r.width - el.offsetWidth) / 2, innerWidth - el.offsetWidth - 6))}px`;
+    el.style.top = `${Math.max(6, r.top - el.offsetHeight - 5)}px`;
+    this.excused = window.setTimeout(() => this.excuse(null), EXCUSE);
+  }
   private tip(html: string | null, x = 0, y = 0) {
     const el = this.q('.tip') as HTMLElement;
     el.hidden = !html;
@@ -1471,7 +1502,7 @@ export class GameView {
     }
     const mage = this.spell >= 0 ? this.caster() : null;
     // Before it acts, a click on a friend that it can't be cast on chooses that one instead.
-    if (hit && mage && (s.active || hit.owner !== by || spellTargets(s, mage, s.spells[by][this.spell]).includes(hit))) { this.togglePick(hit.id); return true; }
+    if (hit && mage && (s.active || hit.owner !== by || this.marksFor(mage).includes(hit.id))) { this.togglePick(hit.id); return true; }
     if (s.active) {
       if (hit && hit.owner !== by && this.weapon >= 0) {
         const a = this.unit(s.active.unit)!;
@@ -1490,12 +1521,19 @@ export class GameView {
     if (hit && hit.id !== u.id) return false;
     this.loose = false;
     if (!this.aimAt(u, p, this.mode)) { this.error = 'Out of reach, or too close to something.'; this.ghost = null; }
+    // From there the spell may no longer reach them.
+    if (mage) { const ok = this.marksFor(mage); this.picks = this.picks.filter(id => ok.includes(id)); }
     return true;
   }
 
+  /** Plans to go no further than it has gone already to cast a spell. */
+  private stopHere(u: Unit, mode: 'advance' | 'rush') {
+    const to = { x: u.models[0].x, y: u.models[0].y }, shoots = this.guns(u).length > 0 && (mode === 'advance' || unitHas(u, 'Quick Shot'));
+    this.ghost = { to, path: null, action: { t: 'activate', unit: u.id, action: mode, to, ...(u.inside === undefined ? {} : { into: u.inside, ...(u.floor ? { floor: u.floor } : {}) }) }, note: `Stop here${shoots ? ', then shoot' : ''}` };
+  }
   /** Plans a move to `p`, or to the closest legal spot near it. */
   private aimMove(u: Unit, p: Pt, mode: 'advance' | 'rush'): boolean {
-    const s = this.s, max = moveOf(u, mode);
+    const s = this.s, max = moveLeft(s, u, mode);
     let path = pathTo(s, u, p, max);
     if (!path) {
       // Forgive near misses: snap to the closest legal spot within an inch or so.
@@ -1521,7 +1559,7 @@ export class GameView {
   private buildingAt(p: Pt): number | null { const i = this.s.terrain.findIndex(t => enterable(t) && ptInside(p, t)); return i < 0 ? null : i; }
   private accessOf(u: Unit, b: number, mode: 'advance' | 'rush'): Access | null {
     const k = `${u.id}/${mode}/${b}`;
-    if (!this.doorways.has(k)) this.doorways.set(k, unitHas(u, 'Immobile') || u.shaken ? null : access(this.s, u, b, moveOf(u, mode)));
+    if (!this.doorways.has(k)) this.doorways.set(k, unitHas(u, 'Immobile') || u.shaken ? null : access(this.s, u, b, moveLeft(this.s, u, mode)));
     return this.doorways.get(k)!;
   }
   /** `empty` is as if nobody else were there. */
@@ -1540,7 +1578,10 @@ export class GameView {
     return this.reaches.get(k)!.length > 0;
   }
   /** The actions a move may still turn out to be. */
-  private modes(): ('advance' | 'rush')[] { return !this.mode || this.loose ? ['advance', 'rush'] : this.mode === 'charge' ? [] : [this.mode]; }
+  private modes(): ('advance' | 'rush')[] {
+    const u = this.unit(this.held?.unit ?? this.sel);
+    return !this.mode || this.loose ? (['advance', 'rush'] as const).filter(m => !u || mayDo(this.s, u, m)) : this.mode === 'charge' ? [] : [this.mode];
+  }
   /** The storey that a unit is on, or would be on, in or on a building. */
   private storeyOf(u: Unit, b: number): number | null {
     return u.inside === b ? u.floor ?? 0 : u.inside === undefined && ptInside(u.models[0], this.s.terrain[b]) ? floorsOf(this.s.terrain[b]) : null;
@@ -1735,7 +1776,7 @@ export class GameView {
   }
 
   private aimCharge(u: Unit, t: Unit) {
-    const path = chargePath(this.s, u, t, moveOf(u, 'charge'));
+    const path = chargePath(this.s, u, t, moveLeft(this.s, u, 'charge'));
     if (!path) { this.error = `${t.def.name} is out of charge reach.`; this.ghost = null; return; }
     this.look = t.id;
     this.ghost = {
@@ -1752,6 +1793,19 @@ export class GameView {
 
   /** The unit that could cast a spell right now: the one that is chosen, or after moving the active one. */
   private caster(): Unit | null { const s = this.s, u = this.unit(s.active?.unit ?? this.sel); return u && unitHas(u, 'Caster') && mayCast(s, u) ? u : null; }
+  /** The game as it will be when that unit casts: with the unit at the end of the way that is planned for it. */
+  private casting(u: Unit): { s: GameState; u: Unit } {
+    const g = this.ghost, t = this.trip, s = this.s;
+    if (!g || !t || s.active || this.sel !== u.id) return { s, u };
+    if (this.ahead?.g !== g || this.ahead.s !== s) {
+      const then = t.path.lanes ? arrived(u, t.path) : standing(s, u, t.to);
+      this.ahead = { g, s, then: { s: { ...s, units: s.units.map(k => (k === u ? then : k)) }, u: then } };
+    }
+    return this.ahead.then;
+  }
+  private ahead: { g: Ghost; s: GameState; then: { s: GameState; u: Unit } } | null = null;
+  /** Everyone that the chosen spell can be cast on. */
+  private marksFor(u: Unit): string[] { const at = this.casting(u), x = at.s.spells[u.owner][this.spell]; return x ? spellTargets(at.s, at.u, x).map(t => t.id) : []; }
   /** Thinks better of a spell. */
   private dropSpell() { this.spell = -1; this.picks = []; this.boost = 0; }
   /** The spell that somebody is thinking of: this player, or the other one as far as is known. */
@@ -1776,7 +1830,7 @@ export class GameView {
     if (!a) return;
     const x = s.spells[a.owner][this.spell];
     if (this.picks.includes(id)) this.picks = this.picks.filter(k => k !== id);
-    else if (!spellTargets(s, a, x).some(t => t.id === id)) this.error = `${x.name} cannot reach or affect that unit.`;
+    else if (!this.marksFor(a).includes(id)) this.error = `${x.name} cannot reach or affect that unit.`;
     else this.picks = [...this.picks, id].slice(-x.targets);
   }
 
@@ -1789,7 +1843,8 @@ export class GameView {
   private onButton(e: Event) { this.noticing(() => this.press(e)); }
   private press(e: Event) {
     const b = (e.target as Element).closest<HTMLElement>('[data-act]');
-    if (!b) return;
+    this.excuse(b);
+    if (!b || b.dataset.why) { if (b) speaker.play('select'); return; }
     const id = b.dataset.id ?? '', u = this.unit(this.sel);
     switch (b.dataset.act) {
       case 'quit': return this.askToLeave();
@@ -1829,6 +1884,8 @@ export class GameView {
       }
       default:
         if (!this.mine) return;
+        // What came of the last spell lies where the unit may go next. Choosing that means it has been read.
+        if (!this.playing && ['hold', 'mode', 'spell'].includes(b.dataset.act!)) this.hush();
         switch (b.dataset.act) {
           case 'hold':
             if (!u) break;
@@ -1845,6 +1902,8 @@ export class GameView {
             // With only one enemy to charge there is nothing to choose. Cancel then goes back to all the options.
             const list = u && id === 'charge' ? foesOf(this.s, u).filter(t => this.chargeable(u, t)) : [];
             if (u && list.length === 1) { this.loose = true; this.aimCharge(u, list[0]); }
+            // Having moved to cast, it may well have gone far enough.
+            if (u && id !== 'charge' && this.s.start?.used) this.stopHere(u, id as 'advance' | 'rush');
             break;
           }
           case 'storey': { const [b, f] = id.split(':').map(Number), l = this.lodger(); if (l) { this.error = ''; if (!this.restorey(l.u, b, f)) speaker.play('select'); } else if (u && this.ghost && b in this.s.terrain) { this.error = ''; if (!this.changeStorey(u, b, f)) speaker.play('select'); } break; }
@@ -1857,16 +1916,16 @@ export class GameView {
             this.dropSpell();
             this.error = '';
             if (!a) break;
-            this.mode = null; this.loose = false; this.ghost = null; this.look = null; this.storey = null;
+            this.look = null;
             if (again) break;
             this.spell = +id;
-            const list = spellTargets(this.s, a, this.s.spells[a.owner][this.spell]);
-            if (list.length === 1) this.picks = [list[0].id];
+            const list = this.marksFor(a);
+            if (list.length === 1) this.picks = list;
             break;
           }
           case 'pick': this.togglePick(id); break;
           case 'boost': this.boost = +id; break;
-          case 'cast': { const a = this.caster(); if (a) return this.send({ t: 'cast', unit: a.id, spell: this.spell, targets: this.picks, boost: this.boost }); break; }
+          case 'cast': { const a = this.caster(); const t = this.trip; if (a) return this.send({ t: 'cast', unit: a.id, spell: this.spell, targets: this.picks, boost: this.boost, ...(t && !this.s.active ? { move: { as: t.as, to: t.to, ...(t.into === undefined ? {} : { into: t.into, floor: t.floor ?? 0 }) } } : {}) }); break; }
           case 'dispel': return this.send({ t: 'dispel', n: +id });
           case 'mend': return this.send({ t: 'mend', unit: id });
           case 'fire': return this.send({ t: 'shoot', weapon: this.weapon, target: id });
@@ -1968,7 +2027,7 @@ export class GameView {
 
   private reachOf(u: Unit, mode: 'advance' | 'rush'): Pt[] {
     const k = `${u.id}/${mode}`;
-    if (!this.reaches.has(k)) this.reaches.set(k, reach(this.s, u, moveOf(u, mode)));
+    if (!this.reaches.has(k)) this.reaches.set(k, reach(this.s, u, moveLeft(this.s, u, mode)));
     return this.reaches.get(k)!;
   }
 
@@ -1998,7 +2057,7 @@ export class GameView {
   private marks(s: GameState): Marks {
     const by = actor(s), u = this.unit(this.sel), g = this.move, h = this.held, rings = new Map<string, Ring>();
     const act = s.active ? this.unit(s.active.unit) : null;
-    const mage = this.mine && this.spell >= 0 ? this.caster() : null, canPick = mage ? spellTargets(s, mage, s.spells[mage.owner][this.spell]).map(t => t.id) : [];
+    const mage = this.mine && this.spell >= 0 ? this.caster() : null, canPick = mage ? this.marksFor(mage) : [];
     const charging = this.mine && u && this.mode === 'charge' && !g ? foesOf(s, u).filter(t => this.chargeable(u, t)).map(t => t.id) : [];
     // Outlines take the place of rings while two units fight.
     for (const k of this.fight ? [] : s.units) {
@@ -2077,7 +2136,7 @@ export class GameView {
   private guns(u: Unit) { return u.def.weapons.filter((w, i) => isRanged(w) && !u.spent.includes(i)); }
   private chargeable(u: Unit, t: Unit) {
     const k = `${u.id}>${t.id}`;
-    if (!this.reaches.has(k)) this.reaches.set(k, chargePath(this.s, u, t, moveOf(u, 'charge')) ? [t.models[0]] : []);
+    if (!this.reaches.has(k)) this.reaches.set(k, chargePath(this.s, u, t, moveLeft(this.s, u, 'charge')) ? [t.models[0]] : []);
     return this.reaches.get(k)!.length > 0;
   }
 
@@ -2144,32 +2203,33 @@ export class GameView {
       + '<div class="acts"><button class="main" data-act="hold">Recover</button><button data-act="cancel">Pick another</button></div>';
 
     // A charge is made at one enemy. Once that is picked, all that is left is to confirm it.
-    if (g && this.mode === 'charge') return head(unitLabel(u), '') + this.earlyHtml(u, true) + err + confirm;
+    if (g && this.mode === 'charge') return head(unitLabel(u), '') + this.earlyHtml(u, 'Cancel the charge first', true) + err + confirm;
 
-    const stuck = unitHas(u, 'Immobile'), can = (a: ActionKind) => mayDo(s, u, a);
+    const stuck = unitHas(u, 'Immobile'), used = s.start?.used ?? 0, no = (a: ActionKind) => (stuck && a !== 'hold' ? 'It can\'t move' : whyNot(s, u, a));
     const fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
     const shoots = this.guns(u).length > 0;
-    const mode = (m: 'advance' | 'rush' | 'charge', sub: string, off: boolean) =>
-      `<button data-act="mode" data-id="${m}" aria-pressed="${this.mode === m}" ${off ? 'disabled' : ''}>${m[0].toUpperCase() + m.slice(1)} <small>${sub}</small></button>`;
-    const menu = `<div class="modes"><button data-act="hold" aria-pressed="${this.holding}" ${can('hold') ? '' : 'disabled'}>Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
-      ${mode('advance', `${moveOf(u, 'advance')}"${shoots ? ', then shoot' : ''}`, stuck || !can('advance'))}
-      ${mode('rush', `${moveOf(u, 'rush')}", no shooting`, stuck)}
-      ${mode('charge', `${moveOf(u, 'charge')}", then fight`, stuck || !fights || !can('charge'))}</div>`
+    const mode = (m: 'advance' | 'rush' | 'charge', sub: string, why = no(m)) =>
+      `<button data-act="mode" data-id="${m}" aria-pressed="${this.mode === m}" ${grayed(why)}>${m[0].toUpperCase() + m.slice(1)} <small>${sub}</small></button>`;
+    const menu = `<div class="modes"><button data-act="hold" aria-pressed="${this.holding}" ${grayed(no('hold'))}>Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
+      ${mode('advance', `${inches(moveLeft(s, u, 'advance'))}${used ? ' left' : ''}${shoots ? ', then shoot' : ''}`)}
+      ${mode('rush', `${inches(moveLeft(s, u, 'rush'))}${used ? ' left' : ''}, no shooting`)}
+      ${mode('charge', `${inches(moveLeft(s, u, 'charge'))}${used ? ' left' : ''}, then fight`, fights ? no('charge') : 'It has no melee attacks')}</div>`
       + (g || this.mode ? '' : this.freeHtml(u));
     let hint = `${stuck ? 'Choose an action.' : 'Drag it to move or charge, or choose an action.'}${shoots ? ' Dashed rings show how far its weapons reach.' : ''}`;
     let targets = '';
     if (this.mode === 'charge') {
-      const list = foesOf(s, u).filter(t => chargePath(s, u, t, moveOf(u, 'charge')));
+      const list = foesOf(s, u).filter(t => chargePath(s, u, t, moveLeft(s, u, 'charge')));
       hint = list.length ? 'Choose who to charge.' : 'Nobody is within charge reach.';
       targets = `<div class="pick">${list.map(t => {
         return `<button data-act="aim" data-id="${esc(t.id)}">${unitLabel(t)}</button>`;
       }).join('')}</div>`;
-    } else if (this.mode) hint = 'Click a shaded spot, or drag the unit there.';
-    // Once an action is being chosen, its spells stay in view but wait. Cancel leads back to them.
-    const acting = !!g || !!this.mode, early = this.earlyHtml(u, acting), back = early && acting && !g ? '<div class="acts"><button data-act="cancel">Cancel</button></div>' : '', left = `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left`;
+    } else if (this.mode) hint = used ? 'Confirm to stop here, or click a shaded spot to go on.' : 'Click a shaded spot, or drag the unit there.';
+    // While it may still be on the move, its spells can be cast from wherever that leads. Any other choice has to be taken back first.
+    const acting = !!g || !!this.mode, early = this.earlyHtml(u, this.holding ? 'Cancel Hold first' : this.mode === 'charge' ? 'Cancel the charge first' : '', acting), trip = this.trip, back = early && acting && !g ? '<div class="acts"><button data-act="cancel">Cancel</button></div>' : '', left = `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left`;
     // A spell that has been chosen is all there is to decide on. Cancel leads back.
-    if (early && this.spell >= 0) return head(`cast with ${unitLabel(u)}`, `It has ${left}, and can still act afterwards.`) + early;
-    return head(unitLabel(u), early && !acting ? `Cast a spell first, or drag it or choose an action. It has ${left}.` : hint) + early + menu + err + targets + confirm + back;
+    if (early && this.spell >= 0) return head(`cast with ${unitLabel(u)}`, `It has ${left}. ${trip ? `Casting moves it ${trip.path.len.toFixed(1)}" first, and then it can go on with what is left.` : 'It can still act afterwards.'}`) + early;
+    if (early && trip) hint = 'Cast a spell from there and go on afterwards, or confirm to end its move there.';
+    return head(unitLabel(u), early && !acting ? `Cast a spell, drag it or choose an action. It has ${left}.` : hint) + early + menu + err + targets + confirm + back;
   }
 
   /** What the unit can do before it acts. */
@@ -2200,11 +2260,12 @@ export class GameView {
       <div class="acts"><button class="main" data-act="deployed" ${todo ? 'disabled' : ''}>Confirm</button></div>`;
   }
 
-  /** The spells to choose from, and for the chosen one what it does, whom it is for and how many tokens go into it. With `off` they are only there to be seen. */
-  private spellsHtml(u: Unit, off = false): string {
-    const s = this.s, list = s.spells[u.owner], x = off ? undefined : list[this.spell];
+  /** The spells to choose from, and for the chosen one what it does, whom it is for and how many tokens go into it. With `off` they are only there to be seen, and that is why. */
+  private spellsHtml(unit: Unit, off = ''): string {
+    const { s, u } = this.casting(unit), list = s.spells[u.owner], x = off ? undefined : list[this.spell];
+    const why = (k: Spell, i: number) => tried(s, u).includes(i) ? 'Already tried this time' : k.cost > u.tokens ? 'Not enough spell tokens' : off || (canCast(s, u, i) ? '' : 'No target in range and in sight');
     // Before the unit acts or shoots there is more to choose from, so then the list makes room for the chosen one.
-    const alone = !!x && s.active?.stage !== 'cast', spells = alone ? '' : list.map((k, i) => `<button data-act="spell" data-plain data-id="${i}" aria-pressed="${!off && i === this.spell}" ${!off && canCast(s, u, i) ? '' : 'disabled'}>${esc(k.name)}
+    const alone = !!x && s.active?.stage !== 'cast', spells = alone ? '' : list.map((k, i) => `<button data-act="spell" data-plain data-id="${i}" aria-pressed="${!off && i === this.spell}" ${grayed(why(k, i))}>${esc(k.name)}
       <small>${tried(s, u).includes(i) ? 'already tried' : k.cost > u.tokens ? `needs ${num(k.cost)} tokens` : canCast(s, u, i) ? `${num(k.cost)} token${k.cost > 1 ? 's' : ''}` : 'no target'}</small></button>`).join('');
     let aim = '';
     if (x) {
@@ -2217,11 +2278,11 @@ export class GameView {
     }
     return `<div class="pick">${spells}</div>${this.error ? `<p class="error" role="alert">${esc(this.error)}</p>` : ''}${aim}`;
   }
-  /** Spells can also be cast before the unit does anything else. Left out if it has nothing left to cast. */
-  private earlyHtml(u: Unit, off = false): string {
+  /** The spells of a unit that has more to choose from than those. It gets less room with `tight`, while the table matters more. */
+  private earlyHtml(u: Unit, off = '', tight = false): string {
     const s = this.s;
-    if (!unitHas(u, 'Caster') || !mayCast(s, u) || !s.spells[u.owner].some((x, i) => x.cost <= u.tokens && !tried(s, u).includes(i))) return '';
-    return `<section class="early${off ? ' off' : ''}">${this.spellsHtml(u, off)}</section>`;
+    if (!unitHas(u, 'Caster') || !mayCast(s, u) || !s.spells[u.owner].length) return '';
+    return `<section class="early${tight && this.spell < 0 ? ' tight' : ''}">${this.spellsHtml(u, off)}</section>`;
   }
 
   private castHtml(head: (t: string, p: string) => string, err: string): string {
@@ -2237,7 +2298,7 @@ export class GameView {
   private shootHtml(head: (t: string, p: string) => string, err: string): string {
     const s = this.s, a = s.active!, u = this.unit(a.unit)!, hold = a.action === 'hold';
     // Until the first shot it can still cast.
-    const spells = mayCast(s, u) && s.spells[u.owner].some((_, i) => canCast(s, u, i)) ? `<section class="early">${this.spellsHtml(u)}</section>` : '';
+    const spells = this.earlyHtml(u);
     if (spells && this.spell >= 0) return head(`cast with ${unitLabel(u)}`, `It has ${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left, and can still shoot afterwards.`) + spells;
     const foes = foesOf(s, u);
     const guns = u.def.weapons.map((w, i) => ({ w, i })).filter(e => isRanged(e.w));
@@ -2245,7 +2306,7 @@ export class GameView {
     const targets = w ? foes.filter(t => canShoot(s, u, this.weapon, t)).map(t => {
       return `<button data-act="fire" data-id="${esc(t.id)}">${unitLabel(t)}${inCover(s, u, t, w, hold) ? ' <small>in cover</small>' : ''}</button>`;
     }).join('') : '';
-    return head(`shoot with ${unitLabel(u)}`, `Pick a weapon, then a target. Up to two targets.${spells ? ' Spells only before the first shot.' : ''}`)
+    return head(`shoot with ${unitLabel(u)}`, `Pick a weapon, then a target. Up to two targets.${spells && s.spells[u.owner].some((_, i) => canCast(s, u, i)) ? ' Spells only before the first shot.' : ''}`)
       + spells + `<div class="pick guns">${guns.map(({ w: x, i }) => {
         const ok = foes.some(t => canShoot(s, u, i, t));
         return `<button data-act="weapon" data-id="${i}" aria-pressed="${i === this.weapon}" ${ok ? '' : 'disabled'}>${esc(x.name)}

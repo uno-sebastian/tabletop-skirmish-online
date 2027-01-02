@@ -20,6 +20,8 @@ action, and returns the copy, or throws `RuleError` with a message fit to show t
 - Before it activates, a unit can make a `free` move (Bounding, Nimble, Teleport). `GameState.start` then says that it is the one to activate, and `mayDo` which actions are left.
 - It can also `cast` before it activates (`mayCast`). That sets `GameState.start` too, with the spells already tried in `start.cast`. They go along into `active.cast`, because each spell gets one try per activation.
 - An activation: `activate`, then `cast` or `mend` if possible, then `shoot` any number of times or a melee, then `end`.
+  A `cast` before `activate` can have a `move`: the unit first goes part of its way, and `start.used` takes that off whatever it does next (`moveLeft`, `whyNot`). In the view that is
+  the planned move (`trip`), and `casting` is the game as it will be from there. Never use `moveOf` for a limit in `ui/`.
   Spells can be cast before `activate`, in the `cast` stage, and in the `shoot` stage until the first shot (`mayCast`). The AIs only use the `cast` stage.
   `active.stage` says which part it is in. Stages with nothing to do are skipped.
 - `endActivation` runs morale, then waits if a push is pending. `passTurn` hands over or ends the round.
@@ -232,6 +234,7 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
   `def.name` when a game starts, so the log has it too. Use `plainName` to get back to the team's own name.
 - Spell tokens belong to units: `orbs` in `label.ts` draws them as dots on the label above the table, and `purse` says whose can be spent on a spell. Never show a total for a player, because tokens too far away don't count.
 - Escape all text with `esc()` and coerce all numbers with `num()`. Names and even coordinates can come from another player.
+- A button that can't be used now stays in place, gray, and says why when it is pressed or pointed at: `grayed(why)` instead of `disabled`, shown by `GameView.excuse`.
 - Hold has to be confirmed like every other action. It is a `ghost` like any plan, but `GameView.move` leaves it out, because nothing changes on the table.
 - `data-hint` and `data-more` on a part of a unit's label say what it is when the pointer is on it (`GameView.hint`). Labels above the table let the pointer through, so there `Table.partAt` looks for it.
 - First click previews, Confirm or a second click commits (except while arranging an army, where one Confirm ends it all). Keep this: it prevents misclicks on phones. Objectives need a real

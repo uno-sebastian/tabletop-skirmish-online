@@ -1,7 +1,7 @@
 import { nameTwins } from './twins';
 import {
   ROUNDS, STATE_VERSION, other,
-  type Action, type ActionKind, type Bonuses, type GameState, type Pending, type Player, type Pt, type Team, type Unit,
+  type Action, type ActionKind, type Start, type Bonuses, type GameState, type Pending, type Player, type Pt, type Team, type Unit,
 } from './types';
 import { ambusher, armed, atHalf, closeHunter, has, isMelee, moveOf, shareAuras, unitHas, useBoons, val, withArmyRule, woundsLeft } from './rules';
 import { dist, gap, gapTo, levelAt } from './geometry';
@@ -10,7 +10,7 @@ import { mapOf } from './maps';
 import { layoutOf } from './layouts';
 import { nameOf } from './terrain';
 import {
-  canBlink, canPlaceObjective, canSlide, slidesOverMines, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, regroup, separate, shift, FALL_MIN, type Jump, type Path,
+  arrived, canBlink, canPlaceObjective, canSlide, slidesOverMines, chargePath, deployAt, dropTo, enterPath, follow, inMines, landing, pathTo, regroup, separate, shift, standing, FALL_MIN, type Jump, type Path,
   flagSpot, hasRoom,
 } from './movement';
 import {
@@ -79,13 +79,25 @@ const board = (s: GameState, p?: Player) =>
 /** Could this unit be the next to activate, as far as its own side goes? After a free move or a spell no other unit can. */
 export const fresh = (s: GameState, u: Unit) => u.status === 'board' && !u.activated && (!s.start || s.start.unit === u.id);
 export const ready = (s: GameState, p: Player) => board(s, p).filter(u => fresh(s, u));
-/** Is this action still open to a unit, after any teleport? */
-export const mayDo = (s: GameState, u: Unit, a: ActionKind) => {
-  const b = s.start?.unit === u.id ? s.start.blink : null;
-  return !b || a === 'rush' || (b === 'move' && a !== 'hold');
+/** What `s.start` is for a unit that has done nothing yet. */
+export const begun = (unit: string): Start => ({ unit, bound: false, blink: null, mines: false, cast: [], used: 0, rough: false, dared: false });
+/** How far a unit can go with an action, less what it has moved already to cast a spell. */
+export const moveLeft = (s: GameState, u: Unit, a: 'advance' | 'rush' | 'charge'): number => {
+  const b = s.start?.unit === u.id ? s.start : null, max = moveOf(u, a);
+  return b ? Math.max(0, (b.rough ? Math.min(6, max) : max) - b.used) : max;
 };
+/** Why an action is no longer open to a unit that has teleported or moved before choosing it, or '' if it is. */
+export const whyNot = (s: GameState, u: Unit, a: ActionKind): string => {
+  const b = s.start?.unit === u.id ? s.start : null;
+  if (!b) return '';
+  if (b.used && a === 'hold') return 'It has already moved';
+  if (b.used && a !== 'hold' && b.used > moveOf(u, a) + 1e-6) return 'Not enough movement';
+  return !b.blink || a === 'rush' || (b.blink === 'move' && a !== 'hold') ? '' : b.blink === 'rush' ? 'After teleporting that far it can only Rush' : 'After teleporting it cannot Hold';
+};
+/** Is this action still open to a unit? */
+export const mayDo = (s: GameState, u: Unit, a: ActionKind) => !whyNot(s, u, a);
 
-/** May this unit cast now? Its activation has two moments for it: before it chooses an action, and after moving. Either way before it attacks. */
+/** May this unit cast now? It can before it chooses an action, which includes part of its move, and after moving. Either way before it attacks. */
 export const mayCast = (s: GameState, u: Unit): boolean => !s.pending.length && (s.active ? s.active.unit === u.id && (s.active.stage === 'cast' || (s.active.stage === 'shoot' && !s.active.fired.length))
   : s.phase === 'play' && u.owner === s.turn && fresh(s, u) && !u.shaken);
 
@@ -94,7 +106,7 @@ const BOUNDS = ['Bounding', 'Nimble'];
 export const BLINK = { move: 3, rush: 6 };
 /** The free moves a unit could make now, before it activates. Not in a building: nobody slides or is put down in there. */
 export function freeMoves(s: GameState, u: Unit): ('bound' | 'blink')[] {
-  if (s.phase !== 'play' || s.active || s.pending.length || u.owner !== s.turn || !fresh(s, u) || u.shaken || u.inside !== undefined || unitHas(u, 'Immobile')) return [];
+  if (s.phase !== 'play' || s.active || s.pending.length || u.owner !== s.turn || !fresh(s, u) || u.shaken || u.inside !== undefined || unitHas(u, 'Immobile') || s.start?.used) return [];
   return [...(BOUNDS.some(n => unitHas(u, n)) && !s.start?.bound && !s.start?.blink ? ['bound' as const] : []), ...(unitHas(u, 'Teleport') && !s.start?.blink ? ['blink' as const] : [])];
 }
 
@@ -211,7 +223,7 @@ function apply(s: GameState, a: Action, by: Player) {
       const dice = BOUNDS.filter(n => unitHas(u, n)).map(() => d6(s));
       const max = dice.reduce((n, d) => n + Math.ceil(d / 2), 0) + +unitHas(u, 'Bounding');
       s.log.push({ k: 'dice', p: by, dice, text: `${u.def.name} bounds up to ${max}"` });
-      s.start = { unit: u.id, bound: true, blink: null, mines: inMines(s, u), cast: s.start?.cast ?? [] };
+      s.start = { ...(s.start ?? begun(u.id)), bound: true, mines: inMines(s, u) };
       s.pending.push({ t: 'bound', player: by, unit: u.id, max });
       return;
     }
@@ -236,15 +248,28 @@ function apply(s: GameState, a: Action, by: Player) {
       must(s.active || typeof a.unit === 'string', 'Choose who casts first');
       const u = unitOf(s, s.active?.unit ?? a.unit!), x = s.spells[by][a.spell];
       must(mayCast(s, u), 'Spells are cast before attacking, by a unit that is not Shaken');
-      must(canCast(s, u, a.spell), 'That spell cannot be cast');
-      const ids = Array.isArray(a.targets) ? a.targets : [], valid = spellTargets(s, u, x);
-      must(ids.length > 0 && ids.length <= x.targets && new Set(ids).size === ids.length
-        && ids.every(id => valid.some(t => t.id === id)), 'Choose valid targets');
+      const ids = Array.isArray(a.targets) ? [...a.targets] : [];
+      /** What is wrong with this spell, cast by the unit from where `k` stands. */
+      const wrong = (k: Unit) => {
+        const at = k === u ? s : { ...s, units: s.units.map(o => (o === u ? k : o)) };
+        if (!canCast(at, k, a.spell)) return 'That spell cannot be cast';
+        const valid = spellTargets(at, k, x);
+        if (!ids.length || ids.length > x.targets || new Set(ids).size !== ids.length || !ids.every(id => valid.some(t => t.id === id))) return 'Choose valid targets';
+        return Number.isInteger(a.boost) && a.boost >= 0 && a.boost <= spare(at, k, by) - x.cost ? '' : 'Not enough spell tokens';
+      };
+      if (a.move) {
+        must(early, 'It has already moved');
+        const path = partWay(s, u, a.move);
+        // Everything is checked before any dice are rolled for the way.
+        const no = wrong(path.lanes ? arrived(u, path) : standing(s, u, path.pts[path.pts.length - 1]));
+        must(!no, no);
+        // It may have fallen or lost its leader to a mine. Then there is no spell, and no tokens are spent.
+        if (!stride(s, u, path) || wrong(u)) return;
+      } else { const no = wrong(u); must(!no, no); }
       u.tokens -= x.cost;
-      must(Number.isInteger(a.boost) && a.boost >= 0 && a.boost <= spare(s, u, by), 'Not enough spell tokens');
       spendTokens(s, u, by, a.boost);
       // Having cast, it is the one to activate.
-      if (early) s.start ??= { unit: u.id, bound: false, blink: null, mines: false, cast: [] };
+      if (early) s.start ??= begun(u.id);
       tried(s, u).push(a.spell);
       if (a.boost) s.log.push({ k: 'info', p: by, text: `${a.boost} extra token${a.boost > 1 ? 's' : ''} behind ${x.name}` });
       if (spare(s, u, other(by))) {
@@ -272,6 +297,45 @@ function apply(s: GameState, a: Action, by: Player) {
     default:
       throw new RuleError('That is not possible right now');
   }
+}
+
+/** The way for part of a unit's move. */
+function partWay(s: GameState, u: Unit, m: NonNullable<Extract<Action, { t: 'cast' }>['move']>): Path {
+  must(m && m.to && Number.isFinite(m.to.x) && Number.isFinite(m.to.y), 'That is not a place');
+  must(!unitHas(u, 'Immobile'), 'Immobile units can only Hold');
+  must(m.as === 'advance' || m.as === 'rush', 'It can only advance or rush there');
+  must(mayDo(s, u, m.as), whyNot(s, u, m.as));
+  const max = moveLeft(s, u, m.as);
+  must(m.into === undefined || Number.isInteger(m.into), 'That is not a building');
+  const path = m.into === undefined ? pathTo(s, u, m.to, max) : enterPath(s, u, m.into, max, m.floor ?? 0, m.to);
+  must(path, 'Out of reach');
+  return path;
+}
+
+/** Makes part of a unit's move before it casts a spell. Returns false if that ended its activation. */
+function stride(s: GameState, u: Unit, path: Path): boolean {
+  const b = s.start ??= begun(u.id), risky = !b.dared && (b.mines || inMines(s, u) || path.dangerous);
+  s.log.push({ k: 'info', p: u.owner, text: `${u.def.name} moves ${path.len.toFixed(1)}"${doorway(s, u, path)}` });
+  u.moved = true;
+  b.used += path.len;
+  b.rough ||= path.difficult;
+  const end = () => {
+    s.start = null;
+    s.active = activation(u, 'advance', b.cast);
+    useBoons(u, 'move');
+    endActivation(s);
+    return false;
+  };
+  for (const j of path.jumps) if (!jump(s, u, path, j)) return end();
+  follow(u, path);
+  if (risky) { b.dared = true; if (dangerous(s, u, true)) return end(); }
+  return true;
+}
+/** In the log: where a route leads, if it goes in or out of a building or up or down in it. */
+function doorway(s: GameState, u: Unit, path: Path): string {
+  const climbed = (path.floor ?? 0) - (u.floor ?? 0);
+  return path.into !== undefined && path.into === u.inside ? climbed ? `, ${climbed > 0 ? 'up' : 'down'} the stairs` : ''
+    : path.into === undefined ? u.inside === undefined ? '' : `, out of the ${nameOf(s.terrain[u.inside]).toLowerCase()}` : `, into the ${nameOf(s.terrain[path.into]).toLowerCase()}`;
 }
 
 /** Gives the next placement to `p`, or whoever still has something to place, or moves the phase on. */
@@ -373,31 +437,34 @@ function wipedOut(s: GameState): boolean {
 
 // ---- Activation ----
 
+const activation = (u: Unit, action: ActionKind, cast: number[], foe: string | null = null): NonNullable<GameState['active']> => ({
+  unit: u.id, action, stage: 'cast', foe, near: false, fired: [], targets: [], melee: [], cast, mended: false, wild: null,
+});
+
 function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Player) {
   const u = unitOf(s, a.unit);
   must(s.phase === 'play' && !s.active, 'You cannot activate a unit now');
   must(u.owner === by && fresh(s, u), 'That unit cannot activate');
-  must(mayDo(s, u, a.action), s.start?.blink === 'rush' ? 'After teleporting that far it can only Rush' : 'After teleporting it cannot Hold');
-  const mined = !!s.start?.mines, cast = s.start?.cast ?? [];
-  s.start = null;
-  s.active = {
-    unit: u.id, action: a.action, stage: 'cast', foe: a.action === 'charge' ? a.target : null, near: false,
-    fired: [], targets: [], melee: [], cast, mended: false, wild: null,
-  };
+  must(mayDo(s, u, a.action), whyNot(s, u, a.action));
+  const before = s.start ?? begun(u.id), mined = before.mines;
+  s.active = activation(u, a.action, before.cast, a.action === 'charge' ? a.target : null);
 
   if (u.shaken) {
     must(a.action === 'hold', 'Shaken units must stay idle');
     s.log.push({ k: 'info', p: by, text: `${u.def.name} spends its activation recovering` });
     u.shaken = false;
+    s.start = null;
     dangerous(s, u, inMines(s, u));
     return endActivation(s);
   }
   if (a.action === 'hold') {
+    s.start = null;
     s.log.push({ k: 'info', p: by, text: `${u.def.name} holds` });
     if (dangerous(s, u, mined || inMines(s, u))) return endActivation(s);
   } else {
     must(!unitHas(u, 'Immobile'), 'Immobile units can only Hold');
-    const max = moveOf(u, a.action);
+    // How far it has gone already is needed to find the way.
+    const max = moveLeft(s, u, a.action);
     let path: Path | null;
     let foe: Unit | null = null;
     if (a.action === 'charge') {
@@ -413,10 +480,9 @@ function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Playe
       path = enterPath(s, u, a.into, max, a.floor ?? 0, a.to);
     } else path = pathTo(s, u, a.to, max);
     must(path, a.action === 'charge' ? 'Out of charge reach' : 'Out of reach');
-    const climbed = (path.floor ?? 0) - (u.floor ?? 0);
-    const indoors = path.into !== undefined && path.into === u.inside ? climbed ? `, ${climbed > 0 ? 'up' : 'down'} the stairs` : '' : path.into === undefined ? u.inside === undefined ? '' : `, out of the ${nameOf(s.terrain[u.inside]).toLowerCase()}` : `, into the ${nameOf(s.terrain[path.into]).toLowerCase()}`;
-    const risky = mined || inMines(s, u) || path.dangerous;
-    s.log.push({ k: 'info', p: by, text: foe ? `${u.def.name} charges ${foe.def.name}` : `${u.def.name} ${a.action === 'rush' ? 'rushes' : 'advances'} ${path.len.toFixed(1)}"${indoors}` });
+    s.start = null;
+    const indoors = doorway(s, u, path), risky = !before.dared && (mined || inMines(s, u) || path.dangerous);
+    s.log.push({ k: 'info', p: by, text: !foe && before.used && path.len < 0.05 ? `${u.def.name} ends its ${a.action}` : foe ? `${u.def.name} charges ${foe.def.name}` : `${u.def.name} ${a.action === 'rush' ? 'rushes' : 'advances'} ${path.len.toFixed(1)}"${indoors}` });
     u.moved = true;
     useBoons(u, 'move');
     for (const j of path.jumps) if (!jump(s, u, path, j)) return endActivation(s);
@@ -669,7 +735,7 @@ function resolvePending(s: GameState, a: Action) {
   if (a.to) {
     must(canNudge(s, u, a.to, p), 'The unit cannot go there');
     if (p.t === 'bound') { s.start!.mines ||= slidesOverMines(s, u, a.to); u.moved = true; }
-    if (p.t === 'blink') s.start = { unit: u.id, bound: !!s.start?.bound, mines: !!s.start?.mines || inMines(s, u), cast: s.start?.cast ?? [], blink: dist(u.models[0], a.to) > BLINK.move + 1e-6 ? 'rush' : 'move' };
+    if (p.t === 'blink') s.start = { ...(s.start ?? begun(u.id)), mines: !!s.start?.mines || inMines(s, u), blink: dist(u.models[0], a.to) > BLINK.move + 1e-6 ? 'rush' : 'move' };
     const drop = p.t === 'push' ? dropTo(s, u, a.to) : 0;
     shift(u, a.to);
     s.log.push({ k: 'info', p: p.player, text: p.t === 'push' ? `${u.def.name} is pushed back` : `${u.def.name} ${{ skirmish: 'slips away', consolidate: 'consolidates', bound: 'moves first', blink: 'teleports' }[p.t]}` });

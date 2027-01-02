@@ -128,7 +128,7 @@ export interface Active {
   melee: string[];
 }
 
-/** What a unit has done before its action is chosen: free moves and spells. */
+/** What a unit has done before its action is chosen: free moves, spells, and the part of its move that it made to cast them. */
 export interface Start {
   unit: string;
   /** Has used Bounding or Nimble. */
@@ -139,6 +139,12 @@ export interface Start {
   mines: boolean;
   /** Spells already tried. */
   cast: number[];
+  /** How many inches of its move it has used. Whatever it goes on to do has that much less. */
+  used: number;
+  /** It touched difficult ground on the way, which limits all of its move. */
+  rough: boolean;
+  /** It has rolled for dangerous ground. Once is enough. */
+  dared: boolean;
 }
 
 export type Pending =
@@ -224,7 +230,7 @@ export type Action =
   | { t: 'activate'; unit: string; action: 'charge'; target: string }
   | { t: 'shoot'; weapon: number; target: string }
   /** `unit` says who casts before choosing its action. After that it is the active unit. */
-  | { t: 'cast'; unit?: string; spell: number; targets: string[]; boost: number }
+  | { t: 'cast'; unit?: string; spell: number; targets: string[]; boost: number; /** Before its action is chosen it can first move this way, which counts against its move. `as` is how far it may go: no further than that action would let it. */ move?: { as: 'advance' | 'rush'; to: Pt; into?: number; floor?: number } }
   | { t: 'dispel'; n: number }
   | { t: 'mend'; unit: string }
   /** Done casting, or done shooting. */
@@ -235,6 +241,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 19;
+export const STATE_VERSION = 20;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

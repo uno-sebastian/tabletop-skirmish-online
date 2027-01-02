@@ -161,6 +161,40 @@ test('each player sees and hears the other think of a spell, and then cast it', 
   clean();
 });
 
+test('the other player sees a Caster walk part of its move and cast from there', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  await join(guest, code);
+  await host.evaluate(() => {
+    const s = (window as any).game.state, u = s.units.find((k: any) => k.id === '1-0');
+    u.def.rules = [{ n: 'Caster', v: 1 }];
+    for (const k of s.units) k.tokens = k === u ? 3 : 0;
+    s.spells[1] = [{ name: 'Static Lash', cost: 1, kind: 'hits', range: 12, targets: 1, hits: 1, rules: [], gives: '' }];
+  });
+  await clash(host, guest, { '0-0': [24, 24], '0-1': [40, 44], '1-0': [24, 8], '1-1': [6, 4] });
+  await expect.poll(() => guest.evaluate(() => (window as any).speaker.heard.includes('turn')), { timeout: long(25_000) }).toBe(true);
+  await expect(guest.locator('.turn')).toBeHidden();
+  for (const p of [host, guest]) await p.evaluate(() => (window as any).table.settled());
+  const a = await spot(guest, 24, 8);
+  await guest.mouse.click(a.x, a.y);
+  await expect(guest.locator('[data-act=spell]')).toBeDisabled();
+  await guest.getByRole('button', { name: /^Advance/ }).click();
+  const b = await spot(guest, 24, 12);
+  await guest.mouse.click(b.x, b.y);
+  await guest.locator('[data-act=spell]').click();
+  // Both the plan and the sparks are there before anything is decided.
+  await expect.poll(() => host.evaluate(() => (window as any).table.sparks.count)).toBeGreaterThan(5);
+  await expect.poll(async () => (await lead(host, '1-0')).y).toBeCloseTo((await lead(guest, '1-0')).y, 0);
+  expect((await state(host)).start).toBeNull();
+  await guest.locator('[data-act=cast]').click();
+  await expect.poll(async () => (await state(host)).start).toMatchObject({ unit: '1-0', cast: [0] });
+  const used = (await state(host)).start.used;
+  expect(Math.abs(used - 4)).toBeLessThan(0.4);
+  await expect.poll(() => host.evaluate(() => (window as any).table.sparks.bursts)).toBe(1);
+  await expect(guest.locator('.modes button').filter({ hasText: 'Hold' })).toBeDisabled();
+  await expect(guest.locator('.modes button').filter({ hasText: 'Rush' })).toContainText('left');
+  clean();
+});
+
 test('both players hear the music of a spell while one may resist it and while its die is rolled', async ({ browser }) => {
   const { host, guest, code, clean } = await table(browser, 'throw');
   await join(guest, code);

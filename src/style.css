@@ -15,8 +15,8 @@ a { color: var(--go); }
 small { font-size: .82em; color: var(--fog); font-weight: 400; }
 button, .file { font: 600 .95rem/1.2 Barlow, system-ui, sans-serif; color: var(--pale); background: var(--slate); border: 1px solid var(--line);
   border-radius: 4px; padding: .55rem .8rem; cursor: pointer; min-height: 2.5rem; }
-button:hover:not(:disabled), .file:hover { border-color: var(--fog); }
-button:disabled { opacity: .45; cursor: default; }
+button:hover:not(:disabled, [data-why]), .file:hover { border-color: var(--fog); }
+button:disabled { opacity: .45; cursor: default; } button[data-why] { opacity: .45; cursor: not-allowed; }
 button[aria-pressed=true] { background: var(--pale); color: var(--ink); border-color: var(--pale); }
 button[aria-pressed=true] small { color: #4b5565; }
 button.main { background: var(--go); border-color: var(--go); color: var(--ink); }
@@ -159,6 +159,7 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .climbs svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; } .climbs .way { stroke-width: 2; }
 .climbs [aria-disabled=true] { color: #d5d8dd; background: #5b626c; cursor: not-allowed; }
 .climbs button::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + .3rem); display: none; width: max-content; font: 600 .85rem/1.2 var(--head); color: #fff; background: #14171cf0; padding: .25rem .5rem; border-radius: 3px; pointer-events: none; } .climbs button:is(:hover, :focus)::after { display: block; }
+.excuse { position: fixed; z-index: 30; pointer-events: none; width: max-content; max-width: calc(100vw - 12px); font: 600 .95rem/1.2 var(--head); color: #fff; background: #14171cf0; padding: .3rem .6rem; border-radius: 3px; } .excuse[hidden] { display: none; }
 .tape-tag.bad { background: #ff5a3c; } .tape-tag:empty { display: none; }
 .tip { z-index: 6; position: fixed !important; pointer-events: none; background: #14171cf2; border-radius: 4px; padding: .3rem .6rem; font-size: .88rem; max-width: 20rem; } .tip span { color: var(--fog); }
 
@@ -346,7 +347,7 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 @media (max-width: 60rem) {
   .side small { display: none; } .bar { flex-wrap: wrap; gap: .3rem; left: .4rem; right: .4rem; top: .4rem; } .round { font-size: 1rem; padding: .6rem; } .perk { position: absolute; top: 5.8rem; left: 0; max-width: calc(100% - 9rem); font-size: .85rem; padding: .4rem .6rem; } .side b { font-size: 1.2rem; min-width: 1.6rem; } .side span { font-size: .9rem; }
   .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; } .tools .sound, .tools .voice, .tools .hear, .tools .pair:has([data-act=undo]) { order: -1; flex: none; }
-  .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .prompt:has(.early:not(.off)) { max-height: 52dvh; } .early.off button { min-height: 0; padding: .25rem .4rem; font-size: .9rem; } .early.off small { display: none; } .modes { grid-template-columns: 1fr 1fr; } .pick button { flex-basis: calc(50% - .2rem); } .prompt h2 { font-size: 1.3rem; }
+  .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .prompt:has(.early:not(.tight)) { max-height: 52dvh; } .early.tight button { min-height: 2.1rem; padding: .25rem .4rem; font-size: .95rem; } .early.tight small { display: none; } .modes { grid-template-columns: 1fr 1fr; } .pick button { flex-basis: calc(50% - .2rem); } .prompt h2 { font-size: 1.3rem; }
   .game { --felt-w: 100vw; --felt-h: 50dvh; } .dock:has(> .tray:not(.rest, [hidden])) { width: 100vw; bottom: 0; }
   .tray:not(.rest) { padding: .3rem 0 .2rem; border-radius: 8px 8px 0 0; } .tray:not(.rest) > :is(header, .clash) { margin: 0 .5rem; } .tray:not(.rest) .clash { max-height: calc(50dvh - 10rem); overflow: auto; }
   .arranging .prompt { padding: .5rem .6rem; gap: .4rem .6rem; }

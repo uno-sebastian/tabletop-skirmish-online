@@ -1,6 +1,6 @@
 import type { GameState, LogEntry, Player, Pt, Unit } from '../engine/types';
 import { arrived, chargePath, enterPath, pathTo, sameRoom, standing, type Path } from '../engine/movement';
-import { moveOf } from '../engine/rules';
+import { mayDo, moveLeft } from '../engine/game';
 
 /** Log lines in `next` that `prev` doesn't have. The log is cut to 250 lines, so its length says nothing. */
 export function newLines(prev: GameState, next: GameState): LogEntry[] {
@@ -47,13 +47,13 @@ export function moved(prev: GameState, next: GameState, put?: { unit: string; to
 const near = (list: Unit[], next: GameState) => list.find(u => u.id === next.active?.unit)
   ?? list.find(u => { const k = next.units.find(k => k.id === u.id), n = k?.models[0]; return !k || !n || n.x !== u.models[0].x || n.y !== u.models[0].y || !sameRoom(u, k); }) ?? list[0];
 
-/** The activation that `next` begins, if its unit moves. The log is the only record of what a finished activation did. */
+/** The activation that `next` begins, if its unit moves, or the part of its move that it makes to cast a spell. The log is the only record of what a finished activation did. */
 function setOff(prev: GameState, next: GameState, lines: LogEntry[]) {
   if (prev.phase !== 'play' || prev.active || prev.pending.length) return null;
   for (const l of lines) {
-    const list = prev.units.filter(u => u.owner === l.p && u.status === 'board' && !u.activated && [' advances ', ' rushes ', ' charges '].some(v => l.text.startsWith(u.def.name + v)));
+    const list = prev.units.filter(u => u.owner === l.p && u.status === 'board' && !u.activated && l.text.startsWith(u.def.name) && /^ (advances |rushes |charges |moves \d)/.test(l.text.slice(u.def.name.length)));
     if (!list.length) continue;
-    const unit = near(list, next), rest = l.text.slice(unit.def.name.length + 1), kind = rest.startsWith('charges') ? 'charge' as const : rest.startsWith('rushes') ? 'rush' as const : 'advance' as const;
+    const unit = near(list, next), rest = l.text.slice(unit.def.name.length + 1), kind = rest.startsWith('charges') ? 'charge' as const : rest.startsWith('rushes') || (rest.startsWith('moves') && mayDo(prev, unit, 'rush')) ? 'rush' as const : 'advance' as const;
     const foes = kind === 'charge' ? prev.units.filter(t => t.owner !== unit.owner && t.status === 'board' && rest === `charges ${t.def.name}`) : [];
     return { unit, kind, foe: foes.find(t => t.id === next.active?.foe) ?? foes[0] ?? null };
   }
@@ -68,7 +68,11 @@ export function journey(prev: GameState, next: GameState, plan: { unit: string; 
   if (plan?.unit === unit.id) return { unit, path: plan.path };
   // Where a failed jump was headed is not known, and neither is where a dead unit stood.
   if (!end || lines.some(l => l.text === `${unit.def.name} jumps and falls`)) return null;
-  const path = kind === 'charge' ? foe && chargePath(prev, unit, foe, moveOf(unit, 'charge')) : then?.inside !== undefined ? enterPath(prev, unit, then.inside, moveOf(unit, kind), then.floor, end) : pathTo(prev, unit, end, moveOf(unit, kind));
+  // A move to cast a spell doesn't say what limit it had, only how long it was. The limit decides which way round it goes.
+  const len = lines.map(l => l.text.startsWith(`${unit.def.name} moves `) ? parseFloat(l.text.slice(unit.def.name.length + 7)) : NaN).find(n => n >= 0);
+  const way = (k: 'advance' | 'rush') => then?.inside !== undefined ? enterPath(prev, unit, then.inside, moveLeft(prev, unit, k), then.floor, end) : pathTo(prev, unit, end, moveLeft(prev, unit, k));
+  const near = len === undefined || !mayDo(prev, unit, 'advance') ? null : way('advance');
+  const path = near && Math.abs(near.len - len!) < 0.06 ? near : kind === 'charge' ? foe && chargePath(prev, unit, foe, moveLeft(prev, unit, 'charge')) : way(kind);
   return path ? { unit, path } : null;
 }
 
