@@ -26,6 +26,7 @@ const LOOKS: Record<string, [mini: string, paint: string]> = {
   corsair: ['witch', 'navy'], 'deck-a': ['colonist', 'teal'], 'deck-b': ['colonist', 'teal'], harpooner: ['krogg', 'teal'], bilge: ['goblin', 'navy'],
   forgemaster: ['trader', 'copper'], 'piston-a': ['warbot', 'obsidian'], 'piston-b': ['warbot', 'obsidian'], bulwark: ['peacekeeper', 'copper'], crucible: ['cipher', 'obsidian'],
   packlord: ['tikbalang', 'warpaint'], 'mane-a': ['darkwood', 'hide'], 'mane-b': ['darkwood', 'hide'], bonecaller: ['juggernaut', 'warpaint'], mauler: ['minotaur', 'hide'],
+  lampmaster: ['trader', 'sunlit'], 'pupil-a': ['colonist', 'brass'], 'pupil-b': ['colonist', 'brass'], prefect: ['scav', 'sunlit'], matron: ['engineer', 'brass'],
   prior: ['draugr', 'iron'], 'rusted-a': ['bonesuit', 'verdigris'], 'rusted-b': ['bonesuit', 'verdigris'], chanter: ['arcanist', 'iron'], acid: ['exoknight', 'verdigris'],
   marshal: ['commander', 'sunlit'], storm: ['blade', 'dawn'], rifle: ['spacer', 'dawn'], far: ['kneeler', 'dawn'], siege: ['hardsuit', 'sunlit'],
 };
@@ -158,6 +159,26 @@ const TEAMS: Team[] = [
       u('mane-b', 'Thornmanes', 5, 4, 5, 1, 'No Retreat', w('Scrap Pistol', 12, 1), w('Hatchets', 0, 2)),
       u('bonecaller', 'Bonecaller', 1, 4, 5, 3, 'Caster(2)', w('Rattle Staff', 0, 2, 'AP(1)')),
       u('mauler', 'Mauler', 1, 4, 4, 6, 'Fast, Fear(1), Retaliate(1)', w('Hooked Claws', 0, 5, 'AP(1), Rending')),
+    ],
+  },
+  {
+    id: 'nightlamp', name: 'Nightlamp School', builtin: true,
+    blurb: 'Apprentice lamplighters on their first night out. Shaky alone, fierce while the lamps burn.',
+    armyRule: { n: 'Predator' },
+    spells: [
+      gift('bless', 'Steady Flame', 1, 12, 'Precise'),
+      hits('Spilled Oil', 1, 18, 3),
+      gift('bless', 'Roll Call', 2, 18, 'Bravery', 3),
+      hits('Bursting Lantern', 2, 18, 2, 'Blast(3)'),
+      gift('curse', 'Lights Out', 3, 18, 'Imprecise', 2),
+      hits('White Glare', 3, 12, 6, 'AP(1)'),
+    ],
+    units: [
+      u('lampmaster', 'Lampmaster', 1, 3, 4, 3, 'Hero, Caster(1)', w('Flare Pistol', 12, 3, 'AP(1)'), w('Lighting Pole', 0, 4, 'AP(1), Thrust')),
+      u('pupil-a', 'Pupils', 5, 4, 5, 1, '', w('Wick Gun', 12, 1), w('Snuffer Hook', 0, 2), w('Oil Torch', 12, 1, 'Reliable, Blast(3)', 1)),
+      u('pupil-b', 'Pupils', 5, 4, 5, 1, '', w('Wick Gun', 12, 1), w('Snuffer Hook', 0, 2), w('Oil Torch', 12, 1, 'Reliable, Blast(3)', 1)),
+      u('prefect', 'Head Prefect', 1, 3, 4, 3, 'Furious, Fast', w('Twin Snuffers', 0, 5, 'AP(1), Rending')),
+      u('matron', 'School Matron', 1, 4, 4, 3, 'Mend', w('Lamp Gun', 18, 3, 'AP(1)'), w('Ladle', 0, 3)),
     ],
   },
   {

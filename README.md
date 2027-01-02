@@ -21,7 +21,7 @@ npm run build      # type-check and build to dist/
 
 ## Teams
 
-Nine are built in, all close to the standard 400 points. You can also build your own, or change a copy of one of these.
+The built-in ones are all close to the standard 400 points. You can also build your own, or change a copy of one of these.
 
 - **Meridian Wardens**: armored garrison troops, few and steady at mid range.
 - **Mire Brood**: fast swamp predators, deadly once they reach you. Spells.
@@ -30,6 +30,7 @@ Nine are built in, all close to the standard 400 points. You can also build your
 - **Saltwind Corsairs**: raiders who shoot, then slip away. Spells.
 - **Obsidian Foundry**: walking engines and the keeper who mends them. Brutal up close.
 - **Thornmane Pack**: a horned pack that never backs down. Wild charges, weak guns. Spells.
+- **Nightlamp School**: apprentice lamplighters led by their teachers. Many bodies, lucky streaks up close. Spells.
 - **Verdigris Order**: armored knights eaten by living rust, who keep getting up. Spells.
 - **Dawnward Vigil**: five elite sentinels, each a master of one thing.
 
