@@ -27,6 +27,7 @@ The built-in ones are all close to the standard 400 points. You can also build y
 - **Mire Brood**: fast swamp predators, deadly once they reach you. Spells.
 - **Cinder Reclaimers**: salvage crews with borrowed heavy guns. Spells.
 - **Pale Canopy**: a creeping fungus and its thralls, slow to kill. Spells.
+- **Farwake Expedition**: mapmakers on dead worlds, a mixed crew with a ship overhead. Spells.
 - **Saltwind Corsairs**: raiders who shoot, then slip away. Spells.
 - **Obsidian Foundry**: walking engines and the keeper who mends them. Brutal up close.
 - **Thornmane Pack**: a horned pack that never backs down. Wild charges, weak guns. Spells.
