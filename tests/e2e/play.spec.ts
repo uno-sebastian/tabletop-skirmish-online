@@ -437,6 +437,8 @@ test('cast a spell, and resist it', async ({ page }) => {
   await expect(page.locator('.prompt')).not.toContainText('%');
   await expect(page.locator('.prompt')).toContainText(/You can spend 2 tokens: .+ has 2\./);
   await expect(page.getByRole('button', { name: /^Spend 1/ })).toContainText('1 left');
+  // The spell fizzles, so the unit that resists lives and keeps its label.
+  await page.evaluate(async dice => { (await import(/* @vite-ignore */ '/src/engine/rng.ts' as string)).riggedDice.push(...dice); }, [1]);
   await page.getByRole('button', { name: /^Spend 2/ }).click();
   await expect(page.locator('.log')).toContainText('spends 2 to resist');
   await expect(dots(0)).toHaveCount(0);
