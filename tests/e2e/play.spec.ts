@@ -29,7 +29,8 @@ for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI,
     for (const how of ['drawElements', 'drawArrays']) { const draw = gl[how]; gl[how] = function (...a: unknown[]) { w.drawn++; return draw.apply(this, a); }; }
   });
   const drawn = (ms: number) => page.evaluate(async ms => { const w = window as any, was = w.drawn; await new Promise(ok => setTimeout(ok, ms)); return w.drawn - was; }, ms);
-  expect(await drawn(300)).toBeGreaterThan(0);
+  // A machine without a graphics card can take longer than one look for a single picture.
+  await expect.poll(() => drawn(300), { timeout: long(5_000) }).toBeGreaterThan(0);
   await expect.poll(() => drawn(500), { timeout: long(15_000) }).toBe(0);
   await end.getByRole('button', { name: 'Look at the table' }).click();
   await expect(end).toHaveCount(0);
