@@ -321,3 +321,42 @@ test('a unit is carried over rubble as if it was not there, and then stands on t
   await expect.poll(async () => { const l = await look(); return l.goal > 0.05 && l.goal < 0.45 && Math.abs(l.y - l.goal) < 0.001 && l.lean < 0.25; }).toBe(true);
   clean();
 });
+
+test('a unit can stand in woods: only the plants in its way are lifted off the disk, and they come back', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [10, 35], '1-0': [30, 20] }, ['', 'pine', 'shrubs'].map((art, i) => ({ kind: 'woods', x: 10 + i * 10, y: i ? 20 : 31, hw: 2.5, hh: 2.5, round: true, h: 0, ...(art ? { art } : {}) })));
+  /** How many plants of each wood are gone, or on their way. */
+  const gone = () => page.evaluate(() => [...(window as any).table.scenery.flora.values()].map((l: any[]) => l.filter(p => p.away > 0).length));
+  const all: number[] = await page.evaluate(() => [...(window as any).table.scenery.flora.values()].map((l: any[]) => l.length));
+  // The enemy stands among the shrubs already. None of the others are touched.
+  const [a, b, c] = await gone();
+  expect([a, b]).toEqual([0, 0]);
+  expect(c).toBeGreaterThan(0);
+  expect(c).toBeLessThan(all[2]);
+  const from = await spot(page, 10, 35), to = await spot(page, 10, 31);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await expect.poll(() => page.evaluate(() => (window as any).table.minis.get('0-0/0').goal.y)).toBeCloseTo(0.7, 1);
+  expect((await gone())[0]).toBe(0);
+  await page.mouse.up();
+  await expect.poll(async () => (await gone())[0]).toBeGreaterThan(0);
+  expect((await gone())[0]).toBeLessThan(all[0]);
+  // Nothing that is left touches the unit, and dice can't hit what is gone.
+  const left = await page.evaluate(() => {
+    const t = (window as any).table, m = t.minis.get('0-0/0'), plants: any[] = t.scenery.flora.get(0);
+    return { near: Math.min(...plants.filter(p => !p.goal).map(p => Math.hypot(p.x - m.goal.x, p.z - m.goal.z))) - m.r, props: t.scenery.props().filter((p: any) => p.key.startsWith('t0.') && p.gone()).length };
+  });
+  expect(left.near).toBeGreaterThan(0);
+  expect(left.props).toBe(0);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(async () => (await state(page)).units[0].models[0].y).toBeLessThan(32);
+  await page.evaluate(() => (window as any).table.settled());
+  expect((await gone())[0]).toBeGreaterThan(0);
+  await page.evaluate(() => { const w = window as any, n = structuredClone(w.game.state); n.units.find((u: any) => u.id === '0-0').models[0].y = 40; w.table.sync(n, w.table.view.marks); });
+  await expect.poll(async () => (await gone())[0], { timeout: long(8_000) }).toBe(0);
+  clean();
+});

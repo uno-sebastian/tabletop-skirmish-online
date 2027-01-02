@@ -192,7 +192,8 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
   get their number when taken. `Marks.objective` is the one being placed and `Marks.carried` whose hand holds it: this player's is followed at once, everything else glides.
 - Low things are never in the way of a move, but are always under a unit that has been put down. So `Scenery.stand` is for a unit in a hand or on its way, and `Table.restAt`
   (`Scenery.rest` plus the objectives) for where it ends up. A marker that was pushed aside is only drawn there (`Flag.goal`): its 3" ring, range and scoring go by `Flag.home`, the place in the state.
-  `layObjectives` works this out from where everybody is drawn, and keeps the room for units on their way out (`leaving`).
+  `makeWay` works this out from where everybody is drawn, and keeps the room for units on their way out (`leaving`).
+- Units may end a move in woods, as the rules say. `Scenery.part` lifts off only the plants that a unit standing there would touch, arms included, and the symbols printed on the disk show what grows there. Only for show: the wood gives cover and stops sight as before.
 - `pennant` in `label.ts` is the little flag on a unit's label while it is in range of an objective. It goes by where the unit is drawn, so it follows a move that is being planned. `inRange` and `maySeize` in `engine/game.ts` decide, as at the end of a round.
 - While an army is arranged, a unit dropped where it can't stand stays there in the view only (`astray`). In the state it is `waiting`, so the engine never sees a wrong
   place. After each step `righted` deploys one that fits by now. `layouts` brings them back with Undo. After a reload they are on the shelf.

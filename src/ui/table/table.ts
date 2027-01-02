@@ -27,7 +27,7 @@ import { speaker } from '../sound';
 import { labelParts, orbs, pennant } from '../label';
 import type { Sign } from '../feats';
 import { HOPS, hold } from './flee';
-import { PUCK, makeRoom, type Lie, type Rest, type Stander } from './lay';
+import { PUCK, layersOf, makeRoom, type Lie, type Rest, type Stander } from './lay';
 import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
 import { surfaceAt } from '../sound/cues';
 import { FLOOR, Scenery } from './terrain';
@@ -140,19 +140,23 @@ interface Flag {
   /** Follows the other player's hand. */ chase: boolean;
   /** It has just been placed, which is heard once it is there. */ placed: boolean;
 }
-const sizes = new WeakMap<BufferGeometry, { tall: number; wide: number }>();
+/** By figure and radius: teams can give the same figure to units of any size. */
+const sizes = new WeakMap<BufferGeometry, Map<number, Pick<Stander, 'tall' | 'wide' | 'layers'>>>();
 /** How high a miniature really reaches, and how far from the middle of its base, whichever way it faces. */
-function sizeOf(u: Unit, index: number): { tall: number; wide: number } {
-  const { geo, size } = look(u.def, u.owner, index);
-  if (!geo) return { tall: 1.25 * size + 0.13, wide: 0 };
-  let s = sizes.get(geo);
+function sizeOf(u: Unit, index: number): Pick<Stander, 'tall' | 'wide' | 'layers'> {
+  const { geo, size } = look(u.def, u.owner, index), r = baseRadius(u.def);
+  if (!geo) return { tall: 1.25 * size + 0.13, wide: 0, layers: [r, r] };
+  const all = sizes.get(geo) ?? new Map<number, Pick<Stander, 'tall' | 'wide' | 'layers'>>();
+  sizes.set(geo, all);
+  let s = all.get(r);
   if (!s) {
-    const p = geo.getAttribute('position');
-    s = { tall: 0, wide: 0 };
-    for (let i = 0; i < p.count; i++) { s.tall = Math.max(s.tall, p.getY(i)); s.wide = Math.max(s.wide, Math.hypot(p.getX(i), p.getZ(i))); }
-    sizes.set(geo, s);
+    const layers = layersOf(geo, size, size, 0.13), p = geo.getAttribute('position');
+    let top = 0;
+    for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
+    s = { tall: top * size + 0.13, wide: Math.max(...layers), layers: [Math.max(r, layers[0] ?? 0), ...layers.slice(1)] };
+    all.set(r, s);
   }
-  return { tall: s.tall * size + 0.13, wide: s.wide * size };
+  return s;
 }
 /** Where a unit's models are drawn, and why there. */
 interface Place { at: Pt[]; pose: Marks['pose']; stray: Pt | null; away: boolean; inside: number | null; floor: number }
@@ -1025,6 +1029,7 @@ export class Table {
     // Once they are gone, the objectives go back to their places.
     if (this.leaving && this.view && ![...this.minis.values()].some(m => m.move)) this.sync(this.view.state, this.view.marks);
     if (this.animateFlags(dt)) moving = true;
+    if (this.scenery.grow(dt)) moving = true;
     for (const t of [...this.trails]) {
       t.life -= dt;
       (t.mesh.material as MeshBasicMaterial).opacity = Math.max(0, Math.min(0.75, t.life / 1.5));
@@ -1112,25 +1117,29 @@ export class Table {
   }
 
   /**
-   * Works out how the objectives lie. Whoever is in a player's hand passes over them as if they weren't there, and everybody else stands
+   * Works out how the objectives lie, and which plants have to go. Whoever is in a player's hand passes over them as if they weren't there, and everybody else stands
    * on them, so they make room. They also wait for those on their way out.
    */
-  private layObjectives(s: GameState, k: Marks, first: boolean) {
-    const list: Pt[] = k.objective ? [...s.objectives, k.objective] : s.objectives, near: Stander[] = [];
+  private makeWay(s: GameState, k: Marks, first: boolean) {
+    const list: Pt[] = k.objective ? [...s.objectives, k.objective] : s.objectives, near: Stander[] = [], start: Stander[] = [];
+    const busy = (p: Pt) => list.some(o => dist(o, p) < 4) || s.terrain.some(t => t.kind === 'woods' && dist(t, p) < num(t.hw) + 3);
     this.leaving = false;
-    if (list.length) for (const u of s.units) {
+    for (const u of s.units) {
       const { at, pose, stray, away, inside } = this.places.get(u.id)!, r = baseRadius(u.def);
+      // Until it has really moved, its old place among the plants stays free as well.
+      if (pose && !away && u.inside === undefined) u.models.forEach((p, i) => start.push({ x: num(p.x), y: num(p.y), r, ...sizeOf(u, i) }));
       if (pose?.held || (away && !pose && !stray)) continue;
       at.forEach((p, i) => {
-        const { tall, wide } = sizeOf(u, i), m = this.minis.get(`${u.id}/${i}`), now = m && !m.dying && !m.stood && { x: m.group.position.x, y: m.group.position.z };
-        if (inside === null) near.push({ x: num(p.x), y: num(p.y), r, tall, wide });
-        if (first || calm() || !now || dist(now, p) < 0.3 || !list.some(o => dist(o, now) < 4)) return;
-        near.push({ ...now, r, tall, wide });
+        const size = sizeOf(u, i), m = this.minis.get(`${u.id}/${i}`), now = m && !m.dying && !m.stood && { x: m.group.position.x, y: m.group.position.z };
+        if (inside === null) near.push({ x: num(p.x), y: num(p.y), r, ...size });
+        if (first || calm() || !now || dist(now, p) < 0.3 || !busy(now)) return;
+        near.push({ ...now, r, ...size });
         this.leaving = true;
       });
     }
+    this.scenery.part([...near, ...start], first || calm());
     const lies = list.map((o, i): Table['lies'][number] => {
-      const at = { x: num(o.x), y: num(o.y) }, high = this.scenery.surface(at), own = near.filter(m => dist(m, at) < 4 && Math.abs(this.scenery.surface(m) - high) < 1.2), key = JSON.stringify([at, own]);
+      const at = { x: num(o.x), y: num(o.y) }, high = this.scenery.surface(at), own = near.filter(m => dist(m, at) < 4 && Math.abs(this.scenery.surface(m) - high) < 1.2), key = JSON.stringify([at, own.map(m => [m.x, m.y, m.r, m.tall, m.wide])]);
       if (this.lies[i]?.key === key) return this.lies[i];
       const lie = makeRoom(at, this.side ? 1 : -1, own, p => flagFits(s, p) && Math.abs(this.scenery.surface(p) - high) < 0.4), spot = { x: at.x + lie.dx, y: at.y + lie.dy };
       return { key, at: spot, lie, rest: this.scenery.rest(spot, FLAG, null, 0, undefined, 0.1) };
@@ -1160,7 +1169,7 @@ export class Table {
     this.lifted = holding;
     this.trails.forEach(t => { if (before !== state) t.life = Math.min(t.life, 1); });
     this.places = new Map(state.units.map(u => [u.id, this.placeOf(state, marks, u, shelf)]));
-    this.layObjectives(state, marks, first);
+    this.makeWay(state, marks, first);
     for (const u of state.units) {
       const { at, pose, stray, away, inside, floor } = this.places.get(u.id)!;
       const home = u.status === 'board' ? u.models : shelf.get(u.id) ?? [];

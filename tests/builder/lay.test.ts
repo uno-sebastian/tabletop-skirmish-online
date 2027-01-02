@@ -1,6 +1,7 @@
+import { ConeGeometry } from 'three';
 import { describe, expect, test } from 'vitest';
 import type { Pt } from '../../src/engine/types';
-import { CLOTH, LEAN, POLE, PUCK, makeRoom, restOn, type Lie, type Stander } from '../../src/ui/table/lay';
+import { CLOTH, LEAN, POLE, PUCK, layersOf, makeRoom, restOn, type Lie, type Stander } from '../../src/ui/table/lay';
 
 const at = { x: 20, y: 20 }, FLAG = 0.85;
 /** How far a base hangs over (above zero) or sinks into the ground at the worst place. */
@@ -54,7 +55,7 @@ const free = (l: Lie, side: number, all: Stander[]) => {
 const anywhere = () => true;
 
 describe('an objective makes room', () => {
-  const big = (x: number, y: number, r = 0.5): Stander => ({ x: at.x + x, y: at.y + y, r, tall: 2.4, wide: r });
+  const big = (x: number, y: number, r = 0.5): Stander => ({ x: at.x + x, y: at.y + y, r, tall: 2.4, wide: r, layers: [r] });
   test('it stays as it is while nobody is in the way', () => {
     expect(makeRoom(at, -1, [], anywhere)).toEqual({ dx: 0, dy: 0, turn: 0 });
     expect(makeRoom(at, -1, [big(0, 2)], anywhere)).toEqual({ dx: 0, dy: 0, turn: 0 });
@@ -97,4 +98,17 @@ describe('an objective makes room', () => {
     // Walled in on all sides it has to stay.
     expect(makeRoom(at, -1, m, () => false)).toEqual({ dx: 0, dy: 0, turn: 0 });
   });
+});
+
+test('a shape is measured layer by layer, also where it has no corners', () => {
+  // A fir: two inches high and one wide at the foot.
+  const l = layersOf(new ConeGeometry(1, 2, 24), 1, 1, 1);
+  expect(l).toHaveLength(9);
+  expect(l[0]).toBeCloseTo(1, 1);
+  expect(l[4]).toBeCloseTo(0.5, 1);
+  expect(l[8]).toBeCloseTo(0, 1);
+  // Lifted up by an inch, and twice as wide.
+  const up = layersOf(new ConeGeometry(1, 2, 24), 2, 1, 2);
+  expect(up.slice(0, 4)).toEqual([0, 0, 0, 0]);
+  expect(up[4]).toBeCloseTo(2, 1);
 });

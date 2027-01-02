@@ -1,3 +1,4 @@
+import type { BufferGeometry } from 'three';
 import type { Pt } from '../../engine/types';
 
 /**
@@ -42,8 +43,24 @@ export const PUCK = 0.14, POLE = 0.6, CLOTH = { from: 0.03, to: 1.13, low: 1.85 
 /** Space to leave around a miniature, which often reaches a little past its base. */
 const ROOM = 0.1;
 
-/** A miniature near an objective: the middle of its base, its radius, how high it reaches and how far its arms and weapons do. */
-export interface Stander extends Pt { r: number; tall: number; wide: number }
+/** A miniature near an objective: the middle of its base, its radius, how high it reaches and how far its arms and weapons do, in all and in each layer. */
+export interface Stander extends Pt { r: number; tall: number; wide: number; layers: number[] }
+
+/** Height of a layer, in inches. */
+const LAYER = 0.25;
+/** How far a shape reaches from its middle in each layer above the ground, whichever way it faces, once it is this much larger and stands at `y`. */
+export function layersOf(geo: BufferGeometry, wide: number, high: number, y: number): number[] {
+  const p = geo.getAttribute('position'), ix = geo.index, n = ix ? ix.count : p.count, out: number[] = [];
+  for (let i = 0; i < n; i += 3) {
+    // A long triangle passes through layers in which it has no corner.
+    const c = [i, i + 1, i + 2].map(k => (ix ? ix.getX(k) : k)).map(k => ({ r: Math.hypot(p.getX(k), p.getZ(k)) * wide, k: Math.max(0, Math.floor((p.getY(k) * high + y) / LAYER)) }));
+    for (const [a, b] of [[c[0], c[1]], [c[1], c[2]], [c[2], c[0]]]) for (let k = Math.min(a.k, b.k), to = Math.max(a.k, b.k); k <= to; k++) {
+      const f = a.k === b.k ? 0 : (k - a.k) / (b.k - a.k);
+      out[k] = Math.max(out[k] ?? 0, a.k === b.k ? Math.max(a.r, b.r) : a.r + (b.r - a.r) * f);
+    }
+  }
+  return Array.from(out, r => r ?? 0);
+}
 /** How an objective lies: how far it was pushed from its place, and how far it was turned to the left, in radians. */
 export interface Lie { dx: number; dy: number; turn: number }
 const HOME: Lie = { dx: 0, dy: 0, turn: 0 };
