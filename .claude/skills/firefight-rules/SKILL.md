@@ -47,8 +47,11 @@ catches rolls that never happened. Always test both sides of a limit, such as 9.
 2. Add it to `RULES` in `src/engine/rules.ts`. That makes it appear in tooltips and the team builder.
 3. Implement it. To-hit and Defense changes go in `profile()` in `combat.ts`; movement in `moveLimit()` or `passes()`.
    Rules about the closest target use `near` there, and must be listed in `closeHunter`.
+   Ask `unitHas(u, 'Name')`, never `unit.def.rules`: only `unitHas` also sees rules from spells and auras. For a weapon's rules, use
+   `armed(u, weapon, melee)` first, which adds what auras give it.
 4. Update `expected()` in `combat.ts`, or both AIs will misjudge it.
 5. Give it a price in `src/data/points.ts`. If spells may give it, add it to `BOONS`.
+   If an official aura gives it, add that to `AURAS` in `rules.ts`, by its official name without "Aura".
 6. Write the test. `coverage.test.ts` fails until you do.
 
 ## New official version
