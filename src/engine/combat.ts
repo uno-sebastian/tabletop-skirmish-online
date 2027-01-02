@@ -1,6 +1,6 @@
 import type { GameState, Pt, Rule, Spell, Unit, Weapon, Wild } from './types';
 import { armed, atHalf, baseRadius, closeHunter, endAuras, giftText, has, isRanged, rangeOn, unitHas, useBoons, val } from './rules';
-import { baseInside, dist, gap, ptInside, lowBetween, visiblePoints } from './geometry';
+import { baseInside, dist, gap, ptInside, visiblePoints, wallBetween } from './geometry';
 import { d6, roll } from './rng';
 import { edge } from './challenge';
 import { storeysApart } from './buildings';
@@ -33,7 +33,7 @@ export function inCover(s: GameState, u: Unit, t: Unit, w: Weapon, hold: boolean
     if (inCoverTerrain(s, t, n)) return true;
     if (ignoreSight) return false;
     const from = u.models.reduce((a, b) => (dist(b, n) < dist(a, n) ? b : a));
-    return lowBetween(from, n, s.terrain) || visiblePoints(from, n, r, s.terrain, u, t) <= 2;
+    return wallBetween(from, n, s.terrain, u, t) || visiblePoints(from, n, r, s.terrain, u, t) <= 2;
   }).length;
   return covered * 2 > t.models.length;
 }

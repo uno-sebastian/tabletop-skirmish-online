@@ -2,6 +2,7 @@ import type { GameState, LogEntry, Pt, Spell, Terrain, Weapon } from '../../engi
 import { ptInside } from '../../engine/geometry';
 import { has, val } from '../../engine/rules';
 import { DECK, isContainer } from '../../engine/terrain';
+import type { Scene } from './music';
 import type { Sound } from './recipes';
 
 /** Works out which sounds belong to what happened. Nothing here makes any noise. */
@@ -112,4 +113,12 @@ export function cuesOf(l: LogEntry, s: GameState, attack: Attack | null, fought 
   if (/ heals \d+ on /.test(t)) return some('mend', 1);
   const own = attackOf(l, s);
   return own ? some(own.sound, dice.length || 1) : [];
+}
+
+/** What the music should be for: `fight` is the one being played out, and apart from that, players may be choosing targets or whether to strike back. */
+export function sceneOf(s: GameState, fight: { melee: boolean } | null): Scene {
+  if (s.phase === 'over') return 'calm';
+  if (fight) return fight.melee ? 'melee' : 'ranged';
+  if (s.pending[0]?.t === 'strikeBack') return 'melee';
+  return !s.pending.length && s.active?.stage === 'shoot' ? 'ranged' : 'calm';
 }
