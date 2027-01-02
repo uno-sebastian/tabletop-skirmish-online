@@ -1,7 +1,7 @@
 import { BOARD, type Terrain, type TerrainKind } from './types';
 import { rand } from './rng';
 import { WALLS } from './walls';
-import { LOFTS, LOW, SITES } from './sites';
+import { LOFTS, LOW, PANES, SITES, type Pane } from './sites';
 
 const CONTAINER = 'container';
 /** A shipping container: a platform as high as the model, so units can climb on it. */
@@ -39,7 +39,7 @@ export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container' | 
   wall: { name: 'Wall', text: 'Solid: go through the openings. Nobody sees through or over it' },
   landmark: { name: 'Landmark', text: 'Solid: go around it. Stops line of sight, except from higher up' },
   low: { name: 'Low wall', text: 'Solid: go around it. Units see and shoot over it, but are in cover behind it' },
-  ruin: { name: 'Ruins', text: 'Cover inside. Standing walls stop movement and line of sight. Low ones can be seen over' },
+  ruin: { name: 'Ruins', text: 'Cover inside. Standing walls stop movement and line of sight, but units shoot through their windows. Low ones can be seen over' },
   rubble: { name: 'Rubble', text: 'Difficult ground' },
   mines: { name: 'Minefield', text: 'Dangerous ground' },
   high: { name: 'Platform', text: 'Raised: climbing costs its height in movement. From one story to the next, only the difference' },
@@ -73,21 +73,25 @@ export const CITY = [...Object.keys(SITES), ...Object.keys(LOFTS), 'barricade', 
 const wild = (all: object) => Object.keys(all).filter(k => !CITY.includes(k));
 /** Whatever rises above this is a wall, in inches from the table: one inch above the floorboards, which are about 1/8" thick. */
 export const STEP = 1.13;
-const built = new Map<string, Terrain[]>();
-const NONE: Terrain[] = [];
+/** A wall of a ruin. `panes` are its windows on the board, as in `PANES`. */
+export interface Standing extends Terrain { panes?: Pane[] }
+const built = new Map<string, Standing[]>();
+const NONE: Standing[] = [];
 /** The standing walls of a ruin, as solid pieces where they are on the board. Nothing here is stored in the game state. */
-export function wallsOf(t: Terrain): Terrain[] {
+export function wallsOf(t: Terrain): Standing[] {
   if (t.kind !== 'ruin' || !t.art) return NONE;
   const list: [number, number, number, number, number?][] | null = Object.hasOwn(SITES, t.art) ? SITES[t.art].walls : Object.hasOwn(WALLS, t.art) ? WALLS[t.art] : null;
   if (!list) return NONE;
   const k = `${t.art} ${t.x} ${t.y} ${t.turn} ${t.flip}`, old = built.get(k);
   if (old) return old;
   const turn = (((t.turn ?? 0) % 4) + 4) % 4;
-  const out = list.map(([a, b, w, h, tall]): Terrain => {
-    let x = t.flip ? -a : a, y = b;
+  const holes = Object.hasOwn(PANES, t.art) ? PANES[t.art] : [];
+  const out = list.map(([a, b, w, h, tall]): Standing => {
+    const mine = holes.filter(p => Math.abs(p[0] - a) < w && Math.abs(p[1] - b) < h);
     // The same quarter turns as the model makes on the table.
-    for (let i = 0; i < turn; i++) [x, y, w, h] = [y, -x, h, w];
-    return { kind: 'block', x: t.x + x, y: t.y + y, hw: w, hh: h, ...(tall ? { h: tall } : {}) };
+    const spot = (x: number, y: number): [number, number] => { if (t.flip) x = -x; for (let i = 0; i < turn; i++) [x, y] = [y, -x]; return [t.x + x, t.y + y]; };
+    const [x, y] = spot(a, b), side = turn % 2 !== 0;
+    return { kind: 'block', x, y, hw: side ? h : w, hh: side ? w : h, ...(tall ? { h: tall } : {}), ...(mine.length ? { panes: mine.map(([px, py, half, floor]): Pane => [...spot(px, py), half, floor]) } : {}) };
   });
   // Every game has other places, so don't keep them forever.
   if (built.size > 400) built.clear();

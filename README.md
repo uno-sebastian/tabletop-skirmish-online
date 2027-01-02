@@ -53,6 +53,7 @@ Choose one when you start or host a game. A rematch uses the same choice.
 
 The first six are cities with two strongholds, and the dice decide which way round each lies. Strongholds are open yards behind low walls, with a tall corner: units can stand
 below its floors, 3.5" up, and on top at 6". The large ruins have a floor at 3.5" too. Low walls are seen over, but give cover.
+Units see and shoot through the windows in the tall walls too, and whoever is behind one is in cover.
 
 Then choose where the sides start. Every layout goes with every map: the standard one, or the zones and objectives of a scenario from OPR's free
 Tournament Pack (1 to 4) or Narrative Pack (Weightless, Spec-Ops, Lab Raid). The rest of those scenarios isn't used, so the winner is always whoever
