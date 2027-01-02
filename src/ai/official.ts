@@ -207,7 +207,9 @@ export function decide(s: GameState, u: Unit): Decision {
   const inRange = (w: Weapon, i: number) => isRanged(w) && !u.spent.includes(i) && foesOf(s, u).some(t => shooters(s, u, w, t, true) > 0);
   if (u.def.weapons.some((w, i) => (has(armed(u, w, false), 'Indirect') || unitHas(u, 'Relentless')) && inRange(w, i))) return { step: 'hold', action: hold };
 
-  const advance = (p: Pt): Action => ({ t: 'activate', unit: id, action: 'advance', to: { x: p.x, y: p.y } });
+  // To stay in a building is to Hold, because an Advance to a spot always leads out of it.
+  const advance = (p: Pt): Action => (u.inside !== undefined && p.x === u.models[0].x && p.y === u.models[0].y ? hold
+    : { t: 'activate', unit: id, action: 'advance', to: { x: p.x, y: p.y } });
   const rush = (p: Pt): Action => ({ t: 'activate', unit: id, action: 'rush', to: { x: p.x, y: p.y } });
   const charge = (c: Charge): Action => ({ t: 'activate', unit: id, action: 'charge', target: c.target.id });
   const gun = u.def.weapons.some((w, i) => isRanged(w) && !u.spent.includes(i));
