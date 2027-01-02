@@ -8,7 +8,7 @@ import { teamWarnings } from '../../src/data/storage';
 import { BUILTIN } from '../../src/data/teams';
 import { official } from '../../src/ai/official';
 import { BOARD, ZONE, type GameState, type Team, type UnitDef } from '../../src/engine/types';
-import { V, hold, rule, scene } from '../helpers';
+import { V, hold, rig, rule, scene, weapon } from '../helpers';
 
 const fresh = (seed: number) => newGame([BUILTIN[0], BUILTIN[2]], ['A', 'B'], seed);
 const idle = { w: [] };
@@ -124,6 +124,24 @@ describe('objectives', () => {
     r = hold(r, r.turn ? 'u1' : 'u0', r.turn);
     r = hold(r, r.turn ? 'u1' : 'u0', r.turn);
     expect(r).toMatchObject({ phase: 'over', winner: 0 });
+  });
+  rule('house.wipeout', 'nothing is left to decide once the last enemy is dead', () => {
+    const fight = (rules = '') => {
+      const s = scene({ p: 0, at: { x: 10, y: 10 }, tough: 6, rules, w: [weapon(0, 1)] }, { p: 1, at: { x: 10, y: 17 } });
+      rig(4, 1);
+      return reduce(s, { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0);
+    };
+    // Neither a consolidation move nor Hit & Run.
+    for (const s of [fight(), fight('Hit & Run')]) {
+      expect(s).toMatchObject({ phase: 'over', winner: 0, pending: [], active: null });
+      expect(s.log.filter(l => l.text.includes('wiped out'))).toHaveLength(1);
+    }
+    // The winner doesn't test its own morale any more, which could have cost it its last unit.
+    const hurt = scene({ p: 0, at: { x: 10, y: 10 }, rules: 'No Retreat' }, { p: 1, at: { x: 10, y: 18 } });
+    hurt.units[0].hurt = 1;
+    const h = hold(hurt);
+    rig(4, 1);
+    expect(reduce(h, { t: 'shoot', weapon: 0, target: 'u1' }, 0)).toMatchObject({ phase: 'over', winner: 0 });
   });
   rule('house.wipeout', 'reserves keep a side alive', () => {
     const go = (reserve: boolean) => {

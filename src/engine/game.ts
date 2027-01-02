@@ -118,6 +118,8 @@ export function reduce(prev: GameState, a: Action, by: Player): GameState {
   const s = structuredClone(prev);
   s.seq++;
   apply(s, a, by);
+  // Whatever could still be decided, such as a move after the melee, no longer matters.
+  if (s.phase === 'play') wipedOut(s);
   if (s.log.length > 250) s.log.splice(0, s.log.length - 250);
   return s;
 }
@@ -355,6 +357,14 @@ function finish(s: GameState, w: GameState['winner'], why: string) {
   s.log.push({ k: 'head', text: w === 'draw' || w === null ? `Draw, ${why}` : `${s.names[w]} wins, ${why}` });
 }
 
+/** Ends the game if a side has nothing left, not even in reserve. */
+function wipedOut(s: GameState): boolean {
+  const left = ([0, 1] as Player[]).map(p => s.units.some(x => x.owner === p && x.status !== 'dead'));
+  if (left[0] && left[1]) return false;
+  finish(s, left[0] ? 0 : left[1] ? 1 : 'draw', 'the enemy team is wiped out');
+  return true;
+}
+
 // ---- Activation ----
 
 function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Player) {
@@ -579,6 +589,7 @@ function morale(s: GameState, u: Unit, lostMelee: boolean, attacker: Player | nu
 
 /** Runs end-of-activation morale once, then hands over when no decisions are left. */
 function endActivation(s: GameState) {
+  if (wipedOut(s)) return;
   const act = s.active!;
   const u = unitOf(s, act.unit);
   act.stage = 'done';
@@ -600,9 +611,8 @@ function endActivation(s: GameState) {
   for (const x of s.units) x.boons = x.boons.filter(b => !b.used);
   u.activated = true;
   s.active = null;
-  const left = ([0, 1] as Player[]).map(p => s.units.some(x => x.owner === p && x.status !== 'dead'));
-  if (!left[0] || !left[1])
-    return finish(s, left[0] ? 0 : left[1] ? 1 : 'draw', 'the enemy team is wiped out');
+  // Morale can cost a side its last unit too.
+  if (wipedOut(s)) return;
   passTurn(s, u.owner);
 }
 

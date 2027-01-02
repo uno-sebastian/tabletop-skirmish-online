@@ -106,6 +106,8 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .tools .icon { padding: .3rem .5rem; line-height: 0; } .icon svg { width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; } .icon .box { fill: currentColor; stroke-linejoin: round; }
 .pair { display: flex; gap: .35rem; flex: none; }
 .tools .mic { display: flex; align-items: center; gap: .35rem; line-height: 1.2; } .tools .mic svg { width: 1.1rem; height: 1.1rem; } .tools .mic.on { background: var(--go); border-color: var(--go); }
+.tools .hear { display: flex; align-items: center; gap: .45rem; flex: none; min-height: 2.1rem; padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--glass); font-size: .88rem; } .hear svg { flex: none; width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; } .hear .box { fill: currentColor; stroke-linejoin: round; }
+.hear input { width: 8rem; min-height: 1.6rem; padding: 0; border: 0; background: none; accent-color: var(--go); } .hear output { min-width: 2.5rem; text-align: right; font-variant-numeric: tabular-nums; }
 .side .live { display: inline-block; vertical-align: -.2em; margin-left: .3rem; line-height: 0; color: var(--go); } .side .live svg { width: 1.1rem; height: 1.1rem; }
 .levels summary { cursor: pointer; font-weight: 600; } .levels[open] { display: grid; gap: .5rem; } .levels p { font-size: .88rem; color: var(--fog); }
 .sliders { display: grid; gap: .1rem; } .sliders label { grid-template-columns: 1fr 7rem 2.8rem; align-items: center; gap: .6rem; line-height: 1.15; } .sliders output { text-align: right; font-variant-numeric: tabular-nums; }
@@ -138,6 +140,9 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 [aria-pressed=true] > .unit { background: #14171c; } .pick .unit { margin-bottom: .2rem; } .card h3 .unit { font-size: 1em; }
 .fighter .unit { font-size: clamp(1.6rem, 4.5vw, 3rem); justify-self: start; } .fighter:last-child .unit { justify-self: end; } .tip .unit { background: none; } .tip .unit * { color: inherit; } .tip .unit i { color: var(--on); }
 .tick { fill: none; stroke: #8fe3a0; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; width: 1.05em; height: 1.05em; } .tag .tick { align-self: center; width: 1rem; height: 1rem; margin: 0 .25rem; } .roster .tick { float: right; } .acted .tick { stroke-width: 3; }
+/* Spell tokens. */
+.orbs { align-self: center; display: grid; grid: repeat(2, auto) / auto-flow; gap: 2px; margin: 0 .35rem 0 .1rem; } .orbs s { width: .42rem; height: .42rem; border-radius: 50%; background: #fff; box-shadow: 0 0 4px #fffa; } .orbs .none { background: none; box-shadow: inset 0 0 0 1px #ffffffb0; }
+.far .tag:not(.sel, .look, .hit, .duel) .orbs { margin-left: .35rem; }
  .tag.done { opacity: .62; } .tag.shaken b { color: var(--go); }
 .tag.sel, .tag.look { z-index: 2; outline: 2px solid var(--go); opacity: 1; } .tag.look { outline-color: var(--blue-lit); } .tag.hit { z-index: 1; outline: 2px solid #ff5a3c; }
 .far .tag:not(.sel, .look, .hit, .duel) b { display: none; }
@@ -336,7 +341,7 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 
 @media (max-width: 60rem) {
   .side small { display: none; } .bar { flex-wrap: wrap; gap: .3rem; left: .4rem; right: .4rem; top: .4rem; } .round { font-size: 1rem; padding: .6rem; } .perk { position: absolute; top: 5.8rem; left: 0; max-width: calc(100% - 9rem); font-size: .85rem; padding: .4rem .6rem; } .side b { font-size: 1.2rem; min-width: 1.6rem; } .side span { font-size: .9rem; }
-  .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; } .tools .sound, .tools .voice, .tools .pair:has([data-act=undo]) { order: -1; flex: none; }
+  .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; } .tools .sound, .tools .voice, .tools .hear, .tools .pair:has([data-act=undo]) { order: -1; flex: none; }
   .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .modes { grid-template-columns: 1fr 1fr; } .pick button { flex-basis: calc(50% - .2rem); } .prompt h2 { font-size: 1.3rem; }
   .game { --felt-w: 100vw; --felt-h: 50dvh; } .dock:has(> .tray:not(.rest, [hidden])) { width: 100vw; bottom: 0; }
   .tray:not(.rest) { padding: .3rem 0 .2rem; border-radius: 8px 8px 0 0; } .tray:not(.rest) > :is(header, .clash) { margin: 0 .5rem; } .tray:not(.rest) .clash { max-height: calc(50dvh - 10rem); overflow: auto; }

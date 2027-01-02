@@ -297,11 +297,34 @@ test('players talk to each other, and turn themselves or the other one off', asy
   await host.getByRole('button', { name: 'Mute Gia' }).click();
   expect((await caller(host))!.muted).toBe(true);
   await host.getByRole('button', { name: 'Mute Gia' }).click();
+  // How loud the other one is can be set right beside the microphone, and is the same as in the settings.
+  const slider = host.getByRole('slider', { name: 'Volume of Gia' });
+  await host.getByRole('button', { name: 'Mute Gia' }).click();
+  const at = (await slider.boundingBox())!;
+  await host.mouse.move(at.x + at.width - 9, at.y + at.height / 2);
+  await host.mouse.down();
+  await host.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 4 });
+  // Somebody else's move draws the page again, which must not take the slider away.
+  await guest.evaluate(() => (window as any).game.live({ k: 'say', text: 'Louder?' }));
+  await expect(host.locator('.notes .note')).toContainText('Louder?');
+  await host.mouse.up();
+  await expect(host.locator('.tools .hear output')).toHaveText('50%');
+  // Moving it also ends the mute, and the keys work the table again.
+  expect(await caller(host)).toEqual({ paused: false, muted: false, volume: 0.5 });
+  await expect(slider).not.toBeFocused();
+  if (process.env.SHOTS) await host.screenshot({ path: `${process.env.SHOTS}/voice-slider.png` });
   await host.getByRole('button', { name: 'Settings', exact: true }).click();
   await host.locator('.levels summary').click();
-  await host.locator('.levels [data-group=voice]').fill('50');
-  expect(await caller(host)).toEqual({ paused: false, muted: false, volume: 0.5 });
+  await expect(host.locator('.levels [data-group=voice]')).toHaveValue('50');
+  await host.locator('.levels [data-group=voice]').fill('80');
+  expect((await caller(host))!.volume).toBe(0.8);
   await host.getByRole('button', { name: 'Close settings' }).click();
+  await expect(slider).toHaveValue('80');
+  // The voice makes a little room for the bell of "Your turn".
+  await host.getByRole('button', { name: 'Mute sound' }).click();
+  await expect.poll(() => host.evaluate(() => (window as any).speaker.on)).toBe(true);
+  expect(await host.evaluate(() => { const s = (window as any).speaker; s.play('turn'); return s.caller.volume; })).toBeCloseTo(0.8 * 0.85);
+  await expect.poll(async () => (await caller(host))!.volume).toBe(0.8);
   // Off is really off.
   const track = await host.evaluateHandle(() => (window as any).game.voice.stream.getTracks()[0] as MediaStreamTrack);
   await mic(host).click();

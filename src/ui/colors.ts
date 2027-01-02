@@ -63,6 +63,25 @@ export function wear(me: Player | null, picked?: [unknown, unknown]) {
   SIDES.forEach((c, p) => { for (const k of ['fill', 'lit', 'ink'] as const) document.documentElement.style.setProperty(`--p${p}-${k}`, c[k]); });
 }
 
+/** For the ground between the two sides, where objectives go. Yellow is the usual one. */
+const BETWEEN = ['#ffc53d', '#2fe6e0', '#ff5fc8', '#8df04a'];
+/** From this far apart on, nobody mixes two colours up. */
+const CLEAR = 0.19;
+/** How different two colours look (Oklab). Brightness counts half, because the ground shows through. */
+export function unlike(a: string, b: string): number {
+  const [p, q] = [a, b].map(hex => {
+    const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+    return [(0.2105 * l + 0.7936 * m - 0.0041 * s) / 2, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+  });
+  return Math.hypot(...p.map((v, i) => v - q[i]));
+}
+/** The colour for that ground: yellow, unless it looks too much like one of the two sides. */
+export function between(sides: readonly Color[] = SIDES): string {
+  const apart = (c: string) => Math.min(...sides.map(s => unlike(c, s.rim)));
+  return apart(BETWEEN[0]) >= CLEAR ? BETWEEN[0] : BETWEEN.reduce((a, b) => (apart(b) > apart(a) ? b : a));
+}
+
 /** A row of colours to choose from. */
 export const colorPicker = (who: 0 | 1, title: string) => `<fieldset class="colors" data-plain><legend>${title}</legend>${(Object.keys(COLORS) as ColorId[]).map(id =>
   `<label title="${COLORS[id].name}"><input type="radio" name="color-${who}" value="${id}" aria-label="${COLORS[id].name}" ${chosen()[who] === id ? 'checked' : ''}><i style="background:${COLORS[id].fill}"></i></label>`).join('')}</fieldset>`;

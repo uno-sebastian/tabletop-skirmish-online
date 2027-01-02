@@ -1,5 +1,7 @@
-import type { Unit } from '../engine/types';
+import type { GameState, Player, Unit } from '../engine/types';
 import { totalWounds, woundsLeft } from '../engine/rules';
+import { gap } from '../engine/geometry';
+import { HELP_RANGE, MAX_TOKENS, casterLevel, helpers } from '../engine/spells';
 import { esc, num } from './dom';
 
 /** Wounds left. A unit that isn't on the table yet has all of them. */
@@ -8,3 +10,17 @@ export const health = (u: Unit) => num(u.status === 'waiting' || u.status === 'r
 export const labelParts = (u: Unit, extra = '') => `<i title="Wounds left">${health(u)}</i><b>${esc(u.def.name)}${extra}</b>`;
 /** How a unit is shown on every screen, the same as above the table. */
 export const unitLabel = (u: Unit) => `<span class="unit p${u.owner ? 1 : 0}" data-plain>${labelParts(u)}</span>`;
+
+const tokens = (n: number) => `${num(n)} token${n === 1 ? '' : 's'}`;
+/** A dot for each spell token, for the label above the table. A Caster that has spent them all shows an empty one. */
+export const orbs = (u: Unit) => (u.tokens > 0 || casterLevel(u) ? `<span class="orbs" role="img" aria-label="${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'}">${
+  '<s></s>'.repeat(Math.max(0, Math.min(MAX_TOKENS, num(u.tokens)))) || '<s class="none"></s>'}</span>` : '');
+/**
+ * Whose tokens `p` can spend on a spell that `u` casts, and whose are too far away. `cost` is what the caster still has to pay for the spell itself.
+ */
+export function purse(s: GameState, u: Unit, p: Player, cost = 0): string {
+  const near = helpers(s, u, p), has = near.map(h => ({ h, n: h.tokens - (h.id === u.id ? cost : 0) })).filter(k => k.n > 0), total = has.reduce((n, k) => n + k.n, 0);
+  const far = s.units.filter(h => h.owner === p && h.status === 'board' && h.tokens > 0 && !near.includes(h) && gap(h, u) > HELP_RANGE);
+  return `You can spend ${cost ? `${num(total)} more` : tokens(total)}: ${has.map(k => `${esc(k.h.def.name)} has ${num(k.n)}`).join(', ')}.${has.length > 1 ? ' The closest pays first.' : ''}${
+    far.length ? ` Too far away to help, over ${HELP_RANGE}": ${far.map(h => `${esc(h.def.name)} with ${num(h.tokens)}`).join(', ')}.` : ''}`;
+}

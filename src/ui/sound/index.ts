@@ -16,6 +16,8 @@ const EFFECTS = 1, MUSIC = 0.5;
 const APART = 0.022;
 /** Sounds going on at once. Any more only cost time and turn to mud. */
 const CROWD = 28;
+/** While "Your turn" rings, the other player's voice is this loud, for this many milliseconds. */
+const DIP = 0.85, DIP_TIME = 1000;
 /** Where levels are kept. Rename it when a group's `base` changes, or old levels would count on top of the new ones. */
 const LEVELS = 'levels.v2';
 
@@ -108,6 +110,8 @@ class Speaker {
    */
   private caller: HTMLAudioElement | null = null;
   private deaf = false;
+  /** Runs while that voice makes room for the bell. */
+  private dip = 0;
   /** The player doesn't want to hear the other one. */
   get ignoring() { return this.deaf; }
   set ignoring(yes: boolean) { this.deaf = yes; this.voices(); }
@@ -122,7 +126,7 @@ class Speaker {
   private voices() {
     const a = this.caller, v = Math.min(1, this.level('all') * this.level('voice'));
     if (!a) return;
-    a.volume = v;
+    a.volume = v * (this.dip ? DIP : 1);
     // Phones may leave the volume as it is, but not this.
     a.muted = this.deaf || v === 0;
     if (a.paused) a.play().catch(() => { /* Again at the next click. */ });
@@ -145,6 +149,11 @@ class Speaker {
     if (this.heard.length > 400) this.heard.shift();
     const g = perform(ctx, this.mix!, sound, { ...o, gain }, t);
     this.busy++;
+    if (sound === 'turn') {
+      clearTimeout(this.dip);
+      this.dip = window.setTimeout(() => { this.dip = 0; this.voices(); }, DIP_TIME);
+      this.voices();
+    }
     // Longer than any sound lasts.
     const life = /^(die|step)/.test(sound) ? 0.6 : 3;
     window.setTimeout(() => { this.busy--; g.disconnect(); }, ((o.delay ?? 0) + life) * 1000);

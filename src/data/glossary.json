@@ -65,7 +65,7 @@
     {"term": "Jump", "also": ["jumps", "jumping"], "text": "Crossing a gap between platforms of up to 6 inches. Roll one die per inch: any 1 and the unit falls. Gaps of up to 1 inch are free."},
     {"term": "Falls", "also": ["fall"], "text": "A drop of 2 inches or more. Roll one die per inch: each 1, 2 or 3 is a wound. The unit lands at the bottom and its activation ends."},
 
-    {"term": "Spell token", "also": ["spell tokens", "tokens", "token"], "text": "What a Caster pays for spells with. It gets some every round and can save up to 6. Tokens also help or resist a spell cast within 18 inches."},
+    {"term": "Spell token", "also": ["spell tokens", "tokens", "token"], "text": "What a Caster pays for spells with. It gets some every round and can save up to 6. The white dots beside its name show how many it has. Tokens also help or resist a spell cast within 18 inches."},
     {"term": "Cast", "also": ["casts", "casting"], "text": "Pay a spell's tokens and make a casting roll. Each spell can be tried once per activation, before attacking."},
     {"term": "Casting roll", "also": ["casting rolls"], "text": "One die decides whether a spell works. It has to show at least the number given, which is 4+ as a rule. Every token spent to help makes that number 1 lower, and every token spent to resist makes it 1 higher. It never gets better than 2+ or worse than 6+."},
     {"term": "2+", "also": ["3+", "4+", "5+", "6+"], "text": "What a die has to show: that number or higher. So 2+ almost always works, 4+ is a coin toss, and 6+ is a long shot."},

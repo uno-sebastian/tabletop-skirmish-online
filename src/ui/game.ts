@@ -21,13 +21,13 @@ import { measures } from './measures';
 import { diceSize } from './prefs';
 import { openSettings } from './settings';
 import { onTop, openDialog, settle } from './top';
-import { unitLabel } from './label';
+import { purse, unitLabel } from './label';
 import { cryHtml, ponderHtml, type Cry, type Ponder } from './ponder';
 import { fleeTime } from './table/flee';
 import { wreckTime, type How } from './table/wreck';
 import { attackOf, castSound, cuesOf, type Attack } from './sound/cues';
 import { peekCard, spellCard, spellText, unitCard } from './cards';
-import { clash, duel, fallen, fate, journey, moved, newLines, part, why, type Clash, type Fall } from './rolls';
+import { clash, duel, fallen, fate, journey, moved, newLines, part, screams, why, type Clash, type Fall } from './rolls';
 import { ROWS, deal, featsOf, readingTime, viewOf, type Feat, type Sign, type View } from './feats';
 import { clashHtml, clashTime, ending, fallHtml, fallTime, featHtml, finaleHtml, introHtml, roundHtml, roundTime } from './pomp';
 import { explaining, openAt } from './glossary';
@@ -65,8 +65,8 @@ const diceMode = (): DiceMode => {
   const d = import.meta.env.DEV ? recall('test.dice') : null;
   return d === 'auto' || d === 'off' ? d : 'throw';
 };
-/** An Easter egg: how often a loss comes with a famous scream. Only for show, so it has nothing to do with the game's dice. Tests turn it on or off. */
-const screams = () => { const t = import.meta.env.DEV ? recall('test.scream') : null; return t === 'on' || (t !== 'off' && Math.random() < 1 / 50); };
+/** Does this loss come with the scream? Tests turn it on or off. */
+const loud = (next: GameState, f: Fall) => { const t = import.meta.env.DEV ? recall('test.scream') : null; return t === 'on' || (t !== 'off' && screams(next, f)); };
 /** How long a cry of the computer stays on screen, in milliseconds. */
 const CRY_TIME = 1500;
 
@@ -193,7 +193,7 @@ export class GameView {
   private readonly dice = diceMode();
   /** The player wants to be able to take moves back. */
   private practice = recall('undo') === 'on';
-  /** The scream has been heard. Once a match is enough. */
+  /** The scream has been heard, or would have been with the sound on, so that two screens stay in step. Once a match is enough. */
   private screamed = false;
   private open: boolean;
 
@@ -268,6 +268,18 @@ export class GameView {
     // Lets you poke at a running game from the console during development.
     if (import.meta.env.DEV) Object.assign(window, { game: ses, table: this.table, tray: this.tray, speaker });
     if (ses.voice) {
+      const tools = root.querySelector('.tools')!, hears = (e: Event) => (e.target as Element).matches('[data-act=hear]');
+      tools.addEventListener('pointerdown', e => { this.tuning = hears(e); }, o);
+      // The keys belong to the table again once the slider has been let go.
+      for (const e of ['pointerup', 'pointercancel']) window.addEventListener(e, () => { if (this.tuning) window.setTimeout(() => { this.tuning = false; tools.querySelector<HTMLElement>('[data-act=hear]')?.blur(); this.drawTools(); }); }, o);
+      tools.addEventListener('input', e => {
+        if (!hears(e)) return;
+        const at = e.target as HTMLInputElement;
+        speaker.ignoring = false;
+        speaker.setLevel('voice', +at.value / 100);
+        at.nextElementSibling!.textContent = `${at.value}%`;
+        tools.querySelector('[data-act=ignore]')?.setAttribute('aria-pressed', 'false');
+      }, o);
       ses.voice.changed = () => this.hearOut();
       ses.voice.failed = why => this.pop('Voice chat', why, '');
       this.talked = ses.voice.theirs;
@@ -492,6 +504,8 @@ export class GameView {
 
   // ---- Voice chat ----
 
+  /** The player is moving the slider for the other one's voice. */
+  private tuning = false;
   /** This player knows by now that the other one can be heard. */
   private talked = false;
   /** Somebody's microphone was turned on or off, or got through. */
@@ -939,18 +953,24 @@ export class GameView {
   private banner(c: Clash) { return this.slide(clashHtml(c), clashTime(c), `whoosh.${c.kind}`, this.dice !== 'off'); }
   /** Marks the loss of miniatures, in triumph or in sorrow, with the miniatures themselves. */
   private async mourn(falls: (Fall & { how: How | null })[], next: GameState, gone: AbortSignal) {
+    let due = this.screamed ? undefined : falls.find(f => loud(next, f));
+    if (due) this.screamed = true;
+    const scream = () => { if (due) speaker.play('scream'); due = undefined; };
     for (const f of falls) {
-      // Not while the real game has moved on.
-      if (gone.aborted || this.queue.length > 1 || this.shown.seq < next.seq) return;
+      if (gone.aborted) return;
+      // Not while the real game has moved on. The other player hears the scream all the same, so this one does too.
+      if (this.queue.length > 1 || this.shown.seq < next.seq) return scream();
       speaker.play(f.owner === this.ses.me ? 'loss' : 'triumph', { whole: f.losses.some(l => !l.left), gain: 0.8, delay: 0.35 });
       const count = (ran: boolean) => Math.min(MOST, f.losses.reduce((a, l) => a + (l.ran === ran ? l.models : 0), 0)), ran = count(true), sad = f.owner === this.ses.me;
       await this.slide(fallHtml(f, next.names, this.ses.me), Math.max(fallTime(f), f.how ? wreckTime(count(false)) : 0, ran ? fleeTime(ran) : 0), sad ? 'whoosh.lost' : 'whoosh.won', this.dice !== 'off', {
-        cast: f.losses.map(l => ({ def: l.unit.def, owner: f.owner, count: l.models, from: l.left, left: l.left, ran: l.ran })), mood: sad ? 'ghost' : 'proud', how: f.how,
+        cast: f.losses.map(l => ({ def: l.unit.def, owner: f.owner, count: l.models, from: l.left, left: l.left, ran: l.ran })), mood: sad ? 'ghost' : 'proud', how: f.how, breaks: () => { if (f === due) scream(); },
       });
+      // The slide was closed before anything broke.
+      if (f === due && !gone.aborted) scream();
     }
   }
   /** Shows something over the whole screen. If it `holds` the game, a click or a key ends it early. */
-  private slide(html: string, time: number, sound: Sound, holds = false, show?: { cast: Cast[]; mood: Mood; how: How | null }): Promise<void> {
+  private slide(html: string, time: number, sound: Sound, holds = false, show?: { cast: Cast[]; mood: Mood; how: How | null; /** The first one breaks or runs. */ breaks: () => void }): Promise<void> {
     this.unveil();
     this.closePeek();
     speaker.play(sound);
@@ -959,7 +979,7 @@ export class GameView {
     el.classList.toggle('holds', holds);
     el.style.setProperty('--time', `${time}ms`);
     el.hidden = false;
-    if (show) this.float(el, show.cast, show.mood, { how: show.how });
+    if (show) this.float(el, show.cast, show.mood, { how: show.how, breaks: show.breaks });
     return new Promise(done => {
       const end = () => { clearTimeout(timer); el.removeEventListener('click', end); window.removeEventListener('keydown', key, true); el.hidden = true; if (show && !this.finale) this.stage?.hide(); this.unveil = () => {}; done(); };
       const key = (e: KeyboardEvent) => { if (['Enter', 'Escape', ' '].includes(e.key) && !(e.target as Element).closest?.('input, textarea')) { e.preventDefault(); e.stopPropagation(); end(); } };
@@ -969,16 +989,15 @@ export class GameView {
     });
   }
   /** Lets miniatures float in the `.float` box of a slide. Without 3D the box is dropped, and the slide has only its words. */
-  private float(el: Element, cast: Cast[], mood: Mood, end?: { how: How | null }) {
+  private float(el: Element, cast: Cast[], mood: Mood, end?: { how: How | null; breaks: () => void }) {
     const box = el.querySelector('.float');
     if (this.stage === undefined) try { this.stage = this.table ? new Stage() : null; } catch (e) { console.warn('No 3D for the slides', e); this.stage = null; }
-    let scream = !!end && speaker.on && !this.screamed && screams();
     const noise = (n: 'step' | How) => {
       if (n === 'step') speaker.play('step.wood', { gain: 0.6 }); else speaker.play(`wreck.${n}`);
       // As the first one breaks or runs, not before: until then the slide has given nothing away.
-      if (scream) { scream = false; this.screamed = true; speaker.play('scream'); }
+      end?.breaks();
     };
-    if (box && !this.stage?.show(box, cast, mood, end && { ...end, noise })) box.remove();
+    if (box && !this.stage?.show(box, cast, mood, end && { how: end.how, noise })) box.remove();
   }
   /** Ends the slide on show. */
   private unveil = () => {};
@@ -1839,6 +1858,8 @@ export class GameView {
   }
 
   private drawTools() {
+    // Drawing it again would take the slider out of the player's hand.
+    if (this.tuning) return;
     const b = (act: string, text: string, title: string, on?: boolean) =>
       `<button data-act="${act}" title="${title}" ${on === undefined ? '' : `aria-pressed="${on}"`}>${text}</button>`;
     render(this.q('.tools'), b('measure', 'Measure', 'Drag between two points or units (M)', !!this.table?.measuring)
@@ -1855,9 +1876,11 @@ export class GameView {
   private voiceHtml(): string {
     const v = this.ses.voice;
     if (!v) return '';
-    const [text, title] = MICS[v.mic], to = esc(this.s.names[other(this.ses.me ?? 0)]);
+    const level = Math.round(speaker.level('voice') * 100), [text, title] = MICS[v.mic], to = esc(this.s.names[other(this.ses.me ?? 0)]);
     return `<span class="pair voice" data-plain><button data-act="mic" class="icon mic ${v.mic}" title="${esc(title)}" aria-pressed="${v.mic !== 'off'}" ${v.mic === 'off' && this.ses.notice ? 'disabled' : ''}>${v.mic === 'off' ? SILENT : TALKING}<span>${text}</span></button>${
-      v.theirs ? `<button data-act="ignore" title="${speaker.ignoring ? 'Hear' : 'Stop hearing'} ${to}" aria-pressed="${speaker.ignoring}">Mute ${to}</button>` : ''}</span>`;
+      v.theirs ? `<button data-act="ignore" title="${speaker.ignoring ? 'Hear' : 'Stop hearing'} ${to}" aria-pressed="${speaker.ignoring}">Mute ${to}</button>` : ''}</span>${
+      // Right here and not only in the settings, because it is wanted in the middle of a sentence.
+      v.theirs ? `<label class="hear" data-plain title="How loud you hear ${to}">${LOUD}<input type="range" data-act="hear" aria-label="Volume of ${to}" min="0" max="100" step="5" value="${level}"><output>${level}%</output></label>` : ''}`;
   }
 
   /** Lays the page out for the side panel being open or shut. */
@@ -2000,13 +2023,13 @@ export class GameView {
       if (pend.t === 'strikeBack') return head('strike back?', `${esc(u.def.name)} was charged. Striking back leaves it Fatigued, hitting only on 6s in melee for the rest of the round.`)
         + `<div class="acts"><button class="main" data-act="strike" data-id="yes">Strike back</button><button data-act="strike" data-id="no" data-plain>Hold off</button></div>`;
       if (pend.t === 'dispel') {
-        const x = s.spells[u.owner][pend.spell], max = Math.min(6, spare(s, u, by));
+        const x = s.spells[u.owner][pend.spell], all = spare(s, u, by), max = Math.min(6, all);
         const need = (n: number) => castNeed(u, pend.boost - n);
         // Once only a 6 will do, more tokens change nothing.
         let most = 0;
         while (most < max && need(most) < 6) most++;
-        return head('resist the spell?', `${esc(u.def.name)} casts ${esc(x.name)} on ${pend.targets.map(id => esc(this.unit(id)?.def.name)).join(' and ')}. ${spellText(x)}. It takes a casting roll of ${need(0)}+${most ? ', and each token you spend makes that harder' : ''}.`)
-          + `<div class="pick">${Array.from({ length: most + 1 }, (_, n) => `<button data-act="dispel" data-id="${n}">${n ? `Spend ${n} token${n > 1 ? 's' : ''}` : 'Let it through'} <small>${n ? need(n) === need(n - 1) ? `still ${need(n)}+` : `they need ${need(n)}+` : `works on ${need(n)}+`}</small></button>`).join('')}</div>`;
+        return head('resist the spell?', `${esc(u.def.name)} casts ${esc(x.name)} on ${pend.targets.map(id => esc(this.unit(id)?.def.name)).join(' and ')}. ${spellText(x)}. It takes a casting roll of ${need(0)}+${most ? ', and each token you spend makes that harder' : ', and tokens can\'t make that any harder'}.${most ? ` ${purse(s, u, by)}` : ''}`)
+          + `<div class="pick">${Array.from({ length: most + 1 }, (_, n) => `<button data-act="dispel" data-id="${n}">${n ? `Spend ${n} token${n > 1 ? 's' : ''}` : 'Let it through'} <small>${n ? need(n) === need(n - 1) ? `still ${need(n)}+` : `they need ${need(n)}+` : `works on ${need(n)}+`}${n ? ` · ${all - n} left` : ''}</small></button>`).join('')}</div>`;
       }
       return head({ push: 'push the enemy', skirmish: 'hit and run', consolidate: 'consolidate', bound: 'move first', blink: 'teleport' }[pend.t], pend.t === 'push'
         ? `Drag it, or click where to push ${esc(u.def.name)}, up to 2" away.` : `Drag ${esc(u.def.name)}, or click where it should ${pend.t === 'blink' ? `appear, up to ${BLINK.rush}" away. Over ${BLINK.move}" away it can only rush afterwards` : `move, up to ${num(nudgeMax(pend))}"`}.`)
@@ -2095,15 +2118,15 @@ export class GameView {
       <small>${s.active!.cast.includes(i) ? 'already tried' : k.cost > u.tokens ? `needs ${num(k.cost)} tokens` : canCast(s, u, i) ? `${num(k.cost)} token${k.cost > 1 ? 's' : ''}` : 'no target'}</small></button>`).join('');
     let aim = '';
     if (x) {
-      const extra = Math.min(3, spare(s, u, u.owner) - x.cost);
+      const more = spare(s, u, u.owner) - x.cost, extra = Math.min(3, more);
       aim = `<p class="note">${spellText(x)}</p><div class="pick">${spellTargets(s, u, x).map(t =>
         `<button data-act="pick" data-id="${esc(t.id)}" aria-pressed="${this.picks.includes(t.id)}">${unitLabel(t)}</button>`).join('')}</div>
-        ${extra > 0 ? `<p>Extra tokens make the casting roll easier:</p><div class="pick">${Array.from({ length: extra + 1 }, (_, n) =>
-        `<button data-act="boost" data-id="${n}" aria-pressed="${n === this.boost}">${n ? `${n} extra` : 'None'} <small>needs ${castNeed(u, n)}+</small></button>`).join('')}</div>` : ''}
+        ${extra > 0 ? `<p>Extra tokens make the casting roll easier. ${purse(s, u, u.owner, x.cost)}</p><div class="pick">${Array.from({ length: extra + 1 }, (_, n) =>
+        `<button data-act="boost" data-id="${n}" aria-pressed="${n === this.boost}">${n ? `${n} extra` : 'None'} <small>needs ${castNeed(u, n)}+${n ? ` · ${more - n} left` : ''}</small></button>`).join('')}</div>` : ''}
         <div class="acts"><button class="main" data-act="cast" ${this.picks.length ? '' : 'disabled'}>Cast, needs ${castNeed(u, this.boost)}+</button></div>`;
     }
     const caster = unitHas(u, 'Caster');
-    return head(caster ? `cast with ${unitLabel(u)}` : 'heal a friend', caster ? `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left. Unspent tokens carry over, up to 6.` : 'Restores up to 3 wounds.')
+    return head(caster ? `cast with ${unitLabel(u)}` : 'heal a friend', caster ? `It has ${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left. Unspent tokens carry over, up to 6.` : 'Restores up to 3 wounds.')
       + (caster ? `<div class="pick">${spells}</div>` : '') + err + aim
       + (mend.length ? `<div class="pick">${mend.map(t => `<button data-act="mend" data-id="${esc(t.id)}">Heal ${unitLabel(t)}</button>`).join('')}</div>` : '')
       + `<div class="acts"><button data-act="end">${next}</button></div>`;

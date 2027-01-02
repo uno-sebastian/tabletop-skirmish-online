@@ -420,19 +420,27 @@ test('cast a spell, and resist it', async ({ page }) => {
   await scene(page, { '0-0': [24, 30, 2], '1-0': [24, 20, 3] }, [], 1);
   await tap(page, 24, 20);
   await page.getByRole('button', { name: /^Hold/ }).click();
-  await expect(page.locator('.prompt')).toContainText('3 spell tokens left');
+  const dots = (p: number) => page.locator(`.tag.p${p} .orbs s:not(.none)`);
+  await expect(dots(0)).toHaveCount(2);
+  await expect(dots(1)).toHaveCount(3);
+  await expect(page.locator('.prompt')).toContainText('It has 3 spell tokens left');
   await page.getByRole('button', { name: /^Stinging Swarm/ }).click();
   // The only target is picked already.
   await expect(page.locator('[data-act=pick]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-act=cast]')).toHaveText('Cast, needs 4+');
+  await expect(page.locator('.prompt')).toContainText('You can spend 2 more: Brood Matriarch has 2.');
   await page.getByRole('button', { name: '1 extra' }).click();
   await expect(page.locator('[data-act=cast]')).toHaveText('Cast, needs 3+');
   await page.locator('[data-act=cast]').click();
   await expect(page.locator('.prompt')).toContainText('resist the spell?');
   await expect(page.getByRole('button', { name: /^Let it through/ })).toContainText('works on 3+');
   await expect(page.locator('.prompt')).not.toContainText('%');
+  await expect(page.locator('.prompt')).toContainText(/You can spend 2 tokens: .+ has 2\./);
+  await expect(page.getByRole('button', { name: /^Spend 1/ })).toContainText('1 left');
   await page.getByRole('button', { name: /^Spend 2/ }).click();
   await expect(page.locator('.log')).toContainText('spends 2 to resist');
+  await expect(dots(0)).toHaveCount(0);
+  await expect(page.locator('.tag.p0 .orbs .none')).toHaveCount(1);
   await expect(page.locator('.log')).toContainText('Brood Matriarch casts Stinging Swarm');
   expect((await state(page)).units.map((u: any) => u.tokens).filter(Boolean)).toEqual([1]);
   clean();

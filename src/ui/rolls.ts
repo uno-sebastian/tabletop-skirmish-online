@@ -114,6 +114,17 @@ export function fate(prev: GameState, next: GameState, f: Fall): 'cut' | 'break'
 /** Miniatures taken off the table from one unit. */
 export interface Loss { unit: Unit; models: number; left: number; /** The unit ran away. */ ran: boolean }
 export interface Fall { owner: Player; losses: Loss[]; /** Whole units were lost, and they ran instead of being killed. */ fled: boolean }
+/** An Easter egg: about one loss in this many comes with a famous scream. */
+export const RARE = 50;
+/**
+ * Is this loss one of those? It is worked out from what happened, so that both screens of an online game agree without having to ask
+ * each other. It is only for show, and has nothing to do with the game's dice.
+ */
+export function screams(next: GameState, f: Fall): boolean {
+  let h = 2166136261;
+  for (const c of JSON.stringify([next.seq, f.losses.map(l => [l.unit.id, l.left]), next.log.slice(-40).map(l => [l.text, l.dice])])) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return ((h ^ (h >>> 15)) >>> 0) % RARE === 0;
+}
 /** Every miniature lost in this step, by side. */
 export function fallen(prev: GameState, next: GameState): Fall[] {
   const lines = newLines(prev, next);

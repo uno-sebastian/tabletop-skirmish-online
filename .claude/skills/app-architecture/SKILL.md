@@ -68,8 +68,8 @@ The screens before a game keep every choice as soon as it is made: `REMEMBERED` 
   is typed under the battle log, and `GameView.note` pops up what comes in. Both go into the battle log (`talk`), each with the number of lines the log had then. They are never stored, and never part of the state.
 - Voice chat is `src/net/voice.ts`: one PeerJS call for each microphone, one way only. `Host` and `Guest` each have a `voice`, which the view gets as `session.voice`.
   It `meet`s the other player once both know each other, calls again when a call breaks off (`tend`), and stays on through a reconnect. Calls from anyone but the other player are
-  closed unanswered (`knows`). Off stops the microphone itself, and nothing but a click turns it on. A `mic` message tells the other side whether it is on. `speaker.hear` plays what
-  comes in, outside the mix, so that it goes on while the game is muted or in the background. The browser tests use Chrome's fake microphone, which beeps.
+  closed unanswered (`knows`). The slider for its volume is beside the microphone button (`voiceHtml`) and is the same level as in the settings. Off stops the microphone itself, and nothing but a click turns it on. A `mic` message tells the other side whether it is on. `speaker.hear` plays what
+  comes in, outside the mix, so that it goes on while the game is muted or in the background. It dips by 15% while "Your turn" rings (`DIP`). The browser tests use Chrome's fake microphone, which beeps.
 - Each side sends a `look` (`net/live.ts`): colour, dice size and measurements. The guest's goes along in `hello`, the host's before its first state and again on a rejoin. Colours are fixed for the match; a new dice size or measurement is sent at once (`tellLook`). It isn't part of `GameState`, so an older browser just gets the defaults.
 - Everyone's dice are thrown on their owner's screen. The other browser gets the hand and then the whole throw (`table/replay.ts`), and `DiceTray.watch` waits for it.
   A `done` message says that a player has seen a step to its end, so no more throws for it will come. If they can't come (`over`, `alone`), the dice are thrown locally.
@@ -98,7 +98,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `pomp.ts` | The welcome before a match, the banner when a fight starts, the one between rounds (`roundHtml`: a veil with the score and who is ahead, shown last of all in `GameView.play`, for `roundTime` or until a click or key), the slide whenever a model is lost (`fallHtml`: triumph or sorrow, by whose screen it is) and the end of the match (`finaleHtml`). `reading` sets how long a slide stays, from its main text only |
 | `feats.ts` | Spells, healing and special rules in plain words. Pure. `featsOf(prev, next)` finds them in the log, `viewOf(feat, n)` tells one from only its first `n` lines, `deal` groups them when all is told at once. `featHtml` in `pomp.ts` draws the call-out |
 | `settings.ts`, `prefs.ts` | The settings window, for the menu and the game, and what it stores (`wargame.dice`, `wargame.motion`, `wargame.graphics`). Name and colour are only offered in the menu |
-| `colors.ts` | The colours players pick. Only for looks, so never in the state. Online they are sent as a `look` (see Online play), and `apart(host, guest)` settles two equal picks the same way on both screens. `wear(me, picked?)` fills `SIDES` for the 3D table and the CSS variables `--p0-*`, `--p1-*`; `.p0`/`.p1` turn those into `--c`, `--lit`, `--on` |
+| `colors.ts` | The colours players pick, and `between()`, the colour of the ground where objectives go: yellow unless a side looks like that. Only for looks, so never in the state. Online they are sent as a `look` (see Online play), and `apart(host, guest)` settles two equal picks the same way on both screens. `wear(me, picked?)` fills `SIDES` for the 3D table and the CSS variables `--p0-*`, `--p1-*`; `.p0`/`.p1` turn those into `--c`, `--lit`, `--on` |
 | `table/march.ts` | Splits a walk into stretches, so that units go straight up and down walls, with a time for each |
 | `ponder.ts` | The doodle that shows the AI thinking. It is our own drawing. `think` in `app.ts` times the words, the doodle and its hum, and `GameView.ponder` shows each step. `moodOf` decides whether an action is called out ("Ah-ha!", "Grrr!"), and `GameView.cry` shows it just before the action |
 | `table/wreck.ts` | A miniature being cut in two (melee) or broken to pieces (anything else) on a loss slide, after a pause to look at it. `fate` in `rolls.ts` says which |
@@ -197,7 +197,7 @@ the game state. There is no server to send them to. `problems.ts` shows the note
 ## Sound
 
 `src/ui/sound/`. Everything is synthesised with Web Audio, but for one recording (`clip.ts`, `src/sounds/README.md`).
-That one is an Easter egg: about 1 loss in 50 comes with it, once a match at most (`screams` in `game.ts`). It is heard when the miniature breaks or runs on the slide. The browser tests turn it off with `wargame.test.scream`. Don't mention it in the README or the game.
+That one is an Easter egg: about 1 loss in 50 comes with it, once a match at most (`screams` in `rolls.ts`). It is worked out from the log, never from `Math.random`, so that both players of an online game hear it at the same loss. It is heard when the miniature breaks or runs on the slide. The browser tests turn it off with `wargame.test.scream`. Don't mention it in the README or the game.
 
 | File | Holds |
 | --- | --- |
@@ -221,6 +221,7 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
 - Buttons use `data-act` and `data-id`, handled by one click listener per screen.
 - Show units with `unitLabel` (`src/ui/label.ts`), never with a bare name in a button or heading. `nameTwins` in `engine/twins.ts` adds the Greek letter to
   `def.name` when a game starts, so the log has it too. Use `plainName` to get back to the team's own name.
+- Spell tokens belong to units: `orbs` in `label.ts` draws them as dots on the label above the table, and `purse` says whose can be spent on a spell. Never show a total for a player, because tokens too far away don't count.
 - Escape all text with `esc()` and coerce all numbers with `num()`. Names and even coordinates can come from another player.
 - First click previews, Confirm or a second click commits (except while arranging an army, where one Confirm ends it all). Keep this: it prevents misclicks on phones. Objectives need a real
   double click instead of a second click, because people click around a lot while choosing a spot.

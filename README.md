@@ -96,7 +96,7 @@ Units can climb on containers and platforms, shoot from them and jump between th
   the battlefield. A chime and "Your turn" tell you when it is up to you again, and there is a reminder after 10 seconds.
 - Online, type below the battle log to send the other player a message. It pops up on their screen with a button to reply. Both of you find it in the battle log until the page is closed or reloaded.
 - Online, you can also talk. "Mic" at the top left turns your microphone on, and off again for real, not just muted. It is always off to begin with. A microphone beside a name
-  shows who has theirs on. "Mute" stops you hearing the other player, and "Voice chat" under "Sound levels" in the settings sets how loud they are. Headphones keep them from hearing your game.
+  shows who has theirs on. While the other player's is on, "Mute" and the slider below it set whether and how loud you hear them. Headphones keep them from hearing your game.
 - The host's browser saves the latest online game after every step. Choose Resume online game in the menu, and send your friend the new code. They get their own side back.
 - When dice fly out of view, or an enemy unit moves there, a small round window at the edge shows it from above and points to where it is.
 - When units fight, the camera turns to show both above the dice tray, then goes back to your view. Hits and block dice then fight

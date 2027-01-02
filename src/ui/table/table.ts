@@ -13,7 +13,7 @@ import { FLAG } from '../../engine/movement';
 import { heightOf, isContainer } from '../../engine/terrain';
 import { esc, num, render } from '../dom';
 import { PAINTED, SPENT, loadModels } from './assets';
-import { SIDES } from '../colors';
+import { SIDES, between } from '../colors';
 import { look } from './figure';
 import { modelsFor } from './needs';
 import { STEP, calm, weak } from './device';
@@ -23,7 +23,7 @@ import type { Movable } from './terrain';
 import { Outlines } from './outline';
 import { clatter, onPage } from './dice';
 import { speaker } from '../sound';
-import { labelParts } from '../label';
+import { labelParts, orbs } from '../label';
 import type { Sign } from '../feats';
 import { HOPS, hold } from './flee';
 import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
@@ -1354,12 +1354,12 @@ export class Table {
   private drawGlow(k: Marks['glow']) {
     // Drawing without pause is too much for a slow device, and unwelcome to people who asked for less motion.
     this.pulse = !!k?.pulse && !calm() && !weak();
-    const key = k?.key ?? '';
+    const color = between(), key = k ? `${color} ${k.key}` : '';
     if (key === this.glowKey) return;
     this.glowKey = key;
     if (this.glow) { this.scene.remove(this.glow); this.free(new Group().add(this.glow)); this.glow = null; }
     if (!k) return;
-    this.glow = this.cells(k.at(), '#ffc53d', 0.2);
+    this.glow = this.cells(k.at(), color, 0.2);
     this.scene.add(this.glow);
   }
   /** Half-inch squares lying on whatever is below them. */
@@ -1396,7 +1396,7 @@ export class Table {
         this.tags.set(u.id, el);
       }
       el.className = ['tag', `p${u.owner ? 1 : 0}`, u.activated ? 'done' : '', k.rings.get(u.id) ?? '', u.shaken ? 'shaken' : '', (k.fight && (k.fight.from === u.id || k.fight.to === u.id)) || k.signs?.has(u.id) ? 'duel' : ''].join(' ');
-      el.innerHTML = labelParts(u, `${u.status === 'reserve' ? ' (reserve)' : ''}${u.inside !== undefined && u.status === 'board' ? ' · Inside' : ''}${u.shaken ? ' · Shaken' : ''}`) + (u.activated && u.status === 'board' ? TICK : '');
+      el.innerHTML = labelParts(u, `${u.status === 'reserve' ? ' (reserve)' : ''}${u.inside !== undefined && u.status === 'board' ? ' · Inside' : ''}${u.shaken ? ' · Shaken' : ''}`) + (s.phase === 'play' || s.phase === 'ambush' ? orbs(u) : '') + (u.activated && u.status === 'board' ? TICK : '');
     }
     const signs = new Map([...k.threats].map(([id, t]) => [id, { kind: `${t.melee ? 'melee ' : ''}${t.ranged ? 'ranged' : ''}`, html: (t.ranged ? MARK.ranged : '') + (t.melee ? MARK.melee : '') }]));
     if (k.fight) {
