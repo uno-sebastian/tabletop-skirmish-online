@@ -16,7 +16,6 @@ import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
 import { speaker, type Sound } from './sound';
 import { loadClip } from './sound/clip';
-import { openMixer, wireMixer } from './sound/window';
 import { wear } from './colors';
 import { measures } from './measures';
 import { diceSize } from './prefs';
@@ -35,6 +34,7 @@ import { explaining, openAt } from './glossary';
 import { MOST, Stage, type Cast, type Mood } from './table/stage';
 import { MARK, OBJECTIVE, TICK, Table, type Climb, type Fight, type Marks, type Ring, type Tape } from './table/table';
 import { DiceTray } from './table/dice';
+import type { Mic, Voice } from '../net/voice';
 import { canCast, castNeed, mendable, spare, spellTargets } from '../engine/spells';
 
 export interface Session {
@@ -49,6 +49,8 @@ export interface Session {
   send(a: Action): void;
   /** Lets the other player watch what this one is doing. Only online. */
   live?(m: Live): void;
+  /** Talking to the other player. Only online. */
+  voice?: Voice;
   /** What host and guest look like. Only online. */
   looks?: [Look, Look];
   /** Takes back the player's last decision, and all that the computer did since. Only against the AI. */
@@ -85,7 +87,14 @@ const SIGNS = 48;
 /** How long a spell is announced before its dice, in milliseconds, unless this player cast it. And with dice off, the seconds between its words and what they do. */
 const HERALD = 1300, SPOKEN = 0.8;
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="box" d="M3 9v6h4l5 4V5L7 9z"/>', LOUD = `${SPEAKER}<path d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></svg>`, HUSH = `${SPEAKER}<path d="M16 9.500l5 5M21 9.500l-5 5"/></svg>`;
-const SLIDERS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v7M6 16v5M12 3v3M12 12v9M18 3v10M18 19v2M3.500 13h5M9.500 9h5M15.500 16h5"/></svg>';
+const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="box" x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>', TALKING = `${MIC}</svg>`, SILENT = `${MIC}<path d="M4 4l16 16"/></svg>`;
+/** What the microphone button says, and what it explains. */
+const MICS: Record<Mic, [text: string, title: string]> = {
+  off: ['Mic: Off', 'Talk to the other player. The browser may ask for your microphone first'],
+  asking: ['Mic: Asking', 'The browser is asking whether the game may use your microphone'],
+  waiting: ['Mic: Connecting', 'Your microphone is on, but the other player can\'t hear you yet. Click to turn it off'],
+  on: ['Mic: On', 'The other player can hear you. Click to turn your microphone off'],
+};
 /** A unit, and the button or the spot on the page that its card belongs to. */
 interface Peek { id: string | null; from: HTMLElement | null; x: number; y: number }
 interface Waiting extends Peek { timer: number; go: () => void }
@@ -212,12 +221,10 @@ export class GameView {
       <p class="turn" role="status" hidden></p>
       <div class="tip" hidden></div>
       <aside class="peek" aria-label="Unit details" hidden></aside>
-      <section class="mixer" data-plain role="dialog" aria-label="Sound levels" hidden></section>
     </div>`;
     const o = { signal: this.abort.signal };
     // Messages that lie on top of everything stay clear of the choices, see `--dock` in the styles.
     this.dockSize.observe(this.q('.dock'));
-    wireMixer(root.querySelector('.mixer')!, this.abort.signal);
     root.addEventListener('click', e => this.onButton(e), o);
     root.querySelector('.say')!.addEventListener('submit', e => { e.preventDefault(); this.say(); }, o);
     root.querySelector('.feat')!.addEventListener('click', () => { if (this.card?.timed) this.untell(); }, o);
@@ -260,6 +267,11 @@ export class GameView {
     }
     // Lets you poke at a running game from the console during development.
     if (import.meta.env.DEV) Object.assign(window, { game: ses, table: this.table, tray: this.tray, speaker });
+    if (ses.voice) {
+      ses.voice.changed = () => this.hearOut();
+      ses.voice.failed = why => this.pop('Voice chat', why, '');
+      this.talked = ses.voice.theirs;
+    }
     speaker.playMusic(true);
     void loadClip();
     watchGame(() => ({ mode: ses.mode, me: ses.me, notice: ses.notice, state: ses.state }));
@@ -279,6 +291,7 @@ export class GameView {
     document.documentElement.style.removeProperty('--dock');
     settle(this.root);
     watchGame(null);
+    if (this.ses.voice) this.ses.voice.changed = this.ses.voice.failed = () => {};
     this.notes.forEach(clearTimeout);
     clearTimeout(this.crying);
     clearInterval(this.watch);
@@ -434,16 +447,21 @@ export class GameView {
   private notes = new Set<number>();
   /** The other player has something to say. It pops up over everything else for a while. */
   private note(text: string) {
-    const all = this.q('.notes') as HTMLElement, el = document.createElement('div'), from = other(this.ses.me ?? 0);
-    el.className = `note p${from}`;
-    el.innerHTML = `<b>${esc(this.s.names[from])}</b><p>${esc(text)}</p><div class="acts"><button data-act="reply">Reply</button><button class="quiet" data-act="heard">Close</button></div>`;
+    const from = other(this.ses.me ?? 0);
+    this.pop(this.s.names[from], text, '<button data-act="reply">Reply</button>');
+    this.keepWords(from, text);
+  }
+  /** Shows a message on top of everything for a while. `acts` is the HTML of its buttons, without the one that closes it. */
+  private pop(title: string, text: string, acts: string) {
+    const all = this.q('.notes') as HTMLElement, el = document.createElement('div');
+    el.className = `note p${other(this.ses.me ?? 0)}`;
+    el.innerHTML = `<b>${esc(title)}</b><p>${esc(text)}</p><div class="acts">${acts}<button class="quiet" data-act="heard">Close</button></div>`;
     all.append(el);
     while (all.children.length > NOTES) all.firstElementChild!.remove();
     onTop(all, this.q('.game'));
     speaker.play('note');
     this.unread = document.hidden;
     this.nameTab();
-    this.keepWords(from, text);
     // Nobody reads it while the page is in the background.
     let left = NOTE + NOTE_CHAR * text.length;
     const timer = window.setInterval(() => {
@@ -470,6 +488,25 @@ export class GameView {
     if (!this.open) { this.open = true; keep('panel', 'open'); this.fit(); }
     this.draw();
     (this.q('.say input') as HTMLElement).focus();
+  }
+
+  // ---- Voice chat ----
+
+  /** This player knows by now that the other one can be heard. */
+  private talked = false;
+  /** Somebody's microphone was turned on or off, or got through. */
+  private hearOut() {
+    const v = this.ses.voice!, to = this.s.names[other(this.ses.me ?? 0)];
+    this.drawBar();
+    this.drawTools();
+    if (!v.theirs || this.talked) return;
+    this.talked = true;
+    if (v.mic === 'off') this.pop(to, 'has turned on their microphone. You can hear them now.', '<button data-act="mic">Talk back</button>');
+  }
+  /** Who has a microphone on. */
+  private talks(p: Player) {
+    const v = this.ses.voice;
+    return !!v && (p === this.ses.me ? v.mic === 'on' || v.mic === 'waiting' : v.theirs);
   }
 
   // ---- A nudge for whoever is to act ----
@@ -741,7 +778,7 @@ export class GameView {
     const boxes = (sel: string) => [...this.root.querySelectorAll<HTMLElement>(sel)].map(e => e.getBoundingClientRect()).filter(b => b.width && b.height);
     const hide = boxes('.dock > :not(.away, .ponder), .panel');
     const over = [...hide, ...boxes('.bar > *')];
-    return { hide, over, block: [...over, ...boxes('.dock > :is(.away, .ponder), .tools > *, .show-panel, .notes > *, .mixer, .peek')] };
+    return { hide, over, block: [...over, ...boxes('.dock > :is(.away, .ponder), .tools > *, .show-panel, .notes > *, .peek')] };
   }
   private rest() { if (!this.playing && !this.intro && !this.telling) this.idle.splice(0).forEach(f => f()); }
 
@@ -1683,6 +1720,13 @@ export class GameView {
       case 'rematch': return this.ses.rematch?.();
       case 'reply': this.unnote(b.closest('.note')); return this.reply();
       case 'heard': return this.unnote(b.closest('.note'));
+      case 'mic': {
+        const v = this.ses.voice, note = b.closest('.note');
+        if (note) this.unnote(note);
+        if (v && v.mic !== 'off') { if (!note) v.stop(); } else if (v && !this.ses.notice) void v.start();
+        return;
+      }
+      case 'ignore': speaker.ignoring = !speaker.ignoring; break;
       case 'tab': this.tab = id as 'log' | 'units'; break;
       case 'measure': if (this.table) { this.table.measuring = !this.table.measuring; this.tape = null; } break;
       case 'above': return this.table?.home(true, true);
@@ -1690,12 +1734,10 @@ export class GameView {
       case 'practice': this.practice = !this.practice; keep('undo', this.practice ? 'on' : 'off'); break;
       case 'undo': if (this.canUndo) this.ses.undo!.go(); return;
       case 'settings': return openSettings(this.q('.game'), {
-        game: true, guest: this.ses.mode === 'guest', changed: () => { this.tellLook(); if (!this.mixer.hidden) openMixer(this.mixer); this.drawTools(); },
+        game: true, guest: this.ses.mode === 'guest', changed: () => { this.tellLook(); this.drawTools(); },
         resized: () => { this.tray?.resize(); this.tellLook(); },
       });
-      case 'sound': speaker.toggle(); if (!this.mixer.hidden) openMixer(this.mixer); break;
-      case 'mixer': if (this.mixer.hidden) openMixer(this.mixer); else this.mixer.hidden = true; break;
-      case 'mixer-reset': speaker.resetLevels(); openMixer(this.mixer); break;
+      case 'sound': speaker.toggle(); break;
       case 'panel': this.open = !this.open; keep('panel', this.open ? 'open' : 'shut'); this.fit(); break;
       case 'look': {
         const t = this.unit(id);
@@ -1777,13 +1819,12 @@ export class GameView {
     this.drawPeek();
   }
 
-  private get mixer() { return this.q('.mixer') as HTMLElement; }
   private q(sel: string) { return this.root.querySelector(sel)!; }
 
   private drawBar() {
     const s = this.s, [a, b] = score(s), who = actor(s);
     const side = (p: Player, n: number) => `<div class="side p${p} ${who === p && s.phase !== 'over' ? 'now' : ''}">
-      <b>${num(n)}</b><span>${esc(s.names[p])}<small>${esc(s.teams[p])}</small></span></div>`;
+      <b>${num(n)}</b><span>${esc(s.names[p])}${this.talks(p) ? `<i class="icon live" role="img" aria-label="Microphone on" title="Microphone on">${TALKING}</i>` : ''}<small>${esc(s.teams[p])}</small></span></div>`;
     render(this.q('.bar'), `${side(0, a)}<div class="round">${s.round ? `Round ${num(s.round)} of ${ROUNDS}` : 'Setting up'}</div>${side(1, b)}${this.edgeHtml()}
       <button class="quiet" data-act="quit">Leave</button>`);
   }
@@ -1803,10 +1844,20 @@ export class GameView {
     render(this.q('.tools'), b('measure', 'Measure', 'Drag between two points or units (M)', !!this.table?.measuring)
       + b('above', 'From above', 'Look straight down (T)') + b('home', 'Reset view', 'Back to your seat (R)')
       + (this.ses.undo ? `<span class="pair">${b('practice', `Undo: ${this.practice ? 'On' : 'Off'}`, 'For learning and testing: lets you take your moves back')}${this.practice ? `<button data-act="undo" title="Take back your last move, and what the computer did after it (Ctrl+Z)" ${this.canUndo ? '' : 'disabled'}>Take back</button>` : ''}</span>` : '')
-      + `<span class="pair sound"><button data-act="sound" class="icon" title="${speaker.muted ? 'Turn the sound on' : 'Turn the sound off'}" aria-label="Mute sound" aria-pressed="${speaker.muted}">${speaker.muted ? HUSH : LOUD}</button><button data-act="mixer" class="icon" title="Sound levels" aria-label="Sound levels" aria-expanded="${!this.mixer.hidden}">${SLIDERS}</button></span>`
+      + `<button data-act="sound" class="icon sound" title="${speaker.muted ? 'Turn the sound on' : 'Turn the sound off'}" aria-label="Mute sound" aria-pressed="${speaker.muted}">${speaker.muted ? HUSH : LOUD}</button>`
+      + this.voiceHtml()
       + b('settings', 'Settings', 'Dice size, inches or centimeters, sound and more')
       + `<details class="keys"><summary>Controls</summary><dl><dt>Drag a unit</dt><dd>Move or deploy it</dd><dt>${MARK.ranged}</dt><dd>Could be shot from there</dd><dt>${MARK.melee}</dt><dd>Could be charged instead</dd><dt class="acted">${TICK}</dt><dd>Has acted this round</dd><dt>Drag the table</dt><dd>Turn</dd>
         <dt>Right-drag, WASD</dt><dd>Slide</dd><dt>Right-click while dragging</dt><dd>Put it back</dd><dt>Wheel, pinch</dt><dd>Zoom</dd><dt>Q and E</dt><dd>Turn</dd><dt>Space</dt><dd>Throw dice, or skip</dd></dl></details>`);
+  }
+
+  /** The buttons for voice chat. Only online. */
+  private voiceHtml(): string {
+    const v = this.ses.voice;
+    if (!v) return '';
+    const [text, title] = MICS[v.mic], to = esc(this.s.names[other(this.ses.me ?? 0)]);
+    return `<span class="pair voice" data-plain><button data-act="mic" class="icon mic ${v.mic}" title="${esc(title)}" aria-pressed="${v.mic !== 'off'}" ${v.mic === 'off' && this.ses.notice ? 'disabled' : ''}>${v.mic === 'off' ? SILENT : TALKING}<span>${text}</span></button>${
+      v.theirs ? `<button data-act="ignore" title="${speaker.ignoring ? 'Hear' : 'Stop hearing'} ${to}" aria-pressed="${speaker.ignoring}">Mute ${to}</button>` : ''}</span>`;
   }
 
   /** Lays the page out for the side panel being open or shut. */

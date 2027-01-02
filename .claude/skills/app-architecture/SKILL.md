@@ -66,6 +66,10 @@ The screens before a game keep every choice as soon as it is made: `REMEMBERED` 
   action) about 15 times a second at most, and `showPlan` draws it. The route is worked out again by the watcher, never sent.
 - Messages between players are `live` messages too (`Say`). `cleanWords` limits them to one line of 200 characters without hidden ones. `GameView.say` sends what
   is typed under the battle log, and `GameView.note` pops up what comes in. Both go into the battle log (`talk`), each with the number of lines the log had then. They are never stored, and never part of the state.
+- Voice chat is `src/net/voice.ts`: one PeerJS call for each microphone, one way only. `Host` and `Guest` each have a `voice`, which the view gets as `session.voice`.
+  It `meet`s the other player once both know each other, calls again when a call breaks off (`tend`), and stays on through a reconnect. Calls from anyone but the other player are
+  closed unanswered (`knows`). Off stops the microphone itself, and nothing but a click turns it on. A `mic` message tells the other side whether it is on. `speaker.hear` plays what
+  comes in, outside the mix, so that it goes on while the game is muted or in the background. The browser tests use Chrome's fake microphone, which beeps.
 - Each side sends a `look` (`net/live.ts`): colour, dice size and measurements. The guest's goes along in `hello`, the host's before its first state and again on a rejoin. Colours are fixed for the match; a new dice size or measurement is sent at once (`tellLook`). It isn't part of `GameState`, so an older browser just gets the defaults.
 - Everyone's dice are thrown on their owner's screen. The other browser gets the hand and then the whole throw (`table/replay.ts`), and `DiceTray.watch` waits for it.
   A `done` message says that a player has seen a step to its end, so no more throws for it will come. If they can't come (`over`, `alone`), the dice are thrown locally.
@@ -200,7 +204,7 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
 | `recipes.ts` | One recipe per `Sound`, plus `LEVEL` (evens out loudness) and `echo`. `kit.ts` has the building blocks |
 | `cues.ts` | Pure: which sounds belong to a log line (`cuesOf`), an attack (`attackOf`) or a spot on the board (`surfaceAt`). Weapons and spells are recognised by name, then by rules |
 | `music.ts` | The background music |
-| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v2`), and their window. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
+| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v2`), and the part of the settings window that shows them. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
 | `index.ts` | `speaker`: `play`, `cue`, `toggle`, `playMusic`. Silent until the first click, while muted (`wargame.sound`), and while the page is hidden |
 
 - `cues.ts` matches the wording of log lines, like `rolls.ts`. `tests/builder/sound.test.ts` plays whole games against it. So does `feats.ts`, with `tests/builder/feats.test.ts`.

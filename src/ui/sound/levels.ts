@@ -1,13 +1,16 @@
 import type { Sound } from './recipes';
 
 /**
- * One slider in the sound window. `has` says which sounds it is for, and `sample` is played to try it out.
+ * One slider for a kind of sound, in the settings. `has` says which sounds it is for, and `sample` is played to try it out.
  * `base` is how loud the group really is when its slider says 100%, set by ear. Without one it is 1.
+ * `top` is how far its slider goes, if not as far as the others.
  */
-export interface Group { id: string; name: string; has: RegExp; base?: number; sample: Sound | null }
+export interface Group { id: string; name: string; has: RegExp; base?: number; top?: number; sample: Sound | null }
 export const GROUPS: Group[] = [
   { id: 'all', name: 'Everything', has: /^$/, sample: 'thonk.wood' },
   { id: 'music', name: 'Music', has: /^$/, sample: null },
+  // Browsers play a voice at full volume at most.
+  { id: 'voice', name: 'Voice chat', has: /^$/, top: 1, sample: null },
   { id: 'dice', name: 'Dice throws', has: /^die\./, base: 0.85, sample: 'die.felt' },
   { id: 'duel', name: 'Dice hit and blocked', has: /^(slice|shatter|parry|ricochet)$/, base: 0.5, sample: 'slice' },
   { id: 'ignore', name: 'Wounds ignored', has: /^ignore$/, base: 0.5, sample: 'ignore' },
@@ -39,12 +42,13 @@ export const baseOf = (s: Sound) => find(s)?.base ?? 1;
 
 /** The loudest a slider goes. 1 is how the game is meant to sound. */
 export const TOP = 2;
+export const topOf = (g: Group | undefined) => g?.top ?? TOP;
 /** Levels as they were saved. Anything odd is left out. */
 export function readLevels(text: string | null): Map<string, number> {
   const out = new Map<string, number>();
   try {
     const o = JSON.parse(text ?? '{}');
-    for (const g of GROUPS) if (Object.hasOwn(o, g.id) && Number.isFinite(o[g.id])) out.set(g.id, Math.max(0, Math.min(TOP, o[g.id])));
+    for (const g of GROUPS) if (Object.hasOwn(o, g.id) && Number.isFinite(o[g.id])) out.set(g.id, Math.max(0, Math.min(topOf(g), o[g.id])));
   } catch { /* As if nothing was saved. */ }
   return out;
 }

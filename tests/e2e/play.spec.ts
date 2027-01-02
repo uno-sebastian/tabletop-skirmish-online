@@ -1148,7 +1148,7 @@ for (const [w, h, panel] of [[1280, 800, 'open'], [1280, 800, 'shut'], [1000, 76
   await meet(page, { '0-0': [24, 30], '1-0': [24, 18] }, [], 0);
   // Whatever tells or asks the player something belongs in the dock. The others are the table, its tools, and what covers the page for a moment.
   expect(await page.locator('.game > *').evaluateAll(l => l.filter(e => e.tagName !== 'DIALOG').map(e => e.classList[0]))).toEqual(
-    ['table', 'bar', 'tools', 'dock', 'show-panel', 'panel', 'notes', 'banner', 'turn', 'tip', 'peek', 'mixer']);
+    ['table', 'bar', 'tools', 'dock', 'show-panel', 'panel', 'notes', 'banner', 'turn', 'tip', 'peek']);
   // Each kind of message in turn, on top of the choices and not over them.
   const at = await page.evaluate(async () => {
     const q = (s: string) => document.querySelector<HTMLElement>(s)!, out: Record<string, number[]> = {}, frame = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));

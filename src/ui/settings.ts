@@ -6,6 +6,7 @@ import { inForce, setMeasures } from './measures';
 import { diceSize, lessMotion, setCalm, setDiceSize } from './prefs';
 import { speaker } from './sound';
 import { TOP } from './sound/levels';
+import { levelsHtml, wireLevels } from './sound/window';
 import { calm, setSimple, simple } from './table/device';
 import { face } from './table/dice';
 import { openDialog } from './top';
@@ -29,8 +30,9 @@ export function openSettings(home: Element, o: { game: boolean; /** The host dec
       <div class="acts">${SIZES.map(([v, name]) => `<button type="button" data-mm="${v}" aria-pressed="${v === mm}">${name}</button>`).join('')}</div>
       <div class="sample" style="--c:${side.fill};--on:${side.ink};--mm:${mm}mm" aria-hidden="true">${face(6)}</div>
       <p>Big dice shrink a little when there are too many for the tray.</p></section>
-    ${check('sound', !speaker.muted, 'Sound', 'Dice, weapons, music and everything else.')}
+    ${check('sound', !speaker.muted, 'Sound', 'Dice, weapons, music and everything else. Voice chat stays on.')}
     <label>Volume<input type="range" data-set="volume" min="0" max="${TOP * 100}" step="5" value="${volume}" aria-valuetext="${volume}%"></label>
+    ${levelsHtml()}
     ${check('calm', calm(), 'Less motion', still ? 'Your device asks for this everywhere.' : 'Units and dice go straight to where they end up.', still)}
     ${check('simple', simple(), 'Simpler graphics', `For slow devices. ${o.game ? 'Starts the next time you open a game.' : 'No shadows, and a coarser picture.'}`)}`;
   // Before the listeners below, so that they find the new colour.
@@ -51,6 +53,7 @@ export function openSettings(home: Element, o: { game: boolean; /** The host dec
     if (el.dataset.set === 'dice') size(+el.value, false);
     if (el.dataset.set === 'volume') { speaker.setLevel('all', +el.value / 100); el.setAttribute('aria-valuetext', `${el.value}%`); }
   });
+  wireLevels(d);
   d.addEventListener('change', e => {
     const el = e.target as HTMLInputElement;
     switch (el.dataset.set) {

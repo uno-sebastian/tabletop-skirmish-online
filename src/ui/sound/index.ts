@@ -1,7 +1,7 @@
 import { keep, recall } from '../dom';
 import type { Cue } from './cues';
 import { Kit } from './kit';
-import { TOP, baseOf, groupOf, readLevels } from './levels';
+import { GROUPS, baseOf, groupOf, readLevels, topOf } from './levels';
 import { Music } from './music';
 import { LEVEL, RECIPES, echo, type Sound, type Voice } from './recipes';
 
@@ -69,12 +69,13 @@ class Speaker {
   level(id: string) { return (this.levels ??= readLevels(recall(LEVELS))).get(id) ?? 1; }
   setLevel(id: string, v: number) {
     this.level(id);
-    this.levels!.set(id, Math.max(0, Math.min(TOP, v)));
+    this.levels!.set(id, Math.max(0, Math.min(topOf(GROUPS.find(g => g.id === id)), v)));
     keep(LEVELS, JSON.stringify(Object.fromEntries(this.levels!)));
     this.balance();
   }
   resetLevels() { this.levels = new Map(); keep(LEVELS, '{}'); this.balance(); }
   private balance() {
+    this.voices();
     if (!this.mix || !this.ctx) return;
     this.mix.out.gain.setTargetAtTime(this.level('all'), this.ctx.currentTime, 0.03);
     this.mix.music.gain.setTargetAtTime(MUSIC * this.level('music'), this.ctx.currentTime, 0.03);
@@ -86,6 +87,8 @@ class Speaker {
     document.addEventListener('visibilitychange', () => { if (document.hidden) void this.ctx?.suspend().catch(() => {}); else if (this.ctx) this.wake(); });
   }
   private wake() {
+    // Some browsers only start playing a voice at a click.
+    if (this.caller?.paused) this.voices();
     if (this.muted || document.hidden || this.ctx?.state === 'running') return;
     try {
       if (!this.ctx) { const ctx = new AudioContext(); this.mix = mixer(ctx); this.ctx = ctx; this.balance(); }
@@ -97,6 +100,32 @@ class Speaker {
     this.off = !this.muted;
     keep('sound', this.off ? 'off' : 'on');
     if (this.off) void this.ctx?.suspend().catch(() => {}); else this.wake();
+  }
+
+  /**
+   * The other player's voice. It isn't part of the mix: it goes on while the game's own sounds are off and while the page is
+   * out of sight, because people still want to talk then.
+   */
+  private caller: HTMLAudioElement | null = null;
+  private deaf = false;
+  /** The player doesn't want to hear the other one. */
+  get ignoring() { return this.deaf; }
+  set ignoring(yes: boolean) { this.deaf = yes; this.voices(); }
+  /** Plays the other player's microphone, or with null no longer. */
+  hear(s: MediaStream | null) {
+    if (!s && !this.caller) return;
+    this.caller ??= new Audio();
+    this.caller.srcObject = s;
+    if (!s) this.caller = null;
+    this.voices();
+  }
+  private voices() {
+    const a = this.caller, v = Math.min(1, this.level('all') * this.level('voice'));
+    if (!a) return;
+    a.volume = v;
+    // Phones may leave the volume as it is, but not this.
+    a.muted = this.deaf || v === 0;
+    if (a.paused) a.play().catch(() => { /* Again at the next click. */ });
   }
 
   /** Background music, for as long as a game is on screen. */
