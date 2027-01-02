@@ -1309,7 +1309,8 @@ export class Table {
     this.drawGlow(k.glow);
     const add = (...m: Mesh[]) => this.marks.add(...m);
     if (k.zones) zonesOf(s).forEach((list, p) => list.forEach(z => {
-      add(this.flat(z.flatMap(q => [q.x, 0.03, q.y]), ShapeUtils.triangulateShape(z.map(q => new Vector2(q.x, q.y)), []).flat(), SIDES[p].rim, 0.2, false));
+      // Between the bases of woods (0.03) and the lines on the ground (0.07): in one plane they would flicker.
+      add(this.flat(z.flatMap(q => [q.x, 0.05, q.y]), ShapeUtils.triangulateShape(z.map(q => new Vector2(q.x, q.y)), []).flat(), SIDES[p].rim, 0.2, false));
       for (const line of fronts(z)) add(this.ribbon(line, 0.14, SIDES[p].rim, { opacity: 0.8 }));
     }));
     for (const r of k.reach) add(this.cells(r.at, r.color, 0.3, r.floor));
