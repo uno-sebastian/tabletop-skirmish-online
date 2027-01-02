@@ -25,6 +25,7 @@ const LOOKS: Record<string, [mini: string, paint: string]> = {
   elder: ['pontiff', 'crimson'], 'thread-a': ['mytoan', 'bone'], 'thread-b': ['mytoan', 'bone'], rootbeast: ['understrider', 'bone'], thrall: ['krogg', 'bone'],
   surveyor: ['commander', 'navy'], 'chart-a': ['enforcer', 'teal'], sextant: ['cipher', 'navy'], mudhound: ['darkwood', 'hide'], boilerman: ['hardsuit', 'copper'],
   corsair: ['witch', 'navy'], 'deck-a': ['colonist', 'teal'], 'deck-b': ['colonist', 'teal'], harpooner: ['krogg', 'teal'], bilge: ['goblin', 'navy'],
+  'first-glass': ['praetor', 'obsidian'], prism: ['hardsuit', 'venom'], cutter: ['exoknight', 'obsidian'], dimmer: ['peacekeeper', 'venom'], moths: ['slisk', 'bone'],
   forgemaster: ['trader', 'copper'], 'piston-a': ['warbot', 'obsidian'], 'piston-b': ['warbot', 'obsidian'], bulwark: ['peacekeeper', 'copper'], crucible: ['cipher', 'obsidian'],
   'kite-captain': ['witch', 'dawn'], 'reed-a': ['krogg', 'hide'], 'reed-b': ['krogg', 'hide'], punt: ['hardsuit', 'moss'], kiteflyer: ['colonist', 'moss'],
   packlord: ['tikbalang', 'warpaint'], 'mane-a': ['darkwood', 'hide'], 'mane-b': ['darkwood', 'hide'], bonecaller: ['juggernaut', 'warpaint'], mauler: ['minotaur', 'hide'],
@@ -150,6 +151,18 @@ const TEAMS: Team[] = [
       u('deck-b', 'Deckhands', 5, 4, 5, 1, 'Strider', w('Salt Carbine', 18, 1, 'AP(1)'), w('Hatchet', 0, 1, 'AP(1)')),
       u('harpooner', 'Harpooner', 1, 3, 4, 3, 'Relentless', w('Harpoon Gun', 24, 2, 'AP(2), Deadly(3)'), w('Gaff Hook', 0, 2)),
       u('bilge', 'Bilge Runners', 4, 4, 5, 1, 'Infiltrate', w('Scatter Pistol', 12, 2), w('Gutting Knife', 0, 2, 'Rending')),
+    ],
+  },
+  {
+    id: 'glasswing', name: 'Glasswing Cell', builtin: true,
+    blurb: 'Saboteurs in suits of living glass. A handful of them, and hard to aim at until they move.',
+    armyRule: { n: 'Shrouded' },
+    units: [
+      u('first-glass', 'First Pane', 1, 3, 3, 3, 'Hero', w('Splinter Gun', 18, 4, 'AP(1)'), w('Glass Knife', 0, 3, 'AP(1)')),
+      u('prism', 'Prism Gunner', 1, 4, 3, 3, 'Relentless', w('Prism Repeater', 24, 6), w('Elbow Blades', 0, 2)),
+      u('cutter', 'Lens Cutter', 1, 3, 3, 3, 'Infiltrate', w('Lens Beam', 12, 1, 'AP(4), Deadly(3)'), w('Elbow Blades', 0, 3, 'AP(1)')),
+      u('dimmer', 'Dimmer', 1, 4, 3, 3, 'Teleport', w('Shatter Flask', 12, 1, 'AP(1), Reliable, Blast(3)'), w('Elbow Blades', 0, 3)),
+      u('moths', 'Mirror Moths', 4, 4, 5, 1, 'Flying, Scout', w('Dazzle Beam', 18, 1, 'Surge'), w('Wing Edge', 0, 1)),
     ],
   },
   {

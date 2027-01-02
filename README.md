@@ -29,6 +29,7 @@ The built-in ones are all close to the standard 400 points. You can also build y
 - **Pale Canopy**: a creeping fungus and its thralls, slow to kill. Spells.
 - **Farwake Expedition**: mapmakers on dead worlds, a mixed crew with a ship overhead. Spells.
 - **Saltwind Corsairs**: raiders who shoot, then slip away. Spells.
+- **Glasswing Cell**: saboteurs in suits of living glass. Few, and hard to reach until they move.
 - **Obsidian Foundry**: walking engines and the keeper who mends them. Brutal up close.
 - **Kitewatch Rangers**: marsh rangers who spot with kites. Strong at long range, weak in melee. Spells.
 - **Thornmane Pack**: a horned pack that never backs down. Wild charges, weak guns. Spells.
