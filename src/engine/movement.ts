@@ -1183,7 +1183,8 @@ export const FLAG = 0.85;
 export function canPlaceObjective(s: GameState, to: Pt): boolean {
   return s.objectives.every(o => dist(o, to) > 9) && betweenZones(s, to) > 0 && flagFits(s, to);
 }
-const flagFits = (s: GameState, to: Pt) => s.terrain.every(t => t.kind !== 'woods' || segTerrain(to, to, t) >= FLAG)
+/** Could an objective lie here, going by the board and its terrain? */
+export const flagFits = (s: GameState, to: Pt) => s.terrain.every(t => t.kind !== 'woods' || segTerrain(to, to, t) >= FLAG)
   && fits(to, FLAG, solids(s.terrain), s.terrain.filter(t => t.kind === 'high'));
 /** The closest spot on the ground to where a scenario wants an objective, if something stands there. */
 export function flagSpot(s: GameState, p: Pt): Pt {

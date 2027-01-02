@@ -250,3 +250,113 @@ test('health, spell tokens and the checkmark say what they are under the pointer
   await expect(tip).toBeHidden();
   clean();
 });
+
+test('a marker lies under whoever stands on it and turns its flag away, and a little flag says who is in range', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  // The objective is at 24, 24.
+  await scene(page, { '0-0': [24, 29], '1-0': [6, 4] });
+  const look = () => page.evaluate(() => {
+    const t = (window as any).table, m = t.minis.get('0-0/0'), f = t.flags[0], a = m.group.position, b = f.group.position, r = f.group.rotation.y, side = t.side ? 0.6 : -0.6;
+    const ring = t.tokens.children[0].geometry; ring.computeBoundingBox();
+    const box = ring.boundingBox;
+    return { x: a.x, y: a.y, z: a.z, r: m.r, flag: [b.x, b.z], pole: Math.hypot(b.x + side * Math.sin(r) - a.x, b.z + side * Math.cos(r) - a.z), turn: r, ring: [(box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2] };
+  });
+  const sign = page.locator('.tag .pennant'), tip = page.locator('.tip'), home = { flag: [24, 24], turn: 0 };
+  const same = (a: number[], b: number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 1));
+  await page.evaluate(() => (window as any).table.settled());
+  await expect(sign).toHaveCount(0);
+  expect(await look()).toMatchObject(home);
+
+  // In the hand it passes over the marker, which doesn't care. The little flag comes and goes with the distance.
+  const from = await spot(page, 24, 29), to = await spot(page, 24, 23.6), near = await spot(page, 24, 27);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(near.x, near.y, { steps: 5 });
+  await expect(sign).toHaveCount(1);
+  await page.mouse.move(from.x, from.y + 12, { steps: 5 });
+  await expect(sign).toHaveCount(0);
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await expect(sign).toHaveCount(1);
+  await expect.poll(async () => (await look()).y).toBeCloseTo(0.7, 2);
+  expect(await look()).toMatchObject(home);
+
+  // Set down, it stands on the marker, and the flag is out of its way. What counts as in range stays where it was.
+  await page.mouse.up();
+  await expect.poll(async () => { const l = await look(); return l.y > 0.05 && l.y < 0.2 && l.pole >= l.r; }).toBe(true);
+  await page.evaluate(() => (window as any).table.settled());
+  same((await look()).ring, [24, 24]);
+  await expect(sign).toHaveCount(1);
+  const b = (await sign.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(tip).toHaveText(/^In range of objective 1 Within 3", so it counts/);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('.tag .tick')).toHaveCount(1, { timeout: long(10_000) });
+  // The little flag stands between the name and the checkmark.
+  expect(await page.locator('.tag', { has: page.locator('.tick') }).evaluate(e => [...e.children].map(c => c.getAttribute('class') ?? c.tagName))).toEqual(['I', 'B', 'pennant', 'tick']);
+  expect((await state(page)).objectives[0]).toMatchObject({ x: 24, y: 24 });
+
+  // Once it has gone, the marker lies as before.
+  await page.evaluate(() => { const w = window as any, s = w.game.state, n = structuredClone(s); n.units.find((u: any) => u.id === '0-0').models[0].y = 32; w.table.sync(n, w.table.view.marks); });
+  await expect.poll(async () => { const l = await look(); return [...l.flag, l.turn].map(v => Math.round(v * 20) / 20 || 0); }, { timeout: long(8_000) }).toEqual([24, 24, 0]);
+  await expect(sign).toHaveCount(0);
+  clean();
+});
+
+test('a unit is carried over rubble as if it was not there, and then stands on the stones', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [10, 35], '1-0': [6, 4] }, [{ kind: 'rubble', x: 10, y: 32, hw: 2, hh: 2, round: false }]);
+  const look = () => page.evaluate(() => { const m = (window as any).table.minis.get('0-0/0'), g = m.group; return { y: g.position.y, goal: m.goal.y, lean: Math.hypot(g.rotation.x, g.rotation.z) }; });
+  const from = await spot(page, 10, 35), to = await spot(page, 10, 32);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await expect.poll(look).toEqual({ y: 0.7, goal: 0.7, lean: 0 });
+  await page.mouse.up();
+  await expect.poll(async () => { const l = await look(); return l.goal > 0.05 && l.goal < 0.45 && Math.abs(l.y - l.goal) < 0.001 && l.lean < 0.25; }).toBe(true);
+  clean();
+});
+
+test('a unit can stand in woods: only the plants in its way are lifted off the disk, and they come back', async ({ page }) => {
+  const clean = strict(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single device' }).click();
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await scene(page, { '0-0': [10, 35], '1-0': [30, 20] }, ['', 'pine', 'shrubs'].map((art, i) => ({ kind: 'woods', x: 10 + i * 10, y: i ? 20 : 31, hw: 2.5, hh: 2.5, round: true, h: 0, ...(art ? { art } : {}) })));
+  /** How many plants of each wood are gone, or on their way. */
+  const gone = () => page.evaluate(() => [...(window as any).table.scenery.flora.values()].map((l: any[]) => l.filter(p => p.away > 0).length));
+  const all: number[] = await page.evaluate(() => [...(window as any).table.scenery.flora.values()].map((l: any[]) => l.length));
+  // The enemy stands among the shrubs already. None of the others are touched.
+  const [a, b, c] = await gone();
+  expect([a, b]).toEqual([0, 0]);
+  expect(c).toBeGreaterThan(0);
+  expect(c).toBeLessThan(all[2]);
+  const from = await spot(page, 10, 35), to = await spot(page, 10, 31);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await expect.poll(() => page.evaluate(() => (window as any).table.minis.get('0-0/0').goal.y)).toBeCloseTo(0.7, 1);
+  expect((await gone())[0]).toBe(0);
+  await page.mouse.up();
+  await expect.poll(async () => (await gone())[0]).toBeGreaterThan(0);
+  expect((await gone())[0]).toBeLessThan(all[0]);
+  // Nothing that is left touches the unit, and dice can't hit what is gone.
+  const left = await page.evaluate(() => {
+    const t = (window as any).table, m = t.minis.get('0-0/0'), plants: any[] = t.scenery.flora.get(0);
+    return { near: Math.min(...plants.filter(p => !p.goal).map(p => Math.hypot(p.x - m.goal.x, p.z - m.goal.z))) - m.r, props: t.scenery.props().filter((p: any) => p.key.startsWith('t0.') && p.gone()).length };
+  });
+  expect(left.near).toBeGreaterThan(0);
+  expect(left.props).toBe(0);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(async () => (await state(page)).units[0].models[0].y).toBeLessThan(32);
+  await page.evaluate(() => (window as any).table.settled());
+  expect((await gone())[0]).toBeGreaterThan(0);
+  await page.evaluate(() => { const w = window as any, n = structuredClone(w.game.state); n.units.find((u: any) => u.id === '0-0').models[0].y = 40; w.table.sync(n, w.table.view.marks); });
+  await expect.poll(async () => (await gone())[0], { timeout: long(8_000) }).toBe(0);
+  clean();
+});

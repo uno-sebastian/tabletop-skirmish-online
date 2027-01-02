@@ -1135,7 +1135,8 @@ test('a unit waits at the edge while the dice decide its jump', async ({ page })
   const clean = strict(page, 'auto');
   await bare(page);
   const deck = (x: number) => ({ kind: 'high', x, y: 24, hw: 3, hh: 2, round: false, h: 4 });
-  for (const [rng, height] of [[1, 0], [5, 4]]) {
+  // Whoever falls lands on the objective in the middle, and stands on its base.
+  for (const [rng, height] of [[1, 0.14], [5, 4]]) {
     await page.evaluate(rng => { (window as any).game.state.rng = rng; }, rng);
     await scene(page, { '0-0': [21, 24], '1-0': [24, 6] }, [deck(20), deck(28)]);
     await tap(page, 21, 24);

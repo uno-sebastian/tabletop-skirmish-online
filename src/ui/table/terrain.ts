@@ -1,6 +1,6 @@
 import {
   BoxGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DodecahedronGeometry, DoubleSide, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry, Mesh,
-  Matrix4, MeshStandardMaterial, Object3D, Plane, Quaternion, RepeatWrapping, SRGBColorSpace, Vector2, Vector3, type BufferGeometry, type Material,
+  Matrix4, MeshStandardMaterial, Object3D, Plane, Quaternion, RepeatWrapping, RingGeometry, SRGBColorSpace, Shape, ShapeGeometry, Vector2, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import type { Pt, Terrain } from '../../engine/types';
 import { CITY, DECK, LANDMARKS, PINES, RUINS, SHRUBS, TOMB, TOWERS, heightOf, isContainer, isLoft } from '../../engine/terrain';
@@ -10,11 +10,12 @@ import { levelAt, ptInside } from '../../engine/geometry';
 import { num } from '../dom';
 import type { Look } from '../looks';
 import type { Prop, Solid } from './throw';
+import { layersOf, restOn, type Rest, type Stander } from './lay';
 import { tops } from './tops';
 import { MINES, PAINTED, PLANTS, ROCKS, boxOf, containerOf, heightMap, sceneryGeometry } from './assets';
 
-/** Thickness of the clear plastic that mines stand on. */
-const PLATE = 0.12;
+/** Thickness of the clear plastic that mines stand on, and of the base of a wood. */
+const PLATE = 0.12, MOSS = 0.03;
 /** Height of the floor in a building, of its doors, and of what is left of its walls when somebody is inside. */
 export const FLOOR = 0.12;
 const DOOR = 1.5, CUT = 1.3;
@@ -73,8 +74,33 @@ function many(geo: BufferGeometry, m: Material, items: Item[]): InstancedMesh {
   return o;
 }
 
+/** One plant of a wood: where it grows on the board, everything it is made of, and how far it is lifted off, from 0 to 1. */
+interface Plant { x: number; z: number; parts: { mesh: InstancedMesh; i: number; rest: Matrix4 }[]; away: number; goal: number; girth: number[]; soft: number }
+/** How much of a leafy plant gives way to a miniature. Branches may brush against it, but mushrooms are solid. */
+const SOFT = 0.6;
+/** How much room a plant takes up in each layer of height, see `layersOf`. */
+function girthOf(p: Plant): number[] {
+  const at = new Vector3(), q = new Quaternion(), size = new Vector3(), out: number[] = [];
+  for (const { mesh, rest } of p.parts) {
+    rest.decompose(at, q, size);
+    const off = Math.hypot(at.x + num(mesh.parent?.position.x) - p.x, at.z + num(mesh.parent?.position.z) - p.z);
+    layersOf(mesh.geometry, size.x, size.y, at.y).forEach((r, k) => { if (r) out[k] = Math.max(out[k] ?? 0, off + r); });
+  }
+  return out;
+}
+/** Would a miniature touch this plant? Each layer of height counts by itself, so an arm can be above a bush and a crown above a head. */
+const touches = (m: Stander, p: Plant) => { const d = Math.hypot(m.x - p.x, m.y - p.z); return m.layers.some((r, k) => p.girth[k] && r + p.girth[k] * p.soft > d); };
+
+/** What is printed on the disk of a wood wherever one of its plants stands, about an inch high. */
+const symbols = {
+  tree: (s: Shape) => s.moveTo(-0.08, -0.5).lineTo(0.08, -0.5).lineTo(0.08, -0.3).lineTo(0.38, -0.3).lineTo(0.16, 0.02).lineTo(0.28, 0.02).lineTo(0, 0.5).lineTo(-0.28, 0.02).lineTo(-0.16, 0.02).lineTo(-0.38, -0.3).lineTo(-0.08, -0.3),
+  mushroom: (s: Shape) => s.moveTo(-0.13, -0.45).lineTo(0.13, -0.45).lineTo(0.09, 0).lineTo(0.42, 0).quadraticCurveTo(0.36, 0.45, 0, 0.45).quadraticCurveTo(-0.36, 0.45, -0.42, 0).lineTo(-0.09, 0),
+  shrub: (s: Shape) => s.moveTo(-0.3, -0.35).lineTo(0.3, -0.35).quadraticCurveTo(0.55, -0.1, 0.3, 0.05).quadraticCurveTo(0.3, 0.38, 0, 0.36).quadraticCurveTo(-0.3, 0.38, -0.3, 0.05).quadraticCurveTo(-0.55, -0.1, -0.3, -0.35),
+};
+const print = (draw: (s: Shape) => unknown) => { const s = new Shape(); draw(s); return new ShapeGeometry(s, 6).rotateX(-Math.PI / 2); };
+
 /** A prop that can be drawn somewhere else for a while. Without a place it goes back to where it belongs. */
-export interface Movable extends Prop { show(p: Vector3 | null, q: Quaternion): void }
+export interface Movable extends Prop { /** It isn't on the board right now. */ gone?(): boolean; show(p: Vector3 | null, q: Quaternion): void }
 /** Dice are heavy next to hollow scenery, so even a building can be shoved, but only a small piece goes flying. */
 const weight = (volume: number) => Math.max(0.8, Math.min(9, 0.7 + volume * 0.025));
 
@@ -87,7 +113,7 @@ export class Scenery {
   private mats = {
     brick: new MeshStandardMaterial({ map: bricks(), roughness: 0.95 }), plank: mat('#ffffff'), metal: mat('#ffffff', { roughness: 0.6, metalness: 0.25 }),
     stone: mat('#ffffff', { flatShading: true }), stem: mat('#d8cfae'), cap: mat('#ffffff', { roughness: 0.65 }),
-    glow: mat('#ffffff', { emissive: '#3fd08a', emissiveIntensity: 0.7 }), core: mat('#8ff2ff', { emissive: '#3fd8ff', emissiveIntensity: 1.1 }), masonry: PAINTED.clone(), boulder: PAINTED.clone(), leaf: mat('#ffffff', { flatShading: true }), moss: mat('#4f6040'), soil: mat('#7d6e5a'), needles: mat('#6b5c40'), button: mat('#c5301c', { roughness: 0.45 }),
+    glow: mat('#ffffff', { emissive: '#3fd08a', emissiveIntensity: 0.7 }), core: mat('#8ff2ff', { emissive: '#3fd8ff', emissiveIntensity: 1.1 }), masonry: PAINTED.clone(), boulder: PAINTED.clone(), leaf: mat('#ffffff', { flatShading: true }), moss: mat('#4f6040'), soil: mat('#7d6e5a'), needles: mat('#6b5c40'), ink: mat('#ffffff', { transparent: true, opacity: 0.5, depthWrite: false }), button: mat('#c5301c', { roughness: 0.45 }),
     // Clear orange plastic. The bevel catches the light, as cut acrylic does.
     acrylic: new MeshStandardMaterial({ color: '#ff6a1f', emissive: '#ff5a10', emissiveIntensity: 0.12, roughness: 0.12, transparent: true, opacity: 0.36, depthWrite: false }),
     bevel: new MeshStandardMaterial({ color: '#ff8a3c', emissive: '#ff6a1c', emissiveIntensity: 0.45, roughness: 0.15, transparent: true, opacity: 0.72, depthWrite: false }),
@@ -96,10 +122,15 @@ export class Scenery {
     box: new BoxGeometry(1, 1, 1), bush: new IcosahedronGeometry(0.5, 1), rock: new DodecahedronGeometry(0.5), disc: new CircleGeometry(1, 40).rotateX(-Math.PI / 2),
     stem: new CylinderGeometry(0.3, 0.5, 1, 9).translate(0, 0.5, 0), mine: new CylinderGeometry(0.5, 0.6, 1, 14).translate(0, 0.5, 0),
     bevel: new LatheGeometry([[0.955, 1], [1, 0.62], [1, 0]].map(([x, y]) => new Vector2(x, y)).reverse(), 56),
+    tree: print(symbols.tree), mushroom: print(symbols.mushroom), shrub: print(symbols.shrub), border: new RingGeometry(0.95, 0.985, 56).rotateX(-Math.PI / 2),
     cap: new LatheGeometry([[0, 0.42], [0.35, 0.36], [0.72, 0.2], [0.98, -0.05], [1, -0.16], [0.7, -0.1], [0.2, -0.02], [0, 0]].map(([x, y]) => new Vector2(x, y)).reverse(), 16),
   };
 
   private things: Movable[] | null = null;
+  /** The plants of each wood, by its place in `pieces`. */
+  private flora = new Map<number, Plant[]>();
+  /** The stones and mines of each piece, to stand on. */
+  private loose = new Map<Terrain, (Item & { file: string; reach: number })[]>();
   /** The buildings that are open, and the ghost of the part that was lifted off. */
   private lids = new Map<number, { lid: Group; height: number }>();
   private sliced = new Map<Material, Map<number, { low: Material; high: Material }>>();
@@ -119,6 +150,8 @@ export class Scenery {
   build() {
     this.clear();
     this.lids.clear();
+    this.loose.clear();
+    this.flora.clear();
     this.things = null;
     for (const t of this.pieces) {
       const g = new Group();
@@ -132,6 +165,61 @@ export class Scenery {
       else if (t.kind === 'block') this.land(g, t);
       g.traverse(o => { if (o instanceof Mesh && !o.userData.flat) { o.castShadow = o.receiveShadow = true; } });
       this.group.add(g);
+      if (t.kind === 'woods') this.printed(g, t);
+    }
+  }
+  /** Finds the plants of a wood and prints a symbol on its disk below each. So everyone sees what grows there while some of it is lifted off. */
+  private printed(g: Group, t: Terrain) {
+    const sets = g.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh), plants = new Map<string, Plant>(), at = new Vector3();
+    sets.forEach((mesh, s) => {
+      const owners = mesh.userData.plants as number[] | undefined;
+      for (let i = 0; i < mesh.count; i++) {
+        const key = owners ? `${owners[i]}` : `${s}/${i}`, rest = new Matrix4();
+        mesh.getMatrixAt(i, rest);
+        at.setFromMatrixPosition(rest);
+        let p = plants.get(key);
+        // The first part of a plant is the one in its middle.
+        if (!p) plants.set(key, p = { x: num(t.x) + at.x, z: num(t.y) + at.z, parts: [], away: 0, goal: 0, girth: [], soft: t.art === PINES || t.art === SHRUBS ? SOFT : 1 });
+        p.parts.push({ mesh, i, rest });
+      }
+    });
+    for (const p of plants.values()) p.girth = girthOf(p);
+    this.flora.set(this.pieces.indexOf(t), [...plants.values()]);
+    const print = many(this.geos[t.art === PINES ? 'tree' : t.art === SHRUBS ? 'shrub' : 'mushroom'], this.mats.ink, [...plants.values()].map((p): Item => {
+      const s = Math.max(0.34, Math.min(0.75, Math.max(0, ...p.girth.slice(0, 6).map(Number).filter(Boolean)) * 1.1));
+      return { at: [p.x - num(t.x), MOSS + 0.008, p.z - num(t.y)], size: [s, 1, s] };
+    })), edge = new Mesh(this.geos.border, this.mats.ink);
+    edge.scale.set(num(t.hw), 1, num(t.hw));
+    edge.position.y = MOSS + 0.008;
+    for (const o of [print, edge]) { o.userData.flat = true; o.receiveShadow = true; g.add(o); }
+  }
+  /** Lifts off just those plants that these miniatures would touch, and puts the others back. `now` does it at once. */
+  part(standers: Stander[], now: boolean) {
+    for (const [i, plants] of this.flora) {
+      const t = this.pieces[i], near = standers.filter(m => Math.hypot(m.x - t.x, m.y - t.y) < num(t.hw) + 3);
+      for (const p of plants) {
+        p.goal = near.some(m => touches(m, p)) ? 1 : 0;
+        if (now && p.away !== p.goal) { p.away = p.goal; this.put(p); }
+      }
+    }
+  }
+  /** One moment of plants being lifted off or put back. Returns false once they are all in place. */
+  grow(dt: number): boolean {
+    let moving = false;
+    for (const plants of this.flora.values()) for (const p of plants) if (p.away !== p.goal) {
+      p.away = p.goal ? Math.min(1, p.away + dt * 4) : Math.max(0, p.away - dt * 4);
+      this.put(p);
+      moving = true;
+    }
+    return moving;
+  }
+  /** Draws a plant as far up as it is lifted. It gets smaller on the way, and is gone at the top. */
+  private put(p: Plant) {
+    const e = p.away * p.away * (3 - 2 * p.away), k = Math.max(1e-4, 1 - e), m = new Matrix4();
+    for (const { mesh, i, rest } of p.parts) {
+      const x = p.x - num(mesh.parent?.position.x), z = p.z - num(mesh.parent?.position.z);
+      mesh.setMatrixAt(i, p.away ? m.makeTranslation(x, e * 1.5, z).scale(new Vector3(k, k, k)).multiply(new Matrix4().makeTranslation(-x, 0, -z)).multiply(rest) : rest);
+      mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -400,7 +488,7 @@ export class Scenery {
     g.add(spin);
   }
 
-  private pad(g: Group, m: Material, r: number, y = 0.03) {
+  private pad(g: Group, m: Material, r: number, y = MOSS) {
     const o = new Mesh(this.geos.disc, m);
     o.scale.set(r, 1, r);
     o.position.y = y;
@@ -420,6 +508,11 @@ export class Scenery {
     return true;
   }
 
+  /** Remembers where these lie, so that miniatures can stand on them. */
+  private strew(t: Terrain, files: string[], items: (Item & { kind: number })[]) {
+    this.loose.set(t, items.flatMap(i => { const b = boxOf(files[i.kind]); return b ? [{ ...i, file: files[i.kind], reach: Math.hypot(Math.max(-b.min.x, b.max.x), Math.max(-b.min.z, b.max.z)) * i.size[0] }] : []; }));
+  }
+
   private pines(g: Group, w: number, r: () => number): boolean {
     const n = Math.min(40, Math.round(w * w * 0.95) + 1);
     return this.scatter(g, [PINES], Array.from({ length: n }, (_, i) => {
@@ -430,16 +523,20 @@ export class Scenery {
 
   /** Hedges gone wild: bushes of a few round tufts each, with flowers on top. */
   private shrubs(g: Group, w: number, r: () => number) {
-    const n = Math.round(w * w * 1.7) + 2, tufts: Item[] = [], flowers: Item[] = [], bloom = this.look.bloom ?? '#d8d2c0';
+    const n = Math.round(w * w * 1.7) + 2, tufts: Item[] = [], flowers: Item[] = [], of: number[] = [], bloom = this.look.bloom ?? '#d8d2c0';
     for (let i = 0; i < n; i++) {
       const s = 0.85 + r() * 0.5, a = i * 2.4 + r() * 0.5, q = Math.sqrt((i + 0.5) / n) * Math.max(0.2, w - 0.6), x = Math.cos(a) * q, z = Math.sin(a) * q, green = shade(['#4f6b35', '#5f7a3c', '#47623a'][Math.floor(r() * 3)], (r() - 0.5) * 0.06);
       for (let k = 0; k < 4; k++) {
         const b = k * 1.57 + r(), d = k ? 0.3 * s : 0, size = s * (k ? 0.72 + r() * 0.2 : 1), y = (k ? 0.36 : 0.78) * s;
         tufts.push({ at: [x + Math.cos(b) * d, y, z + Math.sin(b) * d], size: [size, size * 1.05, size], turn: [r() * 3, r() * 6, r() * 3], color: shadeOf(green, k ? -0.05 : 0.04) });
       }
-      for (let k = 0; k < 4; k++) if (r() < 0.55) { const b = r() * 6.28; flowers.push({ at: [x + Math.cos(b) * 0.3 * s, (1.1 + r() * 0.15) * s, z + Math.sin(b) * 0.3 * s], size: [0.15, 0.13, 0.15], color: shade(bloom, (r() - 0.5) * 0.15) }); }
+      for (let k = 0; k < 4; k++) if (r() < 0.55) { const b = r() * 6.28; of.push(i); flowers.push({ at: [x + Math.cos(b) * 0.3 * s, (1.1 + r() * 0.15) * s, z + Math.sin(b) * 0.3 * s], size: [0.15, 0.13, 0.15], color: shade(bloom, (r() - 0.5) * 0.15) }); }
     }
-    g.add(many(this.geos.bush, this.mats.leaf, tufts), many(this.geos.bush, this.mats.leaf, flowers));
+    const leaves = many(this.geos.bush, this.mats.leaf, tufts), petals = many(this.geos.bush, this.mats.leaf, flowers);
+    // What belongs to which bush.
+    leaves.userData.plants = tufts.map((_, i) => i >> 2);
+    petals.userData.plants = of;
+    g.add(leaves, petals);
   }
 
   private woods(g: Group, t: Terrain) {
@@ -463,7 +560,9 @@ export class Scenery {
       stems.push({ at: [x, 0, z], size: [s * 0.5, h, s * 0.5], turn: [(r() - 0.5) * 0.12, 0, (r() - 0.5) * 0.12] });
       caps.push({ at: [x, h - 0.05, z], size: [s, s * 1.15, s], turn: [(r() - 0.5) * 0.25, r() * 6, (r() - 0.5) * 0.25], color: shade(r() < 0.7 ? '#a8563f' : '#8f9a4e', (r() - 0.5) * 0.12) });
     }
-    g.add(many(this.geos.stem, this.mats.stem, stems), many(this.geos.cap, this.mats.cap, caps));
+    const all = [many(this.geos.stem, this.mats.stem, stems), many(this.geos.cap, this.mats.cap, caps)];
+    for (const o of all) o.userData.plants = stems.map((_, i) => i);
+    g.add(...all);
   }
 
   private rubble(g: Group, t: Terrain, k: number) {
@@ -472,7 +571,7 @@ export class Scenery {
       const kind = Math.floor(r() * 4), s = 0.45 + r() * 0.55;
       return { kind, at: [(r() * 2 - 1) * Math.max(0, w - 0.78 * s), 0, (r() * 2 - 1) * Math.max(0, d - 0.78 * s)], size: [s, s * 0.8, s], turn: [0, r() * 6.28, 0], color: shadeOf(this.stone('#968c7b'), (r() - 0.5) * 0.16) } satisfies Item & { kind: number };
     });
-    if (this.scatter(g, ROCKS, rocks)) return;
+    if (this.scatter(g, ROCKS, rocks)) { this.strew(t, ROCKS, rocks); return; }
     g.add(many(this.geos.rock, this.mats.stone, Array.from({ length: Math.min(160, Math.round(w * d * 7 * k)) }, (): Item => {
       const s = 0.2 + r() ** 3 * 0.75;
       return {
@@ -498,6 +597,7 @@ export class Scenery {
     edge.userData.flat = true;
     g.add(edge);
     const real = this.scatter(g, MINES, mines);
+    if (real) this.strew(t, MINES, mines);
     if (!real) g.add(many(this.geos.mine, this.mats.metal, mines.map(m => ({ ...m, size: [0.6, 0.16, 0.6] }))));
     g.add(many(this.geos.mine, this.mats.button, mines.map(m => ({ at: [m.at[0], PLATE - 0.02 + (real ? boxOf(MINES[m.kind])!.max.y * 1.25 : 0.16), m.at[2]], size: [0.16, 0.06, 0.16] }))));
   }
@@ -537,6 +637,36 @@ export class Scenery {
       h = Math.max(h, this.floor(i ? { x: p.x + Math.cos(i * 0.785) * r * 0.8, y: p.y + Math.sin(i * 0.785) * r * 0.8 } : p, t));
     return num(h);
   }
+  /** Height of whatever low thing lies at a point: a stone, a mine, its plate, the base of a wood or the floor of a ruin. */
+  private low(p: Pt): number {
+    let h = 0;
+    for (const t of this.pieces) {
+      if (t.kind === 'ruin') h = Math.max(h, this.floor(p, t));
+      else if (t.kind === 'woods') { if (ptInside(p, t)) h = Math.max(h, MOSS); }
+      else if (t.kind === 'mines' || t.kind === 'rubble') {
+        if (t.kind === 'mines' && ptInside(p, t)) h = Math.max(h, PLATE);
+        for (const i of this.loose.get(t) ?? []) {
+          const dx = p.x - t.x - i.at[0], dz = p.y - t.y - i.at[2];
+          if (dx * dx + dz * dz > i.reach * i.reach) continue;
+          const m = heightMap(i.file);
+          if (!m) continue;
+          // Back to the coordinates of the model, which was turned after it was scaled.
+          const a = i.turn?.[1] ?? 0, c = Math.round(((dx * Math.cos(a) - dz * Math.sin(a)) / i.size[0] - m.x0) / 0.1), r = Math.round(((dx * Math.sin(a) + dz * Math.cos(a)) / i.size[2] - m.z0) / 0.1);
+          if (c >= 0 && r >= 0 && c < m.w && r < m.d) h = Math.max(h, i.at[1] + m.h[r * m.w + c] * i.size[1]);
+        }
+      }
+    }
+    return num(h);
+  }
+  /**
+   * How a base lies once it has been put down, as on a real table: on the stones and plates below it, tilted a little if it is only half
+   * on them. Until then everything passes over them as if they weren't there, see `stand`. `also` is the height of anything else that lies there.
+   */
+  rest(p: Pt, r: number, inside?: number | null, floor = 0, also: (p: Pt) => number = () => 0, lean?: number): Rest {
+    if (this.within(p, inside)) return { h: FLOOR + heightOf(this.pieces[inside!], floor), ax: 0, ay: 0 };
+    const level = num(levelAt(p, this.pieces));
+    return restOn(p, r, level > 0 ? q => Math.max(level, also(q)) : q => Math.max(this.low(q), also(q)), lean);
+  }
   /** How high something must be lifted to pass over a point without hitting anything. */
   clearance(p: Pt): number {
     let h = 0;
@@ -546,7 +676,8 @@ export class Scenery {
 
   /** Everything that dice can knock over. Small stones and mines are left out: dice roll over them. */
   props(): Movable[] {
-    if (this.things) return this.things;
+    // Plants that were lifted off aren't there to be hit.
+    if (this.things) return this.things.filter(t => !t.gone?.());
     const out: Movable[] = [];
     this.pieces.forEach((t, i) => {
       const x = num(t.x), z = num(t.y), hx = num(t.hw), hz = num(t.hh), h = num(t.h), g = this.group.children[i], key = `t${i}`;
@@ -557,7 +688,7 @@ export class Scenery {
         g.position.set(0, -y, 0).applyQuaternion(q).add(p);
       };
       if (t.kind === 'high') out.push({ key, x, y: h * 0.4, z, mass: weight(4 * hx * hz * h), parts: [{ x: 0, y: h * 0.1, z: 0, hx, hy: h / 2, hz }], show: whole(h * 0.4) });
-      else if (t.kind === 'woods') this.plants(g, key, x, z, out);
+      else if (t.kind === 'woods') this.plants(g, key, x, z, out, this.flora.get(i) ?? []);
       else if (t.kind === 'ruin' || t.kind === 'block') {
         const walls: Solid[] = [];
         this.walls(g, x, z, hx, hz, walls);
@@ -566,11 +697,12 @@ export class Scenery {
         out.push({ key, x, y, z, mass: weight(walls.reduce((s, w) => s + 8 * w.hx * w.hy * w.hz, 0)), foot: { hx, hz }, parts: walls.map(w => ({ ...w, x: w.x - x, y: w.y - y, z: w.z - z })), show: whole(y) });
       }
     });
-    return (this.things = out);
+    this.things = out;
+    return this.props();
   }
   /** Every tall plant of a wood falls on its own. */
-  private plants(g: Object3D, key: string, x: number, z: number, out: Movable[]) {
-    const k = new Object3D(), size = new Vector3(), sets = g.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh);
+  private plants(g: Object3D, key: string, x: number, z: number, out: Movable[], all: Plant[]) {
+    const k = new Object3D(), size = new Vector3(), sets = g.children.filter((o): o is InstancedMesh => o instanceof InstancedMesh && !o.userData.flat);
     sets.forEach((stems, s) => {
       if (stems.geometry === this.geos.cap) return;
       stems.geometry.computeBoundingBox();
@@ -578,17 +710,20 @@ export class Scenery {
       // A drawn plant is a stem and the cap on it.
       const parts = stems.geometry === this.geos.stem ? [stems, ...sets.filter(o => o.geometry === this.geos.cap)] : [stems];
       for (let j = 0; j < stems.count; j++) {
-        stems.getMatrixAt(j, k.matrix);
+        const plant = all.find(p => p.parts.some(o => o.mesh === stems && o.i === j));
+        if (!plant) continue;
+        k.matrix.copy(plant.parts.find(o => o.mesh === stems && o.i === j)!.rest);
         k.matrix.decompose(k.position, k.quaternion, k.scale);
         const h = k.scale.y * size.y, thick = k.scale.x * size.x * 0.3;
         if (h <= 1.5) continue;
-        const rest = parts.map(o => { const m = new Matrix4(); o.getMatrixAt(j, m); return m; }), px = k.position.x, pz = k.position.z, y = h * 0.4, go = new Matrix4(), one = new Vector3(1, 1, 1);
+        const rest = parts.map(o => plant.parts.find(q => q.mesh === o && q.i === j)!.rest), px = k.position.x, pz = k.position.z, y = h * 0.4, go = new Matrix4(), one = new Vector3(1, 1, 1);
         out.push({
           key: `${key}.${s}.${j}`, x: x + px, y, z: z + pz, mass: 0.7, parts: [{ x: 0, y: h * 0.1, z: 0, hx: thick, hy: h / 2, hz: thick }],
-          show: (p, q) => parts.forEach((o, i) => {
+          gone: () => plant.goal > 0,
+          show: (p, q) => !p ? this.put(plant) : parts.forEach((o, i) => {
             // Turned around its middle, in the coordinates of the wood.
             const m = rest[i].clone();
-            if (p) m.premultiply(go.makeTranslation(-px, -y, -pz)).premultiply(go.compose(new Vector3(p.x - x, p.y, p.z - z), q, one));
+            m.premultiply(go.makeTranslation(-px, -y, -pz)).premultiply(go.compose(new Vector3(p.x - x, p.y, p.z - z), q, one));
             o.setMatrixAt(j, m);
             o.instanceMatrix.needsUpdate = true;
             // It may have flown out of the space that this wood is known to fill.

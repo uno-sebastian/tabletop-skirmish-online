@@ -89,6 +89,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `table/table.ts` | Scene, camera, picking, dragging, labels. Draws only when something changed: call `touch()` |
 | `maps.ts` | The map picker and its previews |
 | `table/terrain.ts` | A model for each piece of terrain, and how high a miniature stands on it |
+| `table/lay.ts` | How things lie on each other. `restOn`: a base rests on stones, mines and markers, and tilts if it is only half on them. `makeRoom`: an objective turns its flag away from whoever stands there, and is pushed aside only if that isn't enough. Pure, and only for show |
 | `table/assets.ts` | Loads and paints the OBJ files. A missing file becomes a stand-in shape. The build publishes them gzipped (`vite.config.ts`) |
 | `table/needs.ts` | `modelsFor`: which model files a match needs. Only those are fetched, so whatever draws a new model must be listed here. `tests/builder/needs.test.ts` compares the two |
 | `table/tops.ts` | How high a ruin reaches at each point, so that dice can knock it over. Never use rays for this: the models are detailed, and play would halt |
@@ -189,6 +190,11 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 
 - Objectives are `Flag`s in `table.ts`, which keep their model and move to their goal. During `objectives` those not placed yet stand beside the board, all alike, and
   get their number when taken. `Marks.objective` is the one being placed and `Marks.carried` whose hand holds it: this player's is followed at once, everything else glides.
+- Low things are never in the way of a move, but are always under a unit that has been put down. So `Scenery.stand` is for a unit in a hand or on its way, and `Table.restAt`
+  (`Scenery.rest` plus the objectives) for where it ends up. A marker that was pushed aside is only drawn there (`Flag.goal`): its 3" ring, range and scoring go by `Flag.home`, the place in the state.
+  `makeWay` works this out from where everybody is drawn, and keeps the room for units on their way out (`leaving`).
+- Units may end a move in woods, as the rules say. `Scenery.part` lifts off only the plants that a unit standing there would touch, arms included, and the symbols printed on the disk show what grows there. Only for show: the wood gives cover and stops sight as before.
+- `pennant` in `label.ts` is the little flag on a unit's label while it is in range of an objective. It goes by where the unit is drawn, so it follows a move that is being planned. `inRange` and `maySeize` in `engine/game.ts` decide, as at the end of a round.
 - While an army is arranged, a unit dropped where it can't stand stays there in the view only (`astray`). In the state it is `waiting`, so the engine never sees a wrong
   place. After each step `righted` deploys one that fits by now. `layouts` brings them back with Undo. After a reload they are on the shelf.
 

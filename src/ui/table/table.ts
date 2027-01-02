@@ -9,7 +9,7 @@ import { BOARD, type GameState, type Player, type Pt, type Terrain, type Unit } 
 import { fronts, zonesOf } from '../../engine/layouts';
 import { baseRadius, unitHas } from '../../engine/rules';
 import { dist, formation } from '../../engine/geometry';
-import { FLAG } from '../../engine/movement';
+import { FLAG, flagFits } from '../../engine/movement';
 import { heightOf, isContainer } from '../../engine/terrain';
 import { esc, num, render } from '../dom';
 import { PAINTED, SPENT, loadModels } from './assets';
@@ -24,9 +24,10 @@ import { Outlines } from './outline';
 import { Sparks, type Spot } from './magic';
 import { clatter, onPage } from './dice';
 import { speaker } from '../sound';
-import { labelParts, orbs } from '../label';
+import { labelParts, orbs, pennant } from '../label';
 import type { Sign } from '../feats';
 import { HOPS, hold } from './flee';
+import { PUCK, layersOf, makeRoom, type Lie, type Rest, type Stander } from './lay';
 import { RUNG_TIME, STEEP, legs, steps, type Leg } from './march';
 import { surfaceAt } from '../sound/cues';
 import { FLOOR, Scenery } from './terrain';
@@ -115,6 +116,8 @@ export interface TableEvents {
 interface Mini {
   group: Group; unit: string; index: number; r: number; tall: number;
   goal: Vector3; turn: number;
+  /** How it lies once it stands there. */
+  lie: Rest;
   /** The building it is in. */
   inside: number | null;
   floor: number;
@@ -131,9 +134,42 @@ interface Mini {
 /** An objective's marker. It stands beside the board until it is placed. */
 interface Flag {
   group: Group; goal: Vector3; /** What it looks like: its number and whose it is. */ look: string;
+  /** Where the rules have it. Its `goal` can be a little to the side, to make room for a miniature. */ home: Pt;
+  /** How far it is turned to keep its flag out of the way, and how it lies. */ turn: number; lie: Rest;
   move: { from: Vector3; t: number; dur: number; lift: number } | null;
   /** Follows the other player's hand. */ chase: boolean;
   /** It has just been placed, which is heard once it is there. */ placed: boolean;
+}
+/** By figure and radius: teams can give the same figure to units of any size. */
+const sizes = new WeakMap<BufferGeometry, Map<number, Pick<Stander, 'tall' | 'wide' | 'layers'>>>();
+/** How high a miniature really reaches, and how far from the middle of its base, whichever way it faces. */
+function sizeOf(u: Unit, index: number): Pick<Stander, 'tall' | 'wide' | 'layers'> {
+  const { geo, size } = look(u.def, u.owner, index), r = baseRadius(u.def);
+  if (!geo) return { tall: 1.25 * size + 0.13, wide: 0, layers: [r, r] };
+  const all = sizes.get(geo) ?? new Map<number, Pick<Stander, 'tall' | 'wide' | 'layers'>>();
+  sizes.set(geo, all);
+  let s = all.get(r);
+  if (!s) {
+    const layers = layersOf(geo, size, size, 0.13), p = geo.getAttribute('position');
+    let top = 0;
+    for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
+    s = { tall: top * size + 0.13, wide: Math.max(...layers), layers: [Math.max(r, layers[0] ?? 0), ...layers.slice(1)] };
+    all.set(r, s);
+  }
+  return s;
+}
+/** Where a unit's models are drawn, and why there. */
+interface Place { at: Pt[]; pose: Marks['pose']; stray: Pt | null; away: boolean; inside: number | null; floor: number }
+const FLAT: Rest = { h: 0, ax: 0, ay: 0 };
+/** Leans a thing so that it lies like this, whichever way it faces. Its turn is left alone. Returns false once there is nothing left to do. */
+function leanTo(g: Group, { ax, ay }: Rest, k = 1): boolean {
+  // Turned first and leaned after that, so the angles are those of the table.
+  if (g.rotation.order !== 'ZXY') g.rotation.order = 'ZXY';
+  const x = -Math.asin(ay / Math.sqrt(1 + ax * ax + ay * ay)) - g.rotation.x, z = Math.atan(ax) - g.rotation.z, done = Math.abs(x) + Math.abs(z) < 0.003;
+  if (!x && !z) return false;
+  g.rotation.x += done ? x : x * k;
+  g.rotation.z += done ? z : z * k;
+  return true;
 }
 /** Objectives beside the board: how far apart they stand, in inches, and the most there can be. */
 const APART = 3.4, FLAGS = 9;
@@ -295,6 +331,14 @@ export class Table {
   private waiting: (() => void)[] = [];
   private view: { state: GameState; marks: Marks } | null = null;
   private flags: Flag[] = [];
+  /** Where everybody is drawn, by unit. */
+  private places = new Map<string, Place>();
+  /** How each objective lies, and what that was worked out from. */
+  private lies: { key: string; at: Pt; lie: Lie; rest: Rest }[] = [];
+  /** How bases lie that have been looked at since an objective last moved. */
+  private rests = new Map<string, Rest>();
+  /** An objective still makes room for somebody who is leaving. */
+  private leaving = false;
   private ledge: Mesh;
   private ringKey = '';
   /** The unit in the player's hand. */
@@ -325,7 +369,7 @@ export class Table {
     hit: new CylinderGeometry(1, 1, 1, 10).translate(0, 0.5, 0),
     pawn: new LatheGeometry([[0, 1.25], [0.2, 1.2], [0.24, 1], [0.12, 0.85], [0.2, 0.7], [0.38, 0.1], [0.4, 0]].map(([x, y]) => new Vector2(x, y)).reverse(), 14),
     pole: new CylinderGeometry(0.045, 0.045, 2.6, 8).translate(0, 1.3, 0), flag: new PlaneGeometry(1.1, 0.7, 6, 1),
-    puck: new CylinderGeometry(FLAG - 0.05, FLAG, 0.14, 32).translate(0, 0.07, 0), disc: new CircleGeometry(0.72, 32).rotateX(-Math.PI / 2).translate(0, 0.145, 0),
+    puck: new CylinderGeometry(FLAG - 0.05, FLAG, PUCK, 32).translate(0, PUCK / 2, 0), disc: new CircleGeometry(0.72, 32).rotateX(-Math.PI / 2).translate(0, PUCK + 0.005, 0),
   };
   private rim = SIDES.map(c => new MeshStandardMaterial({ color: c.rim, roughness: 0.5 }));
   private earth = new MeshStandardMaterial({ color: '#3d362c', roughness: 1 });
@@ -436,6 +480,8 @@ export class Table {
     loadModels(modelsFor(state)).then(() => {
       if (this.abort.signal.aborted) return;
       this.scenery.build();
+      this.lies = [];
+      this.rests.clear();
       for (const m of this.minis.values()) this.scene.remove(m.group);
       this.minis.clear();
       this.box.dataset.ready = '';
@@ -973,10 +1019,17 @@ export class Table {
         if (g.position.distanceTo(m.goal) < 0.01) { g.position.copy(m.goal); m.chase = false; }
         moving = true;
       }
+      // Somebody else has pushed the objective that it stands on.
+      else if (g.position.y !== m.goal.y) { const d = m.goal.y - g.position.y; g.position.y = Math.abs(d) < 0.003 || calm() ? m.goal.y : g.position.y + d * Math.min(1, dt * 9); moving = true; }
+      // Upright on its way, and in the end it settles on what is below it.
+      if (leanTo(g, m.move && m.move.t < 0.9 ? FLAT : m.lie, calm() ? 1 : Math.min(1, dt * 12))) moving = true;
       const d = wrap(m.turn - g.rotation.y);
       if (Math.abs(d) > 0.004) { g.rotation.y += d * Math.min(1, dt * 9); moving = true; }
     }
+    // Once they are gone, the objectives go back to their places.
+    if (this.leaving && this.view && ![...this.minis.values()].some(m => m.move)) this.sync(this.view.state, this.view.marks);
     if (this.animateFlags(dt)) moving = true;
+    if (this.scenery.grow(dt)) moving = true;
     for (const t of [...this.trails]) {
       t.life -= dt;
       (t.mesh.material as MeshBasicMaterial).opacity = Math.max(0, Math.min(0.75, t.life / 1.5));
@@ -1035,7 +1088,7 @@ export class Table {
     group.userData = { hit, top, body: geo ? body : null };
     group.rotation.y = u.owner ? 0 : Math.PI;
     this.scene.add(group);
-    return { group, unit: u.id, index, r, tall, goal: new Vector3(), turn: group.rotation.y, inside: null, floor: 0, move: null, dying: 0, flight: null, chase: false, stood: null };
+    return { group, unit: u.id, index, r, tall, goal: new Vector3(), turn: group.rotation.y, lie: FLAT, inside: null, floor: 0, move: null, dying: 0, flight: null, chase: false, stood: null };
   }
 
   /** Units not on the board yet stand on the shelf at their own side. */
@@ -1056,21 +1109,71 @@ export class Table {
     return out;
   }
 
+  private placeOf(state: GameState, marks: Marks, u: Unit, shelf: Map<string, Pt[]>): Place {
+    const pose = marks.pose?.unit === u.id ? marks.pose : null, away = u.status !== 'board', stray = pose ? null : marks.astray.get(u.id) ?? null;
+    const placing = !!pose && (away || state.phase === 'deploy'), end = pose?.lanes?.[0]?.at(-1), there = !pose ? u : end && end.x === pose.to.x && end.y === pose.to.y && pose.lanes!.length === u.models.length ? arrived(u, pose) : standing(state, placing ? fresh(u, pose.to) : u, pose.to, pose.into, pose.floor);
+    const at: Pt[] = stray ? formation(stray, u.def.models, baseRadius(u.def)) : pose ? there.models : away ? shelf.get(u.id) ?? [] : u.models;
+    return { at, pose, stray, away, inside: away && !pose ? null : there.inside ?? null, floor: there.floor ?? 0 };
+  }
+
+  /**
+   * Works out how the objectives lie, and which plants have to go. Whoever is in a player's hand passes over them as if they weren't there, and everybody else stands
+   * on them, so they make room. They also wait for those on their way out.
+   */
+  private makeWay(s: GameState, k: Marks, first: boolean) {
+    const list: Pt[] = k.objective ? [...s.objectives, k.objective] : s.objectives, near: Stander[] = [], start: Stander[] = [];
+    const busy = (p: Pt) => list.some(o => dist(o, p) < 4) || s.terrain.some(t => t.kind === 'woods' && dist(t, p) < num(t.hw) + 3);
+    this.leaving = false;
+    for (const u of s.units) {
+      const { at, pose, stray, away, inside } = this.places.get(u.id)!, r = baseRadius(u.def);
+      // Until it has really moved, its old place among the plants stays free as well.
+      if (pose && !away && u.inside === undefined) u.models.forEach((p, i) => start.push({ x: num(p.x), y: num(p.y), r, ...sizeOf(u, i) }));
+      if (pose?.held || (away && !pose && !stray)) continue;
+      at.forEach((p, i) => {
+        const size = sizeOf(u, i), m = this.minis.get(`${u.id}/${i}`), now = m && !m.dying && !m.stood && { x: m.group.position.x, y: m.group.position.z };
+        if (inside === null) near.push({ x: num(p.x), y: num(p.y), r, ...size });
+        if (first || calm() || !now || dist(now, p) < 0.3 || !busy(now)) return;
+        near.push({ ...now, r, ...size });
+        this.leaving = true;
+      });
+    }
+    this.scenery.part([...near, ...start], first || calm());
+    const lies = list.map((o, i): Table['lies'][number] => {
+      const at = { x: num(o.x), y: num(o.y) }, high = this.scenery.surface(at), own = near.filter(m => dist(m, at) < 4 && Math.abs(this.scenery.surface(m) - high) < 1.2), key = JSON.stringify([at, own.map(m => [m.x, m.y, m.r, m.tall, m.wide])]);
+      if (this.lies[i]?.key === key) return this.lies[i];
+      const lie = makeRoom(at, this.side ? 1 : -1, own, p => flagFits(s, p) && Math.abs(this.scenery.surface(p) - high) < 0.4), spot = { x: at.x + lie.dx, y: at.y + lie.dy };
+      return { key, at: spot, lie, rest: this.scenery.rest(spot, FLAG, null, 0, undefined, 0.1) };
+    });
+    if (lies.length !== this.lies.length || lies.some((l, i) => l !== this.lies[i])) this.rests.clear();
+    this.lies = lies;
+  }
+  /** How a base lies at this spot, on the scenery and on objectives. */
+  private restAt(p: Pt, r: number, inside: number | null, floor: number): Rest {
+    const key = [p.x, p.y, r, inside, floor].join();
+    let out = this.rests.get(key);
+    if (!out) {
+      const near = this.lies.filter(l => dist(l.at, p) < r + FLAG);
+      out = this.scenery.rest({ x: num(p.x), y: num(p.y) }, r, inside, floor, q => near.reduce((h, l) => (dist(l.at, q) < FLAG - 0.02 ? Math.max(h, l.rest.h + PUCK + l.rest.ax * (q.x - l.at.x) + l.rest.ay * (q.y - l.at.y)) : h), 0));
+      if (this.rests.size > 500) this.rests.clear();
+      this.rests.set(key, out);
+    }
+    return out;
+  }
+
   /** Brings the table in line with the game. Models walk or are lifted to their new places. */
   sync(state: GameState, marks: Marks) {
     const before = this.view?.state, first = !before || !this.minis.size;
     this.view = { state, marks };
-    const shelf = this.shelf(state), live = new Set<string>(), quick = calm(), holding = marks.pose?.held ? marks.pose.unit : null;
+    const shelf = this.shelf(state), live = new Set<string>(), quick = calm(), holding = marks.pose?.held ? marks.pose.unit : null, dropped = this.lifted;
     if (holding && holding !== this.lifted) speaker.play('slup', { pan: this.pan(marks.pose!.to) });
     this.lifted = holding;
     this.trails.forEach(t => { if (before !== state) t.life = Math.min(t.life, 1); });
+    this.places = new Map(state.units.map(u => [u.id, this.placeOf(state, marks, u, shelf)]));
+    this.makeWay(state, marks, first);
     for (const u of state.units) {
-      const pose = marks.pose?.unit === u.id ? marks.pose : null;
+      const { at, pose, stray, away, inside, floor } = this.places.get(u.id)!;
       const home = u.status === 'board' ? u.models : shelf.get(u.id) ?? [];
-      const a = home[0], away = u.status !== 'board';
-      const stray = pose ? null : marks.astray.get(u.id) ?? null;
-      const placing = !!pose && (away || state.phase === 'deploy'), end = pose?.lanes?.[0]?.at(-1), there = !pose ? u : end && end.x === pose.to.x && end.y === pose.to.y && pose.lanes!.length === u.models.length ? arrived(u, pose) : standing(state, placing ? fresh(u, pose.to) : u, pose.to, pose.into, pose.floor), inside = away && !pose ? null : there.inside ?? null, floor = there.floor ?? 0;
-      const at: Pt[] = stray ? formation(stray, u.def.models, baseRadius(u.def)) : pose ? there.models : home;
+      const a = home[0];
       const face = marks.aim?.unit === u.id ? marks.aim.at : null;
       const lead = this.minis.get(`${u.id}/0`), was = lead && { x: lead.goal.x, y: lead.goal.z };
       const step = was && at[0] ? Math.max(dist(was, at[0]), inside === null || lead.inside !== inside || lead.floor === floor ? 0 : LEVEL) : 0;
@@ -1086,8 +1189,10 @@ export class Table {
         m.group.userData.top.material = u.activated && u.status === 'board' ? this.tired : this.earth;
         // Units that have had their turn go dull, so the ones left stand out.
         if (m.group.userData.body) m.group.userData.body.material = u.activated && u.status === 'board' ? SPENT : PAINTED;
-        const off = away && !pose && !stray, y = off ? -0.1 : this.scenery.stand(p, m.r, inside, floor) + (pose?.held && inside === null ? 0.7 : 0);
-        const goal = new Vector3(num(p.x), y, num(p.y));
+        const off = away && !pose && !stray, held = !!pose?.held && inside === null;
+        // In a hand it passes over everything low as if it weren't there.
+        m.lie = off || held ? FLAT : this.restAt(p, m.r, inside, floor);
+        const goal = new Vector3(num(p.x), off ? -0.1 : held ? this.scenery.stand(p, m.r, inside, floor) + 0.7 : m.lie.h, num(p.y));
         m.inside = inside;
         m.floor = floor;
         if (face && dist(face, p) > 0.3) m.turn = Math.atan2(face.x - p.x, face.y - p.y);
@@ -1095,6 +1200,8 @@ export class Table {
         else if (!off && was && step > 0.4 && !pose?.held) m.turn = Math.atan2(at[0].x - was.x, at[0].y - was.y);
         else if (off) m.turn = u.owner ? 0 : Math.PI;
         if (goal.distanceTo(m.goal) < 0.01 && !fresh) return;
+        // The objective under it has moved, not the unit.
+        if (!fresh && !first && !held && dropped !== u.id && Math.hypot(goal.x - m.goal.x, goal.z - m.goal.z) < 0.01 && Math.abs(goal.y - m.goal.y) < 0.5) { m.goal.copy(goal); m.move?.path.at(-1)!.copy(goal); return; }
         // The stairs and the ladder, while the player is still deciding where to go.
         const hop = !!pose && !pose.walk && Math.abs(goal.y - m.goal.y) > 1 && Math.hypot(goal.x - m.goal.x, goal.z - m.goal.z) < 1.5;
         m.goal.copy(goal);
@@ -1103,6 +1210,7 @@ export class Table {
         if (first || fresh || quick || hop || pose?.held) {
           m.move = null;
           m.group.position.copy(goal);
+          leanTo(m.group, m.lie);
           if (first) m.group.rotation.y = m.turn;
           else if (quick && !fresh && !pose?.held && !i) this.setDown(p);
           return;
@@ -1132,6 +1240,8 @@ export class Table {
     for (const m of gone) {
       m.dying = 0.001;
       m.move = null;
+      // It falls over its own side.
+      m.group.rotation.set(0, m.group.rotation.y, 0, 'XYZ');
       if (quick || !marks.fled?.has(m.unit)) continue;
       // The whole unit goes the same way.
       if (!ways.has(m.unit)) ways.set(m.unit, this.flight(m, state.units.find(u => u.id === m.unit)?.owner ?? 0));
@@ -1172,8 +1282,10 @@ export class Table {
       m.chase = false;
       m.inside = inside ?? null;
       m.floor = floor;
-      m.goal.set(num(p.x), this.scenery.stand(p, m.r, inside, floor), num(p.y));
+      m.lie = this.restAt(p, m.r, inside ?? null, floor);
+      m.goal.set(num(p.x), m.lie.h, num(p.y));
       m.group.position.copy(m.goal);
+      leanTo(m.group, m.lie);
     });
     this.touch();
   }
@@ -1198,20 +1310,25 @@ export class Table {
     for (const f of this.flags.splice(all)) this.discard(f);
     for (let i = 0; i < all; i++) {
       const o = s.objectives[i], next = i === done ? k.objective : null, at = o ?? next, owner = o?.owner ?? null;
-      const spot = at ?? this.beside(i + Math.floor((FLAGS - all) / 2)), goal = new Vector3(num(spot.x), at ? this.scenery.stand(at, FLAG) : -0.1, num(spot.y));
+      const home = at ?? this.beside(i + Math.floor((FLAGS - all) / 2)), held = next ? k.carried : null, on = at ? this.lies[i] : null, spot = on?.at ?? home;
+      const goal = new Vector3(num(spot.x), !on ? -0.1 : held ? this.scenery.stand(spot, FLAG) : on.rest.h, num(spot.y)), lie = on && !held ? on.rest : FLAT, turn = on?.lie.turn ?? 0;
       // Beside the board they are all alike. Each gets its number as it is taken.
       const look = `${at ? i + 1 : 0} ${owner}`, offer = k.offer && !at;
       let f = this.flags[i];
       const fresh = !f;
-      if (!f) this.flags[i] = f = { group: new Group(), goal: goal.clone(), look: '', move: null, chase: false, placed: false };
+      if (!f) this.flags[i] = f = { group: new Group(), goal: goal.clone(), look: '', home, turn, lie, move: null, chase: false, placed: false };
       if (f.look !== look) { this.dress(f, at ? i + 1 : 0, owner); f.look = look; }
       f.group.userData.halo.visible = offer;
-      if (fresh || first) { f.goal.copy(goal); f.group.position.copy(goal); f.move = null; f.chase = f.placed = false; f.group.userData.down = !!o; continue; }
+      // Pushed aside, it slides. Only one that is given another place is picked up.
+      const pushed = f.home.x === home.x && f.home.y === home.y && goal.distanceTo(f.goal) < 2.5;
+      Object.assign(f, { home: { x: home.x, y: home.y }, turn, lie });
+      if (fresh || first) { leanTo(f.group, lie); f.group.rotation.y = turn; f.goal.copy(goal); f.group.position.copy(goal); f.move = null; f.chase = f.placed = false; f.group.userData.down = !!o; continue; }
       if (o && !f.group.userData.down) f.placed = true;
       f.group.userData.down = !!o;
-      if (goal.distanceTo(f.goal) > 0.01) {
+      if (pushed) f.goal.copy(goal);
+      else if (goal.distanceTo(f.goal) > 0.01) {
         f.goal.copy(goal);
-        const held = next ? k.carried : null, now = f.group.position, len = now.distanceTo(goal);
+        const now = f.group.position, len = now.distanceTo(goal);
         f.move = null;
         f.chase = held === 'there' && !calm();
         if (held === 'here' || calm() || len < 0.05) now.copy(goal);
@@ -1230,6 +1347,7 @@ export class Table {
     f.placed = false;
   }
   private animateFlags(dt: number): boolean {
+    const k = calm() ? 1 : 1 - Math.exp(-dt * 9);
     let moving = false, landed = false;
     for (const f of this.flags) {
       const at = f.group.position;
@@ -1243,16 +1361,22 @@ export class Table {
         at.lerp(f.goal, 1 - Math.exp(-dt * 14));
         if (at.distanceTo(f.goal) < 0.02) { at.copy(f.goal); f.chase = false; landed = true; if (f.placed) this.land(f); }
         moving = true;
+      } else if (at.distanceTo(f.goal) > 0) {
+        if (calm() || at.distanceTo(f.goal) < 0.004) at.copy(f.goal); else at.lerp(f.goal, k);
+        moving = true;
       }
+      const d = wrap(f.turn - f.group.rotation.y);
+      if (Math.abs(d) > 0.003) { f.group.rotation.y += d * k; moving = true; }
+      if (leanTo(f.group, f.lie, k)) moving = true;
     }
     if (landed) this.drawRings();
     return moving;
   }
-  /** The 3" around each objective, once it stands still. */
+  /** The 3" around each objective, once it stands still. It is measured from where the rules have it, even if the marker was pushed aside. */
   private drawRings() {
     const s = this.view!.state, list = this.flags.flatMap((f, i) => {
       const o = s.objectives[i];
-      return f.move || f.chase || !f.look || f.look.startsWith('0') ? [] : [{ at: { x: f.goal.x, y: f.goal.z }, color: !o || o.owner === null ? '#efe6cd' : SIDES[o.owner ? 1 : 0].rim }];
+      return f.move || f.chase || !f.look || f.look.startsWith('0') ? [] : [{ at: f.home, color: !o || o.owner === null ? '#efe6cd' : SIDES[o.owner ? 1 : 0].rim }];
     }), key = JSON.stringify(list);
     if (key === this.ringKey) return;
     this.ringKey = key;
@@ -1404,10 +1528,11 @@ export class Table {
   }
   /** A ring around a base, level with it. */
   private halo(m: Mini, r: number, w: number, color: string, opacity: number, xray: boolean): Mesh {
-    const pos: number[] = [], index: number[] = [], n = 40;
+    const pos: number[] = [], index: number[] = [], n = 40, at = (x: number, z: number) => pos.push(m.goal.x + x, m.goal.y + 0.08 + m.lie.ax * x + m.lie.ay * z, m.goal.z + z);
     for (let i = 0; i <= n; i++) {
       const c = Math.cos((i / n) * 2 * Math.PI), s = Math.sin((i / n) * 2 * Math.PI);
-      pos.push(m.goal.x + c * (r - w / 2), m.goal.y + 0.08, m.goal.z + s * (r - w / 2), m.goal.x + c * (r + w / 2), m.goal.y + 0.08, m.goal.z + s * (r + w / 2));
+      at(c * (r - w / 2), s * (r - w / 2));
+      at(c * (r + w / 2), s * (r + w / 2));
       if (i) index.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
     }
     return this.flat(pos, index, color, opacity, xray);
@@ -1425,7 +1550,7 @@ export class Table {
         this.tags.set(u.id, el);
       }
       el.className = ['tag', `p${u.owner ? 1 : 0}`, u.activated ? 'done' : '', k.rings.get(u.id) ?? '', u.shaken ? 'shaken' : '', (k.fight && (k.fight.from === u.id || k.fight.to === u.id)) || k.signs?.has(u.id) ? 'duel' : ''].join(' ');
-      el.innerHTML = labelParts(u, `${u.status === 'reserve' ? ' (reserve)' : ''}${u.inside !== undefined && u.status === 'board' ? ' · Inside' : ''}${u.shaken ? ' · Shaken' : ''}`) + (s.phase === 'play' || s.phase === 'ambush' ? orbs(u) : '') + (u.activated && u.status === 'board' ? TICK : '');
+      el.innerHTML = labelParts(u, `${u.status === 'reserve' ? ' (reserve)' : ''}${u.inside !== undefined && u.status === 'board' ? ' · Inside' : ''}${u.shaken ? ' · Shaken' : ''}`) + (s.phase === 'play' || s.phase === 'ambush' ? orbs(u) : '') + (u.status === 'board' || this.places.get(u.id)?.pose ? pennant(s, u, this.places.get(u.id)?.at ?? []) : '') + (u.activated && u.status === 'board' ? TICK : '');
     }
     const signs = new Map([...k.threats].map(([id, t]) => [id, { kind: `${t.melee ? 'melee ' : ''}${t.ranged ? 'ranged' : ''}`, html: (t.ranged ? MARK.ranged : '') + (t.melee ? MARK.melee : '') }]));
     if (k.fight) {

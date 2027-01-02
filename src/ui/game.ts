@@ -21,7 +21,7 @@ import { measures } from './measures';
 import { diceSize } from './prefs';
 import { openSettings } from './settings';
 import { onTop, openDialog, settle } from './top';
-import { purse, unitLabel } from './label';
+import { PENNANT_SIGN, purse, unitLabel } from './label';
 import { cryHtml, ponderHtml, type Cry, type Ponder } from './ponder';
 import { fleeTime } from './table/flee';
 import { wreckTime, type How } from './table/wreck';
@@ -2003,7 +2003,7 @@ export class GameView {
       + `<button data-act="sound" class="icon sound" title="${speaker.muted ? 'Turn the sound on' : 'Turn the sound off'}" aria-label="Mute sound" aria-pressed="${speaker.muted}">${speaker.muted ? HUSH : LOUD}</button>`
       + this.voiceHtml()
       + b('settings', 'Settings', 'Dice size, inches or centimeters, sound and more')
-      + `<details class="keys"><summary>Controls</summary><dl><dt>Drag a unit</dt><dd>Move or deploy it</dd><dt>${MARK.ranged}</dt><dd>Could be shot from there</dd><dt>${MARK.melee}</dt><dd>Could be charged instead</dd><dt class="acted">${TICK}</dt><dd>Has acted this round</dd><dt>Drag the table</dt><dd>Turn</dd>
+      + `<details class="keys"><summary>Controls</summary><dl><dt>Drag a unit</dt><dd>Move or deploy it</dd><dt>${MARK.ranged}</dt><dd>Could be shot from there</dd><dt>${MARK.melee}</dt><dd>Could be charged instead</dd><dt>${PENNANT_SIGN}</dt><dd>In range of an objective</dd><dt class="acted">${TICK}</dt><dd>Has acted this round</dd><dt>Drag the table</dt><dd>Turn</dd>
         <dt>Right-drag, WASD</dt><dd>Slide</dd><dt>Right-click while dragging</dt><dd>Put it back</dd><dt>Wheel, pinch</dt><dd>Zoom</dd><dt>Q and E</dt><dd>Turn</dd><dt>Space</dt><dd>Throw dice, or skip</dd></dl></details>`);
   }
 
