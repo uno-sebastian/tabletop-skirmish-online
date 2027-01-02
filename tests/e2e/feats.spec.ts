@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { long, meet, state, strict, tap } from './helpers';
+import { hold, long, meet, state, strict, tap } from './helpers';
 
 /** What the page showed and played at each change, noted by the page itself so that nothing is missed. */
 interface Note { t: number; card: string; tray: string; heard: string[]; seq: number; hp: number }
@@ -69,7 +69,7 @@ test('your own spell is told while you may already act, and your next step puts 
   const clean = strict(page);
   await meet(page, { '0-0': [24, 30, 6], '0-1': [28, 30], '1-0': [24, 14] }, [6], 0, 'hotseat');
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await page.locator('[data-act=spell]:not([disabled])').first().click();
   if (await page.locator('[data-act=pick][aria-pressed=true]').count() === 0) await page.locator('[data-act=pick]').first().click();
   await page.locator('[data-act=cast]').click();
@@ -95,7 +95,7 @@ test('a special rule is called out once its dice have landed, and not before', a
   const clean = strict(page, 'auto');
   await meet(page, { '0-0': [24, 30], '1-0': [24, 20] }, [6, 6, 6, 1, 1, 1, 6, 1, 6], 0, 'ai', 'hits', { '1-0': 'Regeneration' });
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await page.locator('[data-act=fire]').first().click();
   await expect(card(page)).toContainText('Regeneration', { timeout: long(25_000) });
   await expect(card(page)).toContainText(/ignore/i);

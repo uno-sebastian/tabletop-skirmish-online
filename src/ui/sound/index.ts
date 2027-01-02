@@ -1,8 +1,8 @@
 import { keep, recall } from '../dom';
 import type { Cue } from './cues';
 import { Kit } from './kit';
-import { GROUPS, baseOf, groupOf, readLevels, topOf } from './levels';
-import { Music } from './music';
+import { GROUPS, baseOf, groupOf, oldLevels, readLevels, topOf } from './levels';
+import { Music, type Scene } from './music';
 import { LEVEL, RECIPES, echo, type Sound, type Voice } from './recipes';
 
 export type { Sound } from './recipes';
@@ -18,8 +18,12 @@ const APART = 0.022;
 const CROWD = 28;
 /** While "Your turn" rings, the other player's voice is this loud, for this many milliseconds. */
 const DIP = 0.85, DIP_TIME = 1000;
-/** Where levels are kept. Rename it when a group's `base` changes, or old levels would count on top of the new ones. */
-const LEVELS = 'levels.v2';
+/** Where levels are kept. Rename it when a group's `base` changes, or old levels would count on top of the new ones. `oldLevels` converts those from `OLD_LEVELS`. */
+const LEVELS = 'levels.v3', OLD_LEVELS = 'levels.v2';
+/** How long music is played to try it out, in milliseconds. */
+const TRIAL = 5000;
+/** The music stays with a fight for this many milliseconds after it. Attacks follow each other closely, and it shouldn't go back and forth. */
+const LINGER = 6000;
 
 /** Everything sounds pass on their way out: effects and echo, then a limiter so that a big fight never crackles. */
 export function mixer(ctx: BaseAudioContext) {
@@ -68,7 +72,11 @@ class Speaker {
   get on() { return !this.muted && this.ctx?.state === 'running'; }
 
   /** How loud the player wants a group of sounds: 1 is normal. */
-  level(id: string) { return (this.levels ??= readLevels(recall(LEVELS))).get(id) ?? 1; }
+  level(id: string) {
+    const kept = this.levels ? null : recall(LEVELS);
+    this.levels ??= kept === null ? oldLevels(recall(OLD_LEVELS)) : readLevels(kept);
+    return this.levels.get(id) ?? 1;
+  }
   setLevel(id: string, v: number) {
     this.level(id);
     this.levels!.set(id, Math.max(0, Math.min(topOf(GROUPS.find(g => g.id === id)), v)));
@@ -80,7 +88,7 @@ class Speaker {
     this.voices();
     if (!this.mix || !this.ctx) return;
     this.mix.out.gain.setTargetAtTime(this.level('all'), this.ctx.currentTime, 0.03);
-    this.mix.music.gain.setTargetAtTime(MUSIC * this.level('music'), this.ctx.currentTime, 0.03);
+    for (const g of GROUPS) if (g.music) this.music?.setLevel(g.music, this.level(g.id));
   }
 
   /** Waits for the player's first click or key, and keeps quiet while the page is out of sight. */
@@ -133,10 +141,36 @@ class Speaker {
   }
 
   /** Background music, for as long as a game is on screen. */
-  playMusic(yes: boolean) { this.wanted = yes; this.tune(); }
+  playMusic(yes: boolean) { this.wanted = yes; clearTimeout(this.calming); this.calming = 0; this.scene = 'calm'; this.tune(); }
+  /** What the music is for right now. */
+  scene: Scene = 'calm';
+  private calming = 0;
+  /** Changes the music along with the game. A fight is heard at once, and calm returns a little later. Call it as often as you like. */
+  setScene(to: Scene) {
+    if (to === 'calm') {
+      if (this.scene !== 'calm') this.calming ||= window.setTimeout(() => { this.calming = 0; this.scene = 'calm'; this.music?.turn('calm'); }, LINGER);
+      return;
+    }
+    clearTimeout(this.calming);
+    this.calming = 0;
+    this.scene = to;
+    this.music?.turn(to);
+  }
   private tune() {
     if (!this.wanted) { this.music?.stop(); this.music = null; }
-    else if (!this.music && this.on) this.music = new Music(this.ctx!, this.mix!.music);
+    else if (!this.music && this.on) this.start(this.scene);
+  }
+  private start(scene: Scene, rise?: number) {
+    this.music = new Music(this.ctx!, this.mix!.music, scene, rise);
+    this.balance();
+  }
+  private trial = 0;
+  /** Plays a few bars of one kind of music, also in the menu, and then goes back to what was there before. */
+  tryMusic(scene: Scene) {
+    if (!this.on) return;
+    if (this.music) this.music.turn(scene); else this.start(scene, 0.4);
+    clearTimeout(this.trial);
+    this.trial = window.setTimeout(() => { if (this.wanted) this.music?.turn(this.scene); else this.tune(); }, TRIAL);
   }
 
   play(sound: Sound, o: Play = {}) {

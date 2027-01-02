@@ -240,12 +240,14 @@ export class Scenery {
         for (const k of holes) {
           slab(at, k.x - k.w, y, end); slab(k.x - k.w, k.x + k.w, y, k.lo); slab(k.x - k.w, k.x + k.w, k.hi, end);
           at = k.x + k.w;
-          for (const s of [-1, 1]) put(k.x + s * (k.w + 0.05), (k.lo + k.hi) / 2, 0.1, k.hi - k.lo, 0.1, trim);
-          put(k.x, k.hi + 0.05, 2 * k.w + 0.2, 0.1, 0.12, trim);
-          put(k.x, k.lo ? k.lo - 0.05 : FLOOR / 2, 2 * k.w + 0.2, k.lo ? 0.1 : FLOOR, 0.24, shade('#a7a196', 0.05));
+          // The frame reaches into the hole a little. In the same plane as the edge of the wall it would flicker.
+          const lip = 0.015;
+          for (const s of [-1, 1]) put(k.x + s * (k.w + 0.05 - lip / 2), (k.lo + k.hi) / 2, 0.1 + lip, k.hi - k.lo, 0.1, trim);
+          put(k.x, k.hi + 0.05 - lip / 2, 2 * k.w + 0.2, 0.1 + lip, 0.12, trim);
+          put(k.x, k.lo ? k.lo - 0.05 + lip / 2 : (FLOOR + lip) / 2, 2 * k.w + 0.26, (k.lo ? 0.1 : FLOOR) + lip, 0.24, shade('#a7a196', 0.05));
         }
         slab(at, half, y, end);
-        if (f) put(0, y, 2 * half, 0.12, 0.1, trim);
+        if (f) put(0, y, 2 * half + 0.1, 0.12, 0.1, trim); // Around the corner, to meet the next one.
       }
       // A ladder up from the next storey down, or from the street to the lowest one.
       const beside = this.pieces.find(o => o !== t && o.kind === 'high' && Math.abs((dx ? o.x - t.x : o.y - t.y) - (dx || dz) * (out + num(dx ? o.hw : o.hh))) < 0.1
@@ -270,7 +272,7 @@ export class Scenery {
     const top = floorsOf(t) - 1, wood = new Color('#8a6a48'), dark = new Color('#4b4a4c');
     for (const s of stairsOf(t)) {
       const x = s.x - num(t.x), z = s.y - num(t.y), n = 9;
-      items.push({ at: [x, (top * LEVEL + 0.9) / 2, z], size: [0.09, top * LEVEL + 0.9, 0.09], color: dark });
+      items.push({ at: [x, (top * LEVEL + 0.9) / 2, z], size: [0.12, top * LEVEL + 0.9, 0.12], color: dark });
       for (let k = 1; k <= top * n; k++) { const a = (k / n) * 1.6 * Math.PI, d = WINDING / 2; items.push({ at: [x + Math.cos(a) * d, (k / n) * LEVEL + FLOOR - 0.05, z + Math.sin(a) * d], size: [WINDING * 0.95, 0.07, WINDING * 0.95], color: wood }); }
       const low = top * LEVEL + FLOOR, high = num(t.h);
       for (const i of [-1, 1]) items.push({ at: [x + i * 0.25, (low + high) / 2, z], size: [0.07, high - low, 0.07], color: wood });
@@ -332,7 +334,7 @@ export class Scenery {
     const n = Math.max(1, Math.round(long / 1.5));
     for (let i = 0; i <= n; i++) {
       const end = i === 0 || i === n, l = end ? 0.44 : 0.22, at = Math.max(-long / 2 + l / 2, Math.min(long / 2 - l / 2, (i / n - 0.5) * long));
-      put(items, at, (end ? H + 0.12 : H) / 2, l, end ? H + 0.12 : H - 0.02, T, end ? '#6d7a76' : '#4f5b58');
+      put(items, at, (end ? H + 0.12 : H) / 2, l, end ? H + 0.12 : H - 0.02, end ? T : T * 0.96, end ? '#6d7a76' : '#4f5b58');
       if (end) put(lights, at, 1.25, 0.08, 1.2, T * 1.02, '#6cf0aa');
       else if (r() < 0.5) put(lights, at + long / n / 2, 1.1, 0.3, 0.3, T * 0.66, '#3fae7c');
     }

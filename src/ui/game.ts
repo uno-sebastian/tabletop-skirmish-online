@@ -25,7 +25,7 @@ import { purse, unitLabel } from './label';
 import { cryHtml, ponderHtml, type Cry, type Ponder } from './ponder';
 import { fleeTime } from './table/flee';
 import { wreckTime, type How } from './table/wreck';
-import { attackOf, castSound, cuesOf, type Attack } from './sound/cues';
+import { attackOf, castSound, cuesOf, sceneOf, type Attack } from './sound/cues';
 import { peekCard, spellCard, spellText, unitCard } from './cards';
 import { clash, duel, fallen, fate, journey, moved, newLines, part, screams, why, type Clash, type Fall } from './rolls';
 import { ROWS, deal, featsOf, readingTime, viewOf, type Feat, type Sign, type View } from './feats';
@@ -233,10 +233,16 @@ export class GameView {
       const b = (e.target as Element).closest<HTMLElement>(CARD_BUTTONS), id = b?.dataset.act === 'spell' ? SPELL + b.dataset.id : b?.dataset.id;
       if (b && id) this.peekAt(id, b); else if (this.peek?.from || this.wait?.from) this.peekAt(null);
     };
-    root.addEventListener('pointerover', e => { if (e.pointerType !== 'touch') ask(e); }, o);
+    root.addEventListener('pointerover', e => {
+      if (e.pointerType === 'touch') return;
+      ask(e);
+      const part = (e.target as Element).closest<HTMLElement>('[data-hint]');
+      if (part || this.hinting) this.hint(part, e.clientX, e.clientY);
+    }, o);
     root.addEventListener('focusin', e => { if ((e.target as Element).matches(':focus-visible')) ask(e); }, o);
     root.addEventListener('focusout', () => { if (this.peek?.from || this.wait?.from) this.peekAt(null); }, o);
     root.addEventListener('pointermove', e => this.approach(e.clientX, e.clientY), o);
+    root.addEventListener('pointerdown', () => { if (this.hinting) this.hint(null); }, { ...o, capture: true });
     root.addEventListener('pointerdown', e => { if (!(e.target as Element).closest('.peek')) this.closePeek(); }, { ...o, capture: true });
     window.addEventListener('keydown', e => this.onKey(e), o);
     window.addEventListener('resize', () => this.fit(), o);
@@ -418,7 +424,7 @@ export class GameView {
   /** Tells the other player what this one is planning, if that has changed. Not too often, unless it has to be `now`. */
   private share(now = false) {
     if (!this.ses.live || !this.mine) return;
-    const s = this.s, g = this.ghost, h = this.held, a = g?.action, flag = s.phase === 'objectives';
+    const s = this.s, g = this.move, h = this.held, a = g?.action, flag = s.phase === 'objectives';
     const plan: Plan = {
       k: 'plan', seq: s.seq, unit: flag ? null : h?.unit ?? s.pending[0]?.unit ?? this.sel, to: h?.to ?? g?.to ?? null, held: !!h, bad: !!h?.bad,
       act: a?.t === 'activate' && a.action !== 'hold' ? a.action : null, at: a?.t === 'activate' && a.action === 'charge' ? [a.target] : this.picks,
@@ -796,6 +802,10 @@ export class GameView {
   }
   private rest() { if (!this.playing && !this.intro && !this.telling) this.idle.splice(0).forEach(f => f()); }
 
+  /** The player has chosen to hold, but not confirmed it yet. */
+  private get holding() { const a = this.ghost?.action; return a?.t === 'activate' && a.action === 'hold'; }
+  /** What is planned on the table. Holding changes nothing there. */
+  private get move() { return this.holding ? null : this.ghost; }
   /** The move that the player has just confirmed, if it is one along a path. */
   private planned() { const g = this.ghost; return g?.path && g.action.t === 'activate' ? { unit: g.action.unit, path: g.path } : null; }
 
@@ -914,6 +924,7 @@ export class GameView {
         if (gone.aborted) return;
         await table.lookAt([war.a.id, war.b.id], this.clearing());
         if (gone.aborted) return;
+        speaker.setScene(war.kind);
         if (fight) await this.banner(fight);
         if (gone.aborted) return;
         // Some defenders strike before the unit that charged them.
@@ -1265,6 +1276,9 @@ export class GameView {
 
   private onHover(p: Pt | null, u: Unit | null, x: number, y: number) {
     if (!p || this.held) { if (this.held) this.closePeek(); else this.peekAt(null); return this.tip(null); }
+    const part = this.table!.partAt(x, y);
+    if (part || this.hinting) this.hint(part, x, y);
+    if (part) return this.peekAt(null);
     if (u) {
       this.peekAt(u.id, { x, y });
       // First the name, and the whole card for those who stay a moment.
@@ -1301,7 +1315,7 @@ export class GameView {
       this.closePeek();
       if (!next.id) return;
       this.peek = next;
-      this.tip(null);
+      if (!this.hinting) this.tip(null);
       this.drawPeek();
     } };
     next.timer = window.setTimeout(next.go, this.peek ? PEEK_STAYS : PEEK_AFTER);
@@ -1361,6 +1375,12 @@ export class GameView {
     el.style.top = `${Math.max(8, Math.min(top, over ? at.top - 8 - Math.min(h, at.top - 16) : innerHeight - h - 8))}px`;
   }
 
+  /** What a part of a unit's label means is on show. */
+  private hinting = false;
+  private hint(part: HTMLElement | null, x = 0, y = 0) {
+    this.hinting = !!part;
+    this.tip(part && `<b>${esc(part.dataset.hint!)}</b> <span>${esc(part.dataset.more ?? '')}</span>`, x, y);
+  }
   private tip(html: string | null, x = 0, y = 0) {
     const el = this.q('.tip') as HTMLElement;
     el.hidden = !html;
@@ -1400,7 +1420,7 @@ export class GameView {
 
   /** Handles a click that means something in the current step. Returns false to fall back to inspecting. */
   private tryBoard(p: Pt, hit: Unit | null): boolean {
-    const s = this.s, by = actor(s), g = this.ghost;
+    const s = this.s, by = actor(s), g = this.move;
     if (counting(s)) return false;
     if (s.phase === 'objectives') {
       // Only a real double click places it, because clicking around to try spots out is common here.
@@ -1769,7 +1789,13 @@ export class GameView {
       default:
         if (!this.mine) return;
         switch (b.dataset.act) {
-          case 'hold': if (u) return this.send({ t: 'activate', unit: u.id, action: 'hold' }); break;
+          case 'hold':
+            if (!u) break;
+            this.mode = null; this.loose = false; this.error = ''; this.look = null;
+            this.ghost = { to: u.models[0], path: null, action: { t: 'activate', unit: u.id, action: 'hold' }, note: `Hold here${this.guns(u).length ? ', then shoot' : ''}` };
+            // A Shaken unit has nothing else to choose from.
+            if (u.shaken) return this.send(this.ghost.action);
+            break;
           case 'free': if (u) return this.send({ t: 'free', unit: u.id, rule: id as 'bound' | 'blink' }); break;
           case 'mode': {
             this.mode = id as typeof this.mode; this.loose = false; this.ghost = null; this.error = ''; this.look = null;
@@ -1899,6 +1925,7 @@ export class GameView {
   private drawTable() {
     const at = this.staged, s = at?.state ?? this.s;
     this.table?.sync(s, at ? { ...this.marks(s), pose: at.pose } : this.marks(s));
+    speaker.setScene(sceneOf(s, this.fight));
     this.share();
   }
 
@@ -1911,7 +1938,7 @@ export class GameView {
 
   /** Everything on the table that isn't part of the game state. */
   private marks(s: GameState): Marks {
-    const by = actor(s), u = this.unit(this.sel), g = this.ghost, h = this.held, rings = new Map<string, Ring>();
+    const by = actor(s), u = this.unit(this.sel), g = this.move, h = this.held, rings = new Map<string, Ring>();
     const act = s.active ? this.unit(s.active.unit) : null;
     const canPick = act && s.active!.stage === 'cast' && this.spell >= 0 ? spellTargets(s, act, s.spells[act.owner][this.spell]).map(t => t.id) : [];
     const charging = this.mine && u && this.mode === 'charge' && !g ? foesOf(s, u).filter(t => this.chargeable(u, t)).map(t => t.id) : [];
@@ -2065,7 +2092,7 @@ export class GameView {
     const shoots = this.guns(u).length > 0;
     const mode = (m: 'advance' | 'rush' | 'charge', sub: string, off: boolean) =>
       `<button data-act="mode" data-id="${m}" aria-pressed="${this.mode === m}" ${off ? 'disabled' : ''}>${m[0].toUpperCase() + m.slice(1)} <small>${sub}</small></button>`;
-    const menu = `<div class="modes"><button data-act="hold" ${can('hold') ? '' : 'disabled'}>Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
+    const menu = `<div class="modes"><button data-act="hold" aria-pressed="${this.holding}" ${can('hold') ? '' : 'disabled'}>Hold <small>${shoots ? 'stay and shoot' : 'stay put'}</small></button>
       ${mode('advance', `${moveOf(u, 'advance')}"${shoots ? ', then shoot' : ''}`, stuck || !can('advance'))}
       ${mode('rush', `${moveOf(u, 'rush')}", no shooting`, stuck)}
       ${mode('charge', `${moveOf(u, 'charge')}", then fight`, stuck || !fights || !can('charge'))}</div>`
