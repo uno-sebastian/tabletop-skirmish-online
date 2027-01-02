@@ -25,10 +25,12 @@ export function spellTargets(s: GameState, u: Unit, x: Spell): Unit[] {
     && (ally || u.models.some(m => t.models.some(n => visiblePoints(m, n, baseRadius(t.def), s.terrain, u, t) > 0))));
 }
 
+/** Spells that this unit has already tried in this activation, before or after choosing its action. */
+export const tried = (s: GameState, u: Unit): number[] => (s.active ? s.active.cast : s.start?.unit === u.id ? s.start.cast : []);
 /** Is there any point in trying this spell now? */
 export const canCast = (s: GameState, u: Unit, i: number): boolean => {
   const x = s.spells[u.owner][i];
-  return !!x && unitHas(u, 'Caster') && u.tokens >= x.cost && !s.active?.cast.includes(i) && spellTargets(s, u, x).length > 0;
+  return !!x && unitHas(u, 'Caster') && u.tokens >= x.cost && !tried(s, u).includes(i) && spellTargets(s, u, x).length > 0;
 };
 
 /** Units of `p` whose tokens can help or hinder a spell cast by `u`, closest first. */

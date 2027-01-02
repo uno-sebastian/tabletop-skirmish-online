@@ -111,7 +111,7 @@ export type Wild = 'hit' | 'ap';
 export interface Active {
   unit: string;
   action: ActionKind;
-  /** `cast` comes after moving and before attacking, and is skipped when there is nothing to do. */
+  /** `cast` comes after moving and before attacking, and is skipped when there is nothing to do. Before moving, see `Start`. */
   stage: 'cast' | 'shoot' | 'melee' | 'done';
   /** Who is being charged. */
   foe: string | null;
@@ -128,6 +128,7 @@ export interface Active {
   melee: string[];
 }
 
+/** What a unit has done before its action is chosen: free moves and spells. */
 export interface Start {
   unit: string;
   /** Has used Bounding or Nimble. */
@@ -136,6 +137,8 @@ export interface Start {
   blink: null | 'move' | 'rush';
   /** It was in a minefield, or crossed one. */
   mines: boolean;
+  /** Spells already tried. */
+  cast: number[];
 }
 
 export type Pending =
@@ -190,7 +193,7 @@ export interface GameState {
   /** 0 until it has been rolled or chosen, see `counting`. */
   objectivesTotal: number;
   units: Unit[];
-  /** A unit that has made a free move, and so is the one to activate. */
+  /** A unit that has made a free move or cast a spell, and so is the one to activate. */
   start: Start | null;
   active: Active | null;
   pending: Pending[];
@@ -220,7 +223,8 @@ export type Action =
   | { t: 'activate'; unit: string; action: 'advance' | 'rush'; to: Pt; into?: number; floor?: number }
   | { t: 'activate'; unit: string; action: 'charge'; target: string }
   | { t: 'shoot'; weapon: number; target: string }
-  | { t: 'cast'; spell: number; targets: string[]; boost: number }
+  /** `unit` says who casts before choosing its action. After that it is the active unit. */
+  | { t: 'cast'; unit?: string; spell: number; targets: string[]; boost: number }
   | { t: 'dispel'; n: number }
   | { t: 'mend'; unit: string }
   /** Done casting, or done shooting. */
@@ -231,6 +235,6 @@ export type Action =
 export const BOARD = 48;
 export const ZONE = 12;
 export const ROUNDS = 4;
-export const STATE_VERSION = 18;
+export const STATE_VERSION = 19;
 
 export const other = (p: Player): Player => (p === 0 ? 1 : 0);

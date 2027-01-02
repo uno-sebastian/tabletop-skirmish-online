@@ -23,6 +23,8 @@ export interface Plan {
   floor?: number;
   /** Who would be charged, or who a spell is aimed at. */
   at: string[];
+  /** The spell being considered, by its place among those of that side. */
+  spell?: number;
 }
 /** How wide and deep the sender's dice tray is, in die widths. */
 type Size = [number, number];
@@ -87,6 +89,7 @@ export function cleanLive(x: unknown): Live | null {
     return {
       k: 'plan', seq: m.seq, unit: id(m.unit) ? m.unit : null, to, held: m.held === true, bad: m.bad === true,
       act: ['advance', 'rush', 'charge'].includes(m.act) ? m.act : null, at: Array.isArray(m.at) ? m.at.slice(0, 6).filter(id) : [], ...(whole(m.into, 200) ? { into: m.into, ...(whole(m.floor, 9) && m.floor ? { floor: m.floor } : {}) } : {}),
+      ...(whole(m.spell, 20) ? { spell: m.spell } : {}),
     };
   }
   if (!Array.isArray(m.key) || !whole(m.key[0], 1e9) || !whole(m.key[1], 1e4)) return null;

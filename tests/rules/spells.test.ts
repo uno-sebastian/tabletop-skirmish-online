@@ -1,5 +1,5 @@
 import { describe, expect } from 'vitest';
-import { newGame, reduce } from '../../src/engine/game';
+import { freeMoves, mayDo, newGame, reduce } from '../../src/engine/game';
 import { BUILTIN } from '../../src/data/teams';
 import { COMMON_SPELLS } from '../../src/engine/spells';
 import type { Action, GameState, Spell } from '../../src/engine/types';
@@ -77,6 +77,86 @@ describe('casting', () => {
     const h = hold(mage([bolt], { rules: 'Caster(1), Spell Amplifier' }));
     expect(wounds(cast(h, [V('special.Caster').castOn - v.bonus, 1, 6]), 1)).toBe(1);
     expect(wounds(cast(h, [V('special.Caster').castOn - v.bonus - 1]), 1)).toBe(0);
+  });
+});
+
+describe('casting before choosing an action', () => {
+  const early = (s: GameState, dice: number[], x: Partial<Extract<Action, { t: 'cast' }>> = {}) => cast(s, dice, { unit: 'u0', ...x });
+  const second: Spell = { ...bolt, name: 'Second' };
+
+  rule('special.Caster', 'then the unit still has every action, and nobody else can act', v => {
+    const s = mage([bolt, second], { w: [weapon(24, 1)] });
+    s.units.push({ ...structuredClone(s.units[0]), id: 'u3', models: [{ x: 30, y: 10, w: 0 }] });
+    const r = early(s, [v.castOn, 1, 1]);
+    expect([wounds(r, 1), r.units[0].tokens, r.active, r.turn]).toEqual([2, 1, null, 0]);
+    expect(r.units[0].activated).toBe(false);
+    for (const a of ['hold', 'advance', 'rush', 'charge'] as const) expect(mayDo(r, r.units[0], a)).toBe(true);
+    expect(() => hold(r, 'u3')).toThrow();
+    expect(() => early(r, [], { unit: 'u3' })).toThrow();
+    const m = reduce(r, { t: 'activate', unit: 'u0', action: 'advance', to: { x: 10, y: 12 } }, 0);
+    expect(m.start).toBeNull();
+    // One try for each spell, before and after moving together.
+    expect(m.active).toMatchObject({ stage: 'cast', cast: [0] });
+    expect(() => cast(m, [])).toThrow();
+    expect(wounds(cast(m, [v.castOn, 1, 6], { spell: 1 }), 1)).toBe(3);
+  });
+  rule('special.Caster', 'one try each, also when it fizzles', v => {
+    const r = early(mage([bolt]), [v.castOn - 1]);
+    expect([wounds(r, 1), r.units[0].tokens]).toEqual([0, 1]);
+    expect(() => early(r, [])).toThrow();
+    expect(hold(r).active).toBeNull();
+  });
+  rule('special.Caster', 'only by a unit of the player whose turn it is that could activate', () => {
+    for (const unit of [undefined, 'u1', 'u9', 7 as never]) expect(() => early(mage([bolt]), [], { unit }), String(unit)).toThrow();
+    for (const k of ['shaken', 'activated'] as const) { const s = mage([bolt]); s.units[0][k] = true; expect(() => early(s, []), k).toThrow(); }
+    const s = mage([bolt]);
+    s.phase = 'ambush';
+    expect(() => early(s, [])).toThrow();
+  });
+  rule('special.Caster', 'a spell that helps with moving counts for this move', () => {
+    const r = early(mage([gift('Fast')]), [4], { targets: ['u0'] }), max = V('action.advance').move + V('special.Fast').advance;
+    const go = (d: number) => reduce(r, { t: 'activate', unit: 'u0', action: 'advance', to: { x: 10 + d, y: 10 } }, 0);
+    expect(() => go(max + 0.1)).toThrow();
+    expect(go(max).units[0].boons).toEqual([]);
+  });
+  rule('house.dispel', 'the enemy may resist, and then the unit goes on to act', () => {
+    const s = mage([bolt], {}, { rules: 'Caster(1)' });
+    s.units[1].tokens = 1;
+    const d = early(s, []);
+    expect(d.pending[0]).toMatchObject({ t: 'dispel', player: 1, unit: 'u0' });
+    expect(() => hold(d)).toThrow();
+    rig(4);
+    const r = reduce(d, { t: 'dispel', n: 1 }, 1);
+    expect([wounds(r, 1), r.active, r.start?.unit, r.turn]).toEqual([0, null, 'u0', 0]);
+  });
+  rule('army.Bounding', 'goes together with a spell, in either order', () => {
+    const s = mage([bolt], { rules: 'Caster(2), Bounding' }), r = early(s, [1]);
+    expect(freeMoves(r, r.units[0])).toEqual(['bound']);
+    rig(1);
+    const b = reduce(reduce(r, { t: 'free', unit: 'u0', rule: 'bound' }, 0), { t: 'move', to: { x: 11, y: 10 } }, 0);
+    expect(b.start).toMatchObject({ unit: 'u0', bound: true, cast: [0] });
+    expect(freeMoves(b, b.units[0])).toEqual([]);
+    rig(1);
+    const first = reduce(reduce(s, { t: 'free', unit: 'u0', rule: 'bound' }, 0), { t: 'move', to: null }, 0);
+    expect(early(first, [1]).start).toMatchObject({ bound: true, cast: [0] });
+  });
+  rule('army.Teleport', 'after a spell a minefield it leaves still counts', () => {
+    const s = mage([bolt], { rules: 'Caster(2), Teleport' });
+    s.terrain = [slab('mines', 10, 10, 1, 1)];
+    const t = reduce(reduce(early(s, [1]), { t: 'free', unit: 'u0', rule: 'blink' }, 0), { t: 'move', to: { x: 13, y: 10 } }, 0);
+    expect(t.start).toEqual({ unit: 'u0', bound: false, blink: 'move', mines: true, cast: [0] });
+    expect(wounds(early(reduce(reduce(s, { t: 'free', unit: 'u0', rule: 'blink' }, 0), { t: 'move', to: null }, 0), [4, 1, 1]), 1)).toBe(2);
+  });
+  rule('special.Caster', 'wounds from it count for morale at the end of the activation', () => {
+    const r = early(mage([bolt], { w: [] }, { tough: 3 }), [4, 1, 1]);
+    expect(r.units[1].hurt).toBeGreaterThan(0);
+    rig(1);
+    expect(hold(r).units[1].shaken).toBe(true);
+  });
+  rule('special.Caster', 'ends the game if it kills the last enemy', () => {
+    const s = mage([bolt], {}, { tough: 1 });
+    s.units.pop();
+    expect(early(s, [4, 1, 1])).toMatchObject({ phase: 'over', winner: 0 });
   });
 });
 

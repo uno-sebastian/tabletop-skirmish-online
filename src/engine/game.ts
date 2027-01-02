@@ -17,7 +17,7 @@ import {
   applyWounds, attack, canShoot, carriers, deadlyFirst, destroy, impact, ravage, retaliate, rollWild, shooters, strikers,
 } from './combat';
 import { edge, rollBurst, score } from './challenge';
-import { COMMON_SPELLS, MAX_TOKENS, canCast, mendable, resolveSpell, spare, spellTargets, spendTokens } from './spells';
+import { COMMON_SPELLS, MAX_TOKENS, canCast, mendable, resolveSpell, spare, spellTargets, spendTokens, tried } from './spells';
 
 export class RuleError extends Error {}
 const must: (c: unknown, m: string) => asserts c = (c, m) => { if (!c) throw new RuleError(m); };
@@ -76,7 +76,7 @@ export const unitOf = (s: GameState, id: string): Unit => {
 };
 const board = (s: GameState, p?: Player) =>
   s.units.filter(u => u.status === 'board' && (p === undefined || u.owner === p));
-/** Could this unit be the next to activate, as far as its own side goes? After a free move no other unit can. */
+/** Could this unit be the next to activate, as far as its own side goes? After a free move or a spell no other unit can. */
 export const fresh = (s: GameState, u: Unit) => u.status === 'board' && !u.activated && (!s.start || s.start.unit === u.id);
 export const ready = (s: GameState, p: Player) => board(s, p).filter(u => fresh(s, u));
 /** Is this action still open to a unit, after any teleport? */
@@ -85,13 +85,17 @@ export const mayDo = (s: GameState, u: Unit, a: ActionKind) => {
   return !b || a === 'rush' || (b === 'move' && a !== 'hold');
 };
 
+/** May this unit cast now? Its activation has two moments for it: before it chooses an action, and after moving. Either way before it attacks. */
+export const mayCast = (s: GameState, u: Unit): boolean => !s.pending.length && (s.active ? s.active.unit === u.id && s.active.stage === 'cast'
+  : s.phase === 'play' && u.owner === s.turn && fresh(s, u) && !u.shaken);
+
 const BOUNDS = ['Bounding', 'Nimble'];
 /** How far a teleport goes before an Advance or a Charge, and before a Rush. */
 export const BLINK = { move: 3, rush: 6 };
 /** The free moves a unit could make now, before it activates. Not in a building: nobody slides or is put down in there. */
 export function freeMoves(s: GameState, u: Unit): ('bound' | 'blink')[] {
   if (s.phase !== 'play' || s.active || s.pending.length || u.owner !== s.turn || !fresh(s, u) || u.shaken || u.inside !== undefined || unitHas(u, 'Immobile')) return [];
-  return [...(BOUNDS.some(n => unitHas(u, n)) && !s.start ? ['bound' as const] : []), ...(unitHas(u, 'Teleport') && !s.start?.blink ? ['blink' as const] : [])];
+  return [...(BOUNDS.some(n => unitHas(u, n)) && !s.start?.bound && !s.start?.blink ? ['bound' as const] : []), ...(unitHas(u, 'Teleport') && !s.start?.blink ? ['blink' as const] : [])];
 }
 
 /** Units the current player could place right now. */
@@ -207,7 +211,7 @@ function apply(s: GameState, a: Action, by: Player) {
       const dice = BOUNDS.filter(n => unitHas(u, n)).map(() => d6(s));
       const max = dice.reduce((n, d) => n + Math.ceil(d / 2), 0) + +unitHas(u, 'Bounding');
       s.log.push({ k: 'dice', p: by, dice, text: `${u.def.name} bounds up to ${max}"` });
-      s.start = { unit: u.id, bound: true, blink: null, mines: inMines(s, u) };
+      s.start = { unit: u.id, bound: true, blink: null, mines: inMines(s, u), cast: s.start?.cast ?? [] };
       s.pending.push({ t: 'bound', player: by, unit: u.id, max });
       return;
     }
@@ -229,9 +233,10 @@ function apply(s: GameState, a: Action, by: Player) {
       return;
     }
     case 'cast': {
-      const act = s.active;
-      must(act?.stage === 'cast', 'Spells are cast after moving and before attacking');
-      const u = unitOf(s, act.unit), x = s.spells[by][a.spell];
+      const early = !s.active;
+      must(s.active || typeof a.unit === 'string', 'Choose who casts first');
+      const u = unitOf(s, s.active?.unit ?? a.unit!), x = s.spells[by][a.spell];
+      must(mayCast(s, u), 'Spells are cast before attacking, by a unit that is not Shaken');
       must(canCast(s, u, a.spell), 'That spell cannot be cast');
       const ids = Array.isArray(a.targets) ? a.targets : [], valid = spellTargets(s, u, x);
       must(ids.length > 0 && ids.length <= x.targets && new Set(ids).size === ids.length
@@ -239,14 +244,16 @@ function apply(s: GameState, a: Action, by: Player) {
       u.tokens -= x.cost;
       must(Number.isInteger(a.boost) && a.boost >= 0 && a.boost <= spare(s, u, by), 'Not enough spell tokens');
       spendTokens(s, u, by, a.boost);
-      act.cast.push(a.spell);
+      // Having cast, it is the one to activate.
+      if (early) s.start ??= { unit: u.id, bound: false, blink: null, mines: false, cast: [] };
+      tried(s, u).push(a.spell);
       if (a.boost) s.log.push({ k: 'info', p: by, text: `${a.boost} extra token${a.boost > 1 ? 's' : ''} behind ${x.name}` });
       if (spare(s, u, other(by))) {
         s.pending.push({ t: 'dispel', player: other(by), unit: u.id, spell: a.spell, targets: [...ids], boost: a.boost });
         return;
       }
       resolveSpell(s, u, x, ids.map(id => unitOf(s, id)), a.boost);
-      return castOrAttack(s);
+      return afterSpell(s);
     }
     case 'mend': {
       const act = s.active;
@@ -372,11 +379,11 @@ function activate(s: GameState, a: Extract<Action, { t: 'activate' }>, by: Playe
   must(s.phase === 'play' && !s.active, 'You cannot activate a unit now');
   must(u.owner === by && fresh(s, u), 'That unit cannot activate');
   must(mayDo(s, u, a.action), s.start?.blink === 'rush' ? 'After teleporting that far it can only Rush' : 'After teleporting it cannot Hold');
-  const mined = !!s.start?.mines;
+  const mined = !!s.start?.mines, cast = s.start?.cast ?? [];
   s.start = null;
   s.active = {
     unit: u.id, action: a.action, stage: 'cast', foe: a.action === 'charge' ? a.target : null, near: false,
-    fired: [], targets: [], melee: [], cast: [], mended: false, wild: null,
+    fired: [], targets: [], melee: [], cast, mended: false, wild: null,
   };
 
   if (u.shaken) {
@@ -442,6 +449,9 @@ function fall(s: GameState, u: Unit, height: number, near: Pt, level: number) {
   s.log.push({ k: 'dice', p: u.owner, dice, need: 4, text: `${u.def.name} falls ${height}"` });
   if (n) applyWounds(s, u, Array(n).fill(1));
 }
+
+/** A spell cast before choosing an action leads back to that choice. */
+function afterSpell(s: GameState) { if (s.active) castOrAttack(s); }
 
 /** Waits while there are spells to cast or friends to mend, then goes on to the attack. */
 function castOrAttack(s: GameState) {
@@ -647,13 +657,13 @@ function resolvePending(s: GameState, a: Action) {
     spendTokens(s, u, p.player, a.n);
     if (a.n) s.log.push({ k: 'info', p: p.player, text: `${s.names[p.player]} spends ${a.n} to resist` });
     resolveSpell(s, u, s.spells[u.owner][p.spell], p.targets.map(id => unitOf(s, id)), p.boost - a.n);
-    return castOrAttack(s);
+    return afterSpell(s);
   }
   must(a.t === 'move', p.t === 'push' ? 'Choose where to push the unit' : 'Choose where to move');
   if (a.to) {
     must(canNudge(s, u, a.to, p), 'The unit cannot go there');
     if (p.t === 'bound') { s.start!.mines ||= slidesOverMines(s, u, a.to); u.moved = true; }
-    if (p.t === 'blink') s.start = { unit: u.id, bound: !!s.start, mines: s.start?.mines ?? inMines(s, u), blink: dist(u.models[0], a.to) > BLINK.move + 1e-6 ? 'rush' : 'move' };
+    if (p.t === 'blink') s.start = { unit: u.id, bound: !!s.start?.bound, mines: !!s.start?.mines || inMines(s, u), cast: s.start?.cast ?? [], blink: dist(u.models[0], a.to) > BLINK.move + 1e-6 ? 'rush' : 'move' };
     const drop = p.t === 'push' ? dropTo(s, u, a.to) : 0;
     shift(u, a.to);
     s.log.push({ k: 'info', p: p.player, text: p.t === 'push' ? `${u.def.name} is pushed back` : `${u.def.name} ${{ skirmish: 'slips away', consolidate: 'consolidates', bound: 'moves first', blink: 'teleports' }[p.t]}` });

@@ -18,6 +18,7 @@ action, and returns the copy, or throws `RuleError` with a message fit to show t
 - Deployment alternates, unless `GameState.deployLast` names a side, as in every game against the AI. Then the other side is `arranging`: it can `deploy`
   units again and again, `reserve` or `recall` them, and ends with `deployed`. The state holds the unfinished layout, so it survives a reload.
 - Before it activates, a unit can make a `free` move (Bounding, Nimble, Teleport). `GameState.start` then says that it is the one to activate, and `mayDo` which actions are left.
+- It can also `cast` before it activates (`mayCast`). That sets `GameState.start` too, with the spells already tried in `start.cast`. They go along into `active.cast`, because each spell gets one try per activation.
 - An activation: `activate`, then `cast` or `mend` if possible, then `shoot` any number of times or a melee, then `end`.
   `active.stage` says which part it is in. Stages with nothing to do are skipped.
 - `endActivation` runs morale, then waits if a push is pending. `passTurn` hands over or ends the round.
@@ -63,7 +64,7 @@ The screens before a game keep every choice as soon as it is made: `REMEMBERED` 
 - Heartbeats find dead links in about 14 seconds. The guest retries for 90 seconds using a secret token to reclaim its seat.
 - Players watch each other through `live` messages (`src/net/live.ts`), sent straight between the browsers like everything else. They are only for show:
   `cleanLive` rebuilds each one, nothing in the game depends on them, and older versions ignore them. `GameView.share` sends the plan (unit in hand, where, which
-  action) about 15 times a second at most, and `showPlan` draws it. The route is worked out again by the watcher, never sent.
+  action, or which spell) about 15 times a second at most, and `showPlan` draws it. The route is worked out again by the watcher, never sent.
 - Messages between players are `live` messages too (`Say`). `cleanWords` limits them to one line of 200 characters without hidden ones. `GameView.say` sends what
   is typed under the battle log, and `GameView.note` pops up what comes in. Both go into the battle log (`talk`), each with the number of lines the log had then. They are never stored, and never part of the state.
 - Voice chat is `src/net/voice.ts`: one PeerJS call for each microphone, one way only. `Host` and `Guest` each have a `voice`, which the view gets as `session.voice`.
@@ -91,6 +92,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 | `table/dice.ts`, `table/throw.ts` | The dice tray. `Dice` in `throw.ts` is live physics while the dice lie or are held. `fling` then works out the whole throw at once, and gives each die an extra turn as it leaves the hand so it lands on the engine's roll. Dice thrown for the player (`simulate`) whirl about three times as much as by hand; "Throw for me" shakes them first (`shaking`, `Dice.jolt`). Physics never sees the rolled values, which is why `Dice.toss` may pick the tidiest of three goes (up to ten for big dice). `tests/rules/dice.test.ts` checks that the rolls themselves are fair |
 | `table/peep.ts` | Round windows at the edge of the page, for each die that flies out of view and for enemy units that move there (`Table.watchOut`). They look straight down, with up away from the player. `place` finds room: never over each other, the choices, the panel or the buttons. They are drawn in a corner of the table's own canvas just before the table is, and copied out |
 | `table/duel.ts` | Hits and block dice fighting it out in the tray after a block roll. Only for show: `broken` in `rolls.ts` says which dice fail |
+| `table/magic.ts` | Sparks around a Caster: a few for as long as its player thinks of a spell (`Marks.magic`), many more when it is cast (`Table.cast`). `tintOf` gives the color of a spell. With less motion or a slow device they shine in place |
 | `table/outline.ts` | Outlines around the two units in a fight, drawn with the stencil buffer |
 | `table/grip.ts` | The hand that holds the dice, in page pixels. Pure. In the tray it moves further than the pointer (`GAIN`), and the tray's edge holds it back unless it swings fast. Once the dice are out they only go back in when the hand rests over the tray (`DWELL`, `STILL`), so a swing may cross it. The throw is measured from its trail, not from the pointer |
 | `table/boarddice.ts` | The same dice thrown over the battlefield, with the same invisible walls as the tray. `Table.props()` gives them miniatures and scenery (`Scenery.props()`) to knock over. Each `Prop` sleeps until it is hit, its path is recorded in `Throw.props` with the dice, and it is put back before the throw resolves. While a miniature lies there (`Mini.stood`), `animate` leaves it alone |
@@ -211,6 +213,7 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
 
 - `cues.ts` matches the wording of log lines, like `rolls.ts`. `tests/builder/sound.test.ts` plays whole games against it. So does `feats.ts`, with `tests/builder/feats.test.ts`.
 - With dice on, a line is heard when its dice are told (`Roll.told`), never before: a sound must not give away a result. Duels make their own noise.
+- Thinking of a spell is heard (`museSound`) and seen on both screens, so that the other player can read it like a face across the table. `GameView.brewing` says who is at it, for this player and for the other one's `plan`. `incant` does the same once it is cast. The computer doesn't think of spells this way.
 - A spell has two sounds: its words (`castSound`) when it is announced, the same whether it works or not, and what it does (`cuesOf`) once its die has landed.
   With dice off, whatever has a call-out is heard along with it. Only the other lines are cut to the last few (`LINES`).
 - `GameView.drawTable` tells `speaker.setScene` what the music is for (`sceneOf` in `cues.ts`). A fight is heard at once, from its banner on, and calm returns after `LINGER`.

@@ -314,6 +314,10 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 .aside { color: var(--fog); font-size: .92rem; }
 .prompt { display: grid; gap: .6rem; align-content: start; text-align: center; } .prompt .acts { justify-content: center; } .prompt h2 { font-size: 1.6rem; } .prompt h2.p0, .prompt h2.p1 { color: var(--lit); }
 .note { font-weight: 600; } .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; } .pick { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; } .pick button { flex: 0 1 10.5rem; } .modes small, .pick small { display: block; }
+.extra button { flex: 1 1 0; min-width: 0; }
+/* However many targets there are, the button to cast stays in view. */
+.prompt .acts:has([data-act=cast]) { position: sticky; bottom: -.8rem; margin-bottom: -.8rem; padding: .4rem 0 .8rem; background: #1d222b; }
+.early { display: grid; gap: .5rem; } .early:not(:last-child) { padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
 .count button { flex: 0 1 5rem; font: 600 1.5rem/1 var(--head); }
 .pick:empty, .dock > .prompt:empty { display: none; }
 .arranging .prompt { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem 1rem; padding: .6rem .8rem; } .arranging .prompt > p:not(.note, .error) { flex: 1 0 100%; }
@@ -342,7 +346,7 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 @media (max-width: 60rem) {
   .side small { display: none; } .bar { flex-wrap: wrap; gap: .3rem; left: .4rem; right: .4rem; top: .4rem; } .round { font-size: 1rem; padding: .6rem; } .perk { position: absolute; top: 5.8rem; left: 0; max-width: calc(100% - 9rem); font-size: .85rem; padding: .4rem .6rem; } .side b { font-size: 1.2rem; min-width: 1.6rem; } .side span { font-size: .9rem; }
   .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; } .tools .sound, .tools .voice, .tools .hear, .tools .pair:has([data-act=undo]) { order: -1; flex: none; }
-  .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .modes { grid-template-columns: 1fr 1fr; } .pick button { flex-basis: calc(50% - .2rem); } .prompt h2 { font-size: 1.3rem; }
+  .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .prompt:has(.early) { max-height: 52dvh; } .modes { grid-template-columns: 1fr 1fr; } .pick button { flex-basis: calc(50% - .2rem); } .prompt h2 { font-size: 1.3rem; }
   .game { --felt-w: 100vw; --felt-h: 50dvh; } .dock:has(> .tray:not(.rest, [hidden])) { width: 100vw; bottom: 0; }
   .tray:not(.rest) { padding: .3rem 0 .2rem; border-radius: 8px 8px 0 0; } .tray:not(.rest) > :is(header, .clash) { margin: 0 .5rem; } .tray:not(.rest) .clash { max-height: calc(50dvh - 10rem); overflow: auto; }
   .arranging .prompt { padding: .5rem .6rem; gap: .4rem .6rem; }

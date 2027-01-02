@@ -449,6 +449,54 @@ test('cast a spell, and resist it', async ({ page }) => {
   clean();
 });
 
+test('cast a spell before choosing an action, with sparks that say so', async ({ page }) => {
+  const clean = strict(page);
+  // The spell fizzles, so the target lives.
+  await meet(page, { '0-0': [24, 30, 2], '0-1': [30, 30], '1-0': [24, 20], '1-1': [6, 4] }, [1], 0, 'hotseat');
+  const sparks = () => page.evaluate(() => (window as any).table.sparks.count), heard = () => page.evaluate(() => (window as any).speaker.heard.filter((s: string) => /^(muse|cast)/.test(s)));
+  const spell = page.locator('[data-act=spell]'), actions = page.locator('.modes button');
+  await tap(page, 24, 30);
+  await expect(spell).toHaveCount(1);
+  await expect(actions).toHaveCount(4);
+  // Above the actions.
+  expect((await spell.boundingBox())!.y).toBeLessThan((await actions.first().boundingBox())!.y);
+  expect(await sparks()).toBe(0);
+
+  // Thinking of it, and thinking better of it.
+  await spell.click();
+  await expect.poll(sparks).toBeGreaterThan(5);
+  expect(await heard()).toEqual(['muse.harm']);
+  await expect(page.locator('[data-act=cast]')).toHaveText('Cast, needs 4+');
+  await page.locator('.prompt').getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(sparks).toBe(0);
+  await expect(actions).toHaveCount(4);
+  // Choosing another unit or an action puts it away too.
+  await spell.click();
+  await tap(page, 30, 30);
+  await expect(page.locator('.prompt h2')).toContainText('Scrap Gang');
+  await expect(spell).toHaveCount(0);
+  await tap(page, 24, 30);
+  await expect(actions).toHaveCount(4);
+
+  await spell.click();
+  await page.locator('[data-act=cast]').click();
+  await expect(page.locator('.log')).toContainText('which fizzles');
+  expect(await page.evaluate(() => (window as any).table.sparks.bursts)).toBe(1);
+  expect(await heard()).toContain('cast.harm');
+  const s = await state(page);
+  expect([s.active, s.turn, s.start.unit]).toEqual([null, 0, '0-0']);
+  // It goes on to act, and no other unit can. It has tried its only spell, so there is none left to offer.
+  await expect(actions).toHaveCount(4);
+  await expect(spell).toHaveCount(0);
+  await tap(page, 30, 30);
+  await expect(page.locator('.prompt h2')).toContainText('Crew Boss');
+  await page.getByRole('button', { name: /^Advance/ }).click();
+  await tap(page, 24, 33);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(async () => (await state(page)).active?.stage).toBe('shoot');
+  clean();
+});
+
 test('jump between platforms', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');

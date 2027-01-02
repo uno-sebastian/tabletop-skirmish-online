@@ -123,6 +123,44 @@ test('each player sees what the other picks up, moves and thinks better of', asy
   clean();
 });
 
+test('each player sees and hears the other think of a spell, and then cast it', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  await join(guest, code);
+  await host.evaluate(() => {
+    const s = (window as any).game.state, u = s.units.find((k: any) => k.id === '1-0');
+    u.def.rules = [{ n: 'Caster', v: 1 }];
+    u.tokens = 3;
+    for (const k of s.units) if (k !== u) k.tokens = 0;
+    s.spells[1] = ['Static Lash', 'Clear Sight'].map((name, i) => ({ name, cost: 1, kind: i ? 'bless' : 'hits', range: 18, targets: 1, hits: i ? 0 : 1, rules: [], gives: i ? 'Precise' : '' }));
+  });
+  await clash(host, guest, { '0-0': [24, 20], '0-1': [40, 44], '1-0': [24, 8], '1-1': [6, 4] });
+  await expect.poll(() => guest.evaluate(() => (window as any).game.state.turn)).toBe(1);
+  await expect(guest.locator('.turn')).toBeHidden();
+  for (const p of [host, guest]) await p.evaluate(() => (window as any).table.settled());
+  const sparks = (p: Page) => p.evaluate(() => (window as any).table.sparks.count), bursts = (p: Page) => p.evaluate(() => (window as any).table.sparks.bursts);
+  const heard = (p: Page) => p.evaluate(() => (window as any).speaker.heard.filter((s: string) => /^(muse|cast)/.test(s)));
+  const at = await spot(guest, 24, 8), before = (await state(host)).seq;
+  await guest.mouse.click(at.x, at.y);
+  await guest.getByRole('button', { name: /^Static Lash/ }).click();
+  await expect.poll(() => sparks(host)).toBeGreaterThan(5);
+  await expect.poll(() => heard(host)).toEqual(['muse.harm']);
+  // Only a thought so far.
+  expect([(await state(host)).seq, await bursts(host)]).toEqual([before, 0]);
+  await guest.locator('.prompt').getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => sparks(host)).toBe(0);
+  await guest.getByRole('button', { name: /^Clear Sight/ }).click();
+  await expect.poll(() => heard(host)).toEqual(['muse.harm', 'muse.gift']);
+  await guest.locator('[data-act=pick]').first().click();
+  await guest.locator('[data-act=cast]').click();
+  await expect.poll(() => bursts(host)).toBe(1);
+  await expect.poll(() => bursts(guest)).toBe(1);
+  await expect.poll(() => heard(host)).toEqual(['muse.harm', 'muse.gift', 'cast.gift']);
+  await expect.poll(async () => (await state(host)).start).toMatchObject({ unit: '1-0', cast: [1] });
+  // The guest's unit still has to act.
+  await expect(guest.locator('.modes button')).toHaveCount(4);
+  clean();
+});
+
 test('dice thrown over the battlefield are seen and heard by the other player', async ({ browser }) => {
   const { host, guest, code, clean } = await table(browser, 'throw');
   await join(guest, code);

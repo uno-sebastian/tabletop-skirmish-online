@@ -91,6 +91,9 @@ const POWERS: [RegExp, Sound][] = [
 /** The words of a spell, before anybody knows whether it works. */
 export const castSound = (x: Spell | undefined): Sound => (x?.kind === 'bless' ? 'cast.gift' : 'cast.harm');
 
+/** Somebody is thinking of casting it. */
+export const museSound = (x: Spell): Sound => (x.kind === 'bless' ? 'muse.gift' : 'muse.harm');
+
 /**
  * What one line of the log sounds like, once its dice have landed. `attack` is the attack that it belongs to.
  * With `fought`, the dice have already fought it out in the tray, with the noise that goes with it.
