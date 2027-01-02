@@ -119,6 +119,15 @@ describe('buildings', () => {
     expect(() => go(plain)).toThrow();
     for (const into of [-1, 1, 0.5, '0', null]) expect(() => reduce(at([hab()], { p: 0, at: { x: 30, y: 26 } }), { t: 'activate', unit: 'u0', action: 'rush', to: { x: 0, y: 0 }, into: into as number }, 0)).toThrow();
   });
+  rule('house.building', 'the official AI holds to shoot from where it stands inside', () => {
+    const s = occupied({ p: 1, at: { x: 44, y: 24 } });
+    s.units[0].activated = false;
+    s.units[0].def.weapons = [weapon(24, 1)];
+    Object.assign(s, { turn: 0, active: null, pending: [], objectives: [{ x: 24, y: 24, owner: null }] });
+    const a = official.choose(s);
+    expect(a).toMatchObject({ unit: 'u0', action: 'hold' });
+    expect(reduce(s, a, 0).units[0].inside).toBe(0);
+  });
   rule('house.building', 'whoever is inside sees out on every side and is in cover', () => {
     for (const [x, y] of [[24, 34], [24, 14], [36, 24], [12, 24]]) {
       const s = occupied({ p: 1, at: { x, y } }), [u, t] = s.units, w = u.def.weapons[0];
