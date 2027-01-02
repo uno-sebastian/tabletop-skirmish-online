@@ -56,22 +56,61 @@ test('choose how hard the computer plays, which the saved game remembers', async
   clean();
 });
 
+test('the menu remembers the teams, the map and the other choices', async ({ page }) => {
+  const clean = strict(page), open = async (name: string) => { await page.goto('/'); await page.getByRole('button', { name }).click(); };
+  await open('Play the AI');
+  // Both teams are chosen at the same height.
+  const top = async (id: string) => (await page.locator(id).boundingBox())!.y;
+  expect(Math.abs(await top('#t0') - await top('#t1'))).toBeLessThan(1);
+  await page.locator('#t0').selectOption('cinder');
+  await page.locator('#t1').selectOption('meridian');
+  await page.getByLabel('Opponent').selectOption('official');
+  await page.getByLabel('Bonus when tied').check();
+  await page.getByLabel('Let me undo my moves').check();
+  await page.locator('.maps label', { hasText: 'Pilgrims' }).click();
+  await page.locator('.layouts label', { hasText: 'Spec-Ops' }).click();
+  // Kept at once, without starting a game.
+  await open('Play the AI');
+  await expect(page.locator('#t0')).toHaveValue('cinder');
+  await expect(page.locator('#t1')).toHaveValue('meridian');
+  await expect(page.getByLabel('Bonus when tied')).toBeChecked();
+  await expect(page.getByLabel('Bonus when behind')).not.toBeChecked();
+  await expect(page.getByLabel('Let me undo my moves')).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Pilgrims/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Spec-Ops/ })).toBeChecked();
+  await open('Host a game');
+  await expect(page.locator('#t0')).toHaveValue('cinder');
+  await expect(page.getByRole('radio', { name: /^Pilgrims/ })).toBeChecked();
+  // A team or a map that is gone makes way for the usual one.
+  await page.evaluate(() => { localStorage.setItem('wargame.team', 'gone'); localStorage.setItem('wargame.map', 'gone'); });
+  await open('Single device');
+  await expect(page.locator('#t0')).toHaveValue('meridian');
+  await expect(page.getByRole('radio', { name: /Random/ })).toBeChecked();
+  clean();
+});
+
 test('make the official AI harder with the challenge bonuses', async ({ page }) => {
   const clean = strict(page), saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('wargame.save.v1')!).state.challenge);
   await page.goto('/');
   await page.getByRole('button', { name: 'Play the AI' }).click();
   const extras = page.getByRole('group', { name: 'Make it harder' }), boxes = extras.getByRole('checkbox');
-  await expect(boxes).toHaveCount(3);
+  await expect(boxes).toHaveCount(4);
   for (const b of await boxes.all()) await expect(b).not.toBeChecked();
   await boxes.nth(0).check();
   await boxes.nth(1).check();
   // They are OPR's rules for its own AI, so no other opponent gets them, even when ticked.
   await page.getByLabel('Opponent').selectOption('tactical');
-  await expect(extras).toBeHidden();
+  await expect(page.getByLabel('Extra activations')).toBeHidden();
+  await expect(page.getByLabel('Let me undo my moves')).toBeVisible();
   await page.getByRole('button', { name: 'Start game' }).click();
   expect(await saved()).toBeNull();
   await page.goto('/');
   await page.getByRole('button', { name: 'Play the AI' }).click();
+  // The opponent is remembered, and so are the boxes that were ticked.
+  await expect(page.getByLabel('Opponent')).toHaveValue('tactical');
+  await page.getByLabel('Opponent').selectOption('official');
+  await expect(boxes.nth(0)).toBeChecked();
+  await expect(boxes.nth(2)).not.toBeChecked();
   for (const name of ['Extra activations', 'Bonus when tied', 'Bonus when behind']) await extras.getByLabel(name).check();
   await page.getByRole('button', { name: 'Start game' }).click();
   expect(await saved()).toEqual({ side: 1, activations: true, tied: true, losing: true, left: 0 });
@@ -975,7 +1014,7 @@ test('choose where the sides start: every map shows it, and the match begins wit
   await begin(page);
   const s = await state(page);
   expect([s.map, s.layout, s.phase, s.objectives.length]).toEqual(['city-3', 'quarters', 'deploy', 5]);
-  await expect(page.locator('.dock')).toContainText('in your coloured zone');
+  await expect(page.locator('.dock')).toContainText('in your colored zone');
   await page.reload();
   await page.getByRole('button', { name: 'Resume game' }).click();
   await page.locator('.table[data-ready]').waitFor();
@@ -1102,7 +1141,7 @@ test('choices and dice share one place, in the middle at the foot of the page', 
   clean();
 });
 
-for (const [w, h, panel] of [[1280, 800, 'open'], [1280, 800, 'shut'], [1000, 760, 'open'], [390, 844, 'shut']] as const) test(`every message and choice is at the bottom centre, ${w} wide with the battle log ${panel}`, async ({ page }) => {
+for (const [w, h, panel] of [[1280, 800, 'open'], [1280, 800, 'shut'], [1000, 760, 'open'], [390, 844, 'shut']] as const) test(`every message and choice is at the bottom center, ${w} wide with the battle log ${panel}`, async ({ page }) => {
   const clean = strict(page);
   await page.addInitScript(p => localStorage.setItem('wargame.panel', p), panel);
   await page.setViewportSize({ width: w, height: h });
@@ -1259,7 +1298,7 @@ test('each die that lands out of view gets its own small window, clear of the ot
   clean();
 });
 
-test('the enemy rolls in a grey tray, as large as the player\'s own', async ({ page }) => {
+test('the enemy rolls in a gray tray, as large as the player\'s own', async ({ page }) => {
   const clean = strict(page, 'throw');
   await page.addInitScript(() => localStorage.setItem('wargame.panel', 'shut'));
   await meet(page, { '0-0': [24, 30], '1-0': [24, 20] }, [], 0);
@@ -1379,7 +1418,7 @@ test('a unit goes into a building, is seen in there, and comes out again', async
   clean();
 });
 
-test('only storeys within reach are offered, and the choice is forgotten after leaving', async ({ page }) => {
+test('only stories within reach are offered, and the choice is forgotten after leaving', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Single device' }).click();
@@ -1464,12 +1503,12 @@ for (const mode of ['ai', 'hotseat']) test(`a unit is deployed on any floor of a
   clean();
 });
 
-test('distances can be shown in centimetres, in the menu and during a game', async ({ page }) => {
+test('distances can be shown in centimeters, in the menu and during a game', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');
   const choose = async (name: string) => { await page.locator('.either label', { hasText: name }).click(); await expect(page.getByRole('radio', { name })).toBeChecked(); await page.getByRole('button', { name: 'Close settings' }).click(); };
   await page.getByRole('button', { name: 'Change settings' }).click();
-  await choose('Centimetres');
+  await choose('Centimeters');
   await page.getByRole('button', { name: 'Single device' }).click();
   await page.getByRole('button', { name: 'Start game' }).click();
   await scene(page, { '0-0': [30, 26], '1-0': [24, 8] });

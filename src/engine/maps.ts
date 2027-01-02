@@ -220,7 +220,7 @@ export const MAPS: GameMap[] = [
   { id: 'tomb', name: 'Tomb halls', blurb: 'Dark halls and passages with narrow openings. Every corner hides something, and hardly a shot is long.', build: () => structuredClone(TOMBS) },
   { id: 'yard', name: 'Container yard', blurb: 'A freight yard on a cold moon. Open lanes run between the containers, and two tall towers in the middle watch them all.', build: () => structuredClone(YARD) },
   { id: 'quarter', name: 'Overgrown quarter', blurb: 'An old abbey quarter that the jungle took back. Broken walls and fungal woods give plenty of cover, and few long shots.', build: () => structuredClone(QUARTER) },
-  { id: 'terraces', name: 'High terraces', blurb: 'A brick town on a hillside, with roofs on up to three storeys. Climb from one to the next, or jump across the street.', build: () => structuredClone(TERRACES) },
+  { id: 'terraces', name: 'High terraces', blurb: 'A brick town on a hillside, with roofs on up to three stories. Climb from one to the next, or jump across the street.', build: () => structuredClone(TERRACES) },
   { id: 'ridge', name: 'Pine ridge', blurb: 'Dark woods and tall rocks around an alien monolith, and the chapel of those who prayed to it. Slow going, and good places to hide.', build: () => structuredClone(RIDGE) },
   { id: 'wreck', name: 'Crash site', blurb: 'A saucer came down between a chemical plant and its empty housing. Solid cover and steel platforms.', build: () => structuredClone(CRASH) },
 ];

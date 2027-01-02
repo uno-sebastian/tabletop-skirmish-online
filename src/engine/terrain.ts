@@ -42,7 +42,7 @@ export const TERRAIN_INFO: Record<Exclude<TerrainKind, 'block'> | 'container' | 
   ruin: { name: 'Ruins', text: 'Cover inside. Standing walls stop movement and line of sight. Low ones can be seen over' },
   rubble: { name: 'Rubble', text: 'Difficult ground' },
   mines: { name: 'Minefield', text: 'Dangerous ground' },
-  high: { name: 'Platform', text: 'Raised: climbing costs its height in movement. From one storey to the next, only the difference' },
+  high: { name: 'Platform', text: 'Raised: climbing costs its height in movement. From one story to the next, only the difference' },
 };
 /** What to tell players about a piece. The kind may come from another player. */
 export const infoOf = (t: Terrain) => {

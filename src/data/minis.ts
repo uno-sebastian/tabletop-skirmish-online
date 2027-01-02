@@ -9,8 +9,8 @@ export interface Mini {
 }
 export const MINIS: Record<string, Mini> = {
   praetor: { name: 'Caped officer', files: ['praetor'] },
-  enforcer: { name: 'Armoured rifleman', files: ['enforcer-1', 'enforcer-2', 'enforcer-3'], head: 1.2 },
-  exoknight: { name: 'Powered armour', files: ['exoknight'], head: 1.25 },
+  enforcer: { name: 'Armored rifleman', files: ['enforcer-1', 'enforcer-2', 'enforcer-3'], head: 1.2 },
+  exoknight: { name: 'Powered armor', files: ['exoknight'], head: 1.25 },
   peacekeeper: { name: 'Riot shield', files: ['peacekeeper'] },
   slasher: { name: 'Four-armed beast', files: ['slasher'], head: 1.04 },
   slisk: { name: 'Lizard warrior', files: ['slisk-1', 'slisk-2'], head: 1.04 },
@@ -35,7 +35,7 @@ export const MINIS: Record<string, Mini> = {
   bonesuit: { name: 'Skeleton in a spacesuit', files: ['bonesuit-1', 'bonesuit-2'] },
   arcanist: { name: 'Staff bearer', files: ['arcanist'], head: 1.24 },
   commander: { name: 'Caped trooper', files: ['commander'] },
-  blade: { name: 'Powered armour with sword', files: ['blade'], head: 1.32 },
+  blade: { name: 'Powered armor with sword', files: ['blade'], head: 1.32 },
   spacer: { name: 'Helmeted rifleman', files: ['spacer'], head: 1.29 },
   kneeler: { name: 'Kneeling trooper', files: ['kneeler'] },
   hardsuit: { name: 'Heavy suit', files: ['hardsuit'] },
@@ -48,7 +48,7 @@ export const OLD_MINIS: Record<string, string> = {
 /** Colours for the main part, legs, trim and head, and gear held away from the body. */
 export interface Paint { name: string; main: string; legs: string; trim: string; gear: string }
 export const PAINTS: Record<string, Paint> = {
-  steel: { name: 'Steel grey', main: '#8b9bb0', legs: '#4c5666', trim: '#e6dcc0', gear: '#3a3f48' },
+  steel: { name: 'Steel gray', main: '#8b9bb0', legs: '#4c5666', trim: '#e6dcc0', gear: '#3a3f48' },
   command: { name: 'Ivory and gold', main: '#e8e1cd', legs: '#6b7688', trim: '#d9a63a', gear: '#4a4438' },
   moss: { name: 'Swamp green', main: '#6f9a52', legs: '#46683d', trim: '#c9d67c', gear: '#5a4a38' },
   venom: { name: 'Violet', main: '#8a5fae', legs: '#4f3f6e', trim: '#b7e07a', gear: '#3f5a48' },

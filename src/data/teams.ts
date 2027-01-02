@@ -38,7 +38,7 @@ const priced = (t: Team): Team => ({ ...t, units: t.units.map(d => ({
 const TEAMS: Team[] = [
   {
     id: 'meridian', name: 'Meridian Wardens', builtin: true,
-    blurb: 'Armoured garrison troops. Few models, hard to shift, steady at mid range.',
+    blurb: 'Armored garrison troops. Few models, hard to shift, steady at mid range.',
     armyRule: { n: 'Steadfast' },
     units: [
       u('captain', 'Warden Captain', 1, 3, 3, 3, 'Hero, Fearless', w('Master Carbine', 24, 3, 'AP(1)'), w('Power Maul', 0, 3, 'AP(2)')),
@@ -57,7 +57,7 @@ const TEAMS: Team[] = [
       hits('Stinging Swarm', 1, 18, 3),
       gift('bless', 'Rising Mist', 2, 12, 'Evasive', 2),
       hits('Caustic Rain', 2, 18, 2, 'Blast(3)'),
-      gift('curse', 'Rotting Armour', 3, 18, 'Exposed', 2),
+      gift('curse', 'Rotting Armor', 3, 18, 'Exposed', 2),
       hits('Drowning Grasp', 3, 12, 6, 'AP(1)'),
     ],
     units: [
@@ -162,7 +162,7 @@ const TEAMS: Team[] = [
   },
   {
     id: 'verdigris', name: 'Verdigris Order', builtin: true,
-    blurb: 'Armoured knights eaten by living rust. Few guns reach far, but they keep getting up.',
+    blurb: 'Armored knights eaten by living rust. Few guns reach far, but they keep getting up.',
     armyRule: { n: 'Regeneration' },
     spells: [
       gift('bless', 'Thickening Scale', 1, 12, 'Fortified'),

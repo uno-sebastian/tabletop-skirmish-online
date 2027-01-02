@@ -35,7 +35,7 @@ describe('dice on the table', () => {
     expect(why('Bo jumps and falls')).toBe('Bo jumps');
     for (const n of ['1 unit', '3 units in a row']) expect(why(`Computer activates ${n}`)).toBe('Computer rolls for how many units it activates');
   });
-  test('every defence follows the attack it answers', () => {
+  test('every defense follows the attack it answers', () => {
     let answers = 0;
     for (const [a, b] of steps) {
       let open = false;

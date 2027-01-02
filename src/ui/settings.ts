@@ -23,8 +23,8 @@ export function openSettings(home: Element, o: { game: boolean; /** The host dec
   d.className = 'settings-box';
   d.setAttribute('aria-label', 'Settings');
   d.innerHTML = `<header><h2>Settings</h2><form method="dialog"><button class="quiet" aria-label="Close settings">×</button></form></header>
-    ${o.game ? '' : `<label>Your name<input data-set="name" maxlength="20" value="${esc(playerName())}" autocomplete="nickname"></label>${colorPicker(0, 'Your colour')}`}
-    <fieldset class="either" data-plain><legend>Measurements</legend>${([['in', 'Inches'], ['cm', 'Centimetres']] as const).map(([v, name]) => `<label><input type="radio" name="measures" data-set="measures" value="${v}" ${inForce() === v ? 'checked' : ''} ${o.guest ? 'disabled' : ''}><span>${name}</span></label>`).join('')}${o.guest ? '<p>The host chose this for the match.</p>' : ''}</fieldset>
+    ${o.game ? '' : `<label>Your name<input data-set="name" maxlength="20" value="${esc(playerName())}" autocomplete="nickname"></label>${colorPicker(0, 'Your color')}`}
+    <fieldset class="either" data-plain><legend>Measurements</legend>${([['in', 'Inches'], ['cm', 'Centimeters']] as const).map(([v, name]) => `<label><input type="radio" name="measures" data-set="measures" value="${v}" ${inForce() === v ? 'checked' : ''} ${o.guest ? 'disabled' : ''}><span>${name}</span></label>`).join('')}${o.guest ? '<p>The host chose this for the match.</p>' : ''}</fieldset>
     <section class="dice-size" data-plain><h3>Dice size <output>${sizeName(mm)}</output></h3><input type="range" aria-label="Dice size" data-set="dice" min="${DICE_MM.least}" max="${DICE_MM.most}" step="1" value="${mm}" aria-valuetext="${sizeName(mm)}">
       <div class="acts">${SIZES.map(([v, name]) => `<button type="button" data-mm="${v}" aria-pressed="${v === mm}">${name}</button>`).join('')}</div>
       <div class="sample" style="--c:${side.fill};--on:${side.ink};--mm:${mm}mm" aria-hidden="true">${face(6)}</div>

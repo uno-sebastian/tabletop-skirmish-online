@@ -23,14 +23,14 @@ npm run build      # type-check and build to dist/
 
 Nine are built in, all close to the standard 400 points. You can also build your own, or change a copy of one of these.
 
-- **Meridian Wardens**: armoured garrison troops, few and steady at mid range.
+- **Meridian Wardens**: armored garrison troops, few and steady at mid range.
 - **Mire Brood**: fast swamp predators, deadly once they reach you. Spells.
 - **Cinder Reclaimers**: salvage crews with borrowed heavy guns. Spells.
 - **Pale Canopy**: a creeping fungus and its thralls, slow to kill. Spells.
 - **Saltwind Corsairs**: raiders who shoot, then slip away. Spells.
 - **Obsidian Foundry**: walking engines and the keeper who mends them. Brutal up close.
 - **Thornmane Pack**: a horned pack that never backs down. Wild charges, weak guns. Spells.
-- **Verdigris Order**: armoured knights eaten by living rust, who keep getting up. Spells.
+- **Verdigris Order**: armored knights eaten by living rust, who keep getting up. Spells.
 - **Dawnward Vigil**: five elite sentinels, each a master of one thing.
 
 ## Maps
@@ -47,7 +47,7 @@ Choose one when you start or host a game. A rematch uses the same choice.
 - **Tomb halls**: dark passages with narrow openings, and hardly any long shots.
 - **Container yard**: open lanes between containers, steel decks and reactors, with two towers in the middle.
 - **Overgrown quarter**: ruins and fungal woods, with few long shots.
-- **High terraces**: a brick town, its houses with roofs at 2", 4" and 6". Climb from storey to storey, or jump across the street.
+- **High terraces**: a brick town, its houses with roofs at 2", 4" and 6". Climb from story to story, or jump across the street.
 - **Pine ridge**: dark woods and tall rocks around an alien monolith.
 - **Crash site**: a crashed saucer between chemical tanks, reactors, empty housing and steel platforms.
 
@@ -70,17 +70,17 @@ Units can climb on containers and platforms, shoot from them and jump between th
   deploys after that. With two players, you take turns placing one unit each.
 - First roll for the number of objectives, or pick it, unless the layout has a number of its own. That goes for matches against the AI too.
 - Towers and houses can be entered through doors and windows: click one, or drag a unit onto it. A moving unit stays on its own floor, or
-  goes to the lowest one within reach. The buttons beside it take the stairs or the ladder, and are grey when it can't get there. Next to a
+  goes to the lowest one within reach. The buttons beside it take the stairs or the ladder, and are gray when it can't get there. Next to a
   building there is one for the ladder to the roof. Move out and back within 4 seconds, and it still goes to the floor you chose.
 - Units can start the game in a building too. Drop one on a building in your deployment zone, then use the same buttons to pick its floor or the roof.
-- Distances are in inches or centimetres (1" = 2.5 cm), as you like. Online, the host's choice counts for both players.
-- "Settings", in the main menu and at the left of the table, has measurements, the size of your dice (12 mm mini to 50 mm jumbo), sound, less motion and simpler graphics. Your name and colour are there too, but only from the main menu.
+- Distances are in inches or centimeters (1" = 2.5 cm), as you like. Online, the host's choice counts for both players.
+- "Settings", in the main menu and at the left of the table, has measurements, the size of your dice (12 mm mini to 50 mm jumbo), sound, less motion and simpler graphics. Your name and color are there too, but only from the main menu.
 - Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
 - Everything makes a sound, and quiet music plays behind it. The speaker button at the top left turns it all off, and stays that way.
   The button next to it opens a slider for each kind of sound.
-- You are blue and the enemy is red, unless you pick other colours before a match. Online, both screens show the same colours. If you both pick the same one, the host's army
-  gets a greyer shade of it. If you both pick black or white, the host keeps it and the other army turns grey. You also see each other's dice size.
-- Every unit is shown with its health on its team's colour, then its name. Units of the same kind get a Greek letter, such as Skitterlings β.
+- You are blue and the enemy is red, unless you pick other colors before a match. Online, both screens show the same colors. If you both pick the same one, the host's army
+  gets a grayer shade of it. If you both pick black or white, the host keeps it and the other army turns gray. You also see each other's dice size.
+- Every unit is shown with its health on its team's color, then its name. Units of the same kind get a Greek letter, such as Skitterlings β.
 - A green check mark means that a unit has acted this round. Its miniatures go dull as well.
 - Rest the mouse on any unit, or on a button that names one, to see its weapons, special rules and spells.
   Move onto the card to look up its underlined words. On a touch screen, tap the unit.
@@ -137,8 +137,8 @@ A push to `main` is published only if all of them pass. In a fork, set **Setting
 | `src/ui/` | Menus, team editor and the game screen. |
 | `src/ui/table/` | The 3D table and dice tray (three.js, cannon-es). |
 | `src/ui/sound/` | Sound effects and music, made in the browser with Web Audio. |
-| `src/sounds/` | The few that are recordings, with their sources and licences. |
-| `src/models/` | Miniatures, buildings and plants. See [Models](#models) for sources and licences. |
+| `src/sounds/` | The few that are recordings, with their sources and licenses. |
+| `src/models/` | Miniatures, buildings and plants. See [Models](#models) for sources and licenses. |
 
 Game state is plain JSON and includes the dice seed, so every mode uses the same engine and any game can be saved.
 
@@ -151,8 +151,8 @@ so play with people you trust.
 ## Models
 
 Miniatures and most scenery are by [dutchmogul](https://www.thingiverse.com/dutchmogul/designs) (Arian Croft, Ill Gotten Games), the mines by
-gametree3d, and the containers follow a design by phrxmd. All were changed for this game. They are under Creative Commons licences that allow a free
-site with the credit in the main menu, and nothing commercial. [`src/models/README.md`](src/models/README.md) lists each model with its licence, and
+gametree3d, and the containers follow a design by phrxmd. All were changed for this game. They are under Creative Commons licenses that allow a free
+site with the credit in the main menu, and nothing commercial. [`src/models/README.md`](src/models/README.md) lists each model with its license, and
 how to add one.
 
 ## Rules coverage

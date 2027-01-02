@@ -250,7 +250,7 @@ describe('falling', () => {
     rig();
     expect(wounds(reduce(small, { t: 'move', to: { x: 10, y: 19.5 } }, 0), 1)).toBe(1);
   });
-  rule('special-move.fall', 'only as far as the next storey', () => {
+  rule('special-move.fall', 'only as far as the next story', () => {
     const s = shoot({}, { tough: 2 }, [4, 1, 1, 4], x => { x.terrain = [deck(10, 10, 2, 2, 4), deck(10, 17.75, 4, 1.5, 4), deck(10, 21.25, 4, 2, 2)]; });
     rig(6, 6);
     const r = reduce(s, { t: 'move', to: { x: 10, y: 19.9 } }, 0);

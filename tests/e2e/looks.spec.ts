@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { long, meet, scene, spot, state, strict, sweep, tap } from './helpers';
 
-test('choose colours, which swap when they clash and stay for the next game', async ({ page }) => {
+test('choose colors, which swap when they clash and stay for the next game', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Play the AI' }).click();
@@ -144,7 +144,7 @@ test('resting on a unit, or on a button for one, shows what it can do', async ({
   clean();
 });
 
-test('a unit looks the same everywhere: health on its colour, its name, and a letter for twins', async ({ page }) => {
+test('a unit looks the same everywhere: health on its color, its name, and a letter for twins', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Single device' }).click();

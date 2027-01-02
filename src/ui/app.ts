@@ -94,13 +94,13 @@ function menu() {
       ${item('teams', 'Teams', 'Browse, change and import teams')}
       ${item('build', 'Build a new team', 'Pick units, weapons and rules')}
     </section><section class="settings"><h2>Settings</h2>
-      ${item('settings', 'Change settings', 'Dice size, inches or centimetres, colour, sound and more')}
+      ${item('settings', 'Change settings', 'Dice size, inches or centimeters, color, sound and more')}
     </section></nav>
     <footer>${reports().length ? `<button class="quiet problems" data-act="problems">Problem reports (${reports().length})</button> ` : ''}Unofficial fan project, not affiliated with or endorsed by OPR Games. Get the
       <a href="https://www.onepagerules.com/games/grimdark-future-firefight" target="_blank" rel="noopener">free official rules</a>.
       <details class="credits" data-plain><summary>Miniatures and scenery by dutchmogul and others</summary>
         <p>By <a href="https://www.thingiverse.com/dutchmogul/designs" target="_blank" rel="noopener">dutchmogul</a> (Arian Croft, Ill Gotten Games) unless another maker is named. We changed them for this game:
-        bases removed, turned, scaled, simplified and coloured, and the containers rebuilt in our sizes. Our versions are shared under the same licences, for non-commercial use.</p>
+        bases removed, turned, scaled, simplified and colored, and the containers rebuilt in our sizes. Our versions are shared under the same licenses, for non-commercial use.</p>
         <ul>${SOURCES.models.filter((m, i, all) => all.findIndex(o => o.thing === m.thing) === i).map(m => `<li><a href="https://www.thingiverse.com/thing:${num(m.thing)}" target="_blank" rel="noopener">${esc(m.title)}</a>${m.maker ? ` by ${esc(m.maker)}` : ''},
           ${licence(m.license, '4.0')}${m.based ? `, based on <a href="https://www.thingiverse.com/thing:${num(m.based.thing)}" target="_blank" rel="noopener">a design by ${esc(m.based.maker)}</a>, ${licence(m.based.license, m.based.version)}` : ''}</li>`).join('')}</ul></details></footer></main>`,
   act => {
@@ -126,7 +126,23 @@ function problems() {
 
 // ---- Team picking ----
 
-const teamSelect = (id: string, label: string, chosen: string) => {
+/** What is remembered of these screens, besides the name and the colours: by the id or the name of its field. */
+const REMEMBERED: Record<string, string> = {
+  t0: 'team', t1: 'rival', foe: 'foe', undo: 'undo', map: 'map', layout: 'layout',
+  'extra-activations': 'extra.activations', 'extra-tied': 'extra.tied', 'extra-losing': 'extra.losing',
+};
+/** Keeps every choice as soon as it is made. */
+function remember(signal: AbortSignal) {
+  root.addEventListener('change', e => {
+    const f = e.target as HTMLInputElement | HTMLSelectElement, k = REMEMBERED[f.id || f.name];
+    if (k) keep(k, f.type === 'checkbox' ? ((f as HTMLInputElement).checked ? 'on' : 'off') : f.value);
+  }, { signal });
+}
+const ticked = (id: string) => (recall(REMEMBERED[id]) === 'on' ? 'checked' : '');
+
+/** Starts with the team picked last time, if it is still there and has units. */
+const teamSelect = (id: string, label: string, usual: string) => {
+  const last = recall(REMEMBERED[id]) ?? '', chosen = findTeam(last)?.units.length ? last : usual;
   const opt = (t: Team) => `<option value="${esc(t.id)}" ${t.id === chosen ? 'selected' : ''} ${t.units.length ? '' : 'disabled'}>${esc(t.name)} (${teamPoints(t)} pts)</option>`;
   const own = customTeams();
   return `<label>${label}<select id="${id}"><optgroup label="Built-in">${BUILTIN.map(opt).join('')}</optgroup>
@@ -151,8 +167,9 @@ const EXTRAS = [
   ['tied', 'Bonus when tied', 'It gets +1 to hit while you hold as many objectives as it does. Round 1 counts.'],
   ['losing', 'Bonus when behind', 'It gets +1 to hit and +1 to block while you hold more objectives.'],
 ] as const;
-const extrasHtml = () => `<fieldset class="extras"><legend>Make it harder</legend>${EXTRAS.map(([k, name, what]) =>
-  `<label class="check"><input type="checkbox" id="extra-${k}"><span><b>${name}</b><br>${what}</span></label>`).join('')}</fieldset>`;
+const extrasHtml = () => `<fieldset class="extras"><legend></legend>${EXTRAS.map(([k, name, what]) =>
+  `<label class="check extra"><input type="checkbox" id="extra-${k}" ${ticked(`extra-${k}`)}><span><b>${name}</b><br>${what}</span></label>`).join('')}
+  <label class="check"><input type="checkbox" id="undo" ${ticked('undo')}><span><b>Let me undo my moves</b><br>For learning and testing. You can also change this during the game.</span></label></fieldset>`;
 /** What was ticked, for the computer's side. Only OPR's own AI has these. */
 function pickedExtras(foe: string): Bonuses | null {
   const on = (k: string) => foe === AIS[0].id && root.querySelector<HTMLInputElement>(`#extra-${k}`)!.checked;
@@ -161,12 +178,12 @@ function pickedExtras(foe: string): Bonuses | null {
 }
 
 function setupLocal(mode: LocalMode) {
-  const ai = mode === 'ai';
+  const ai = mode === 'ai', last = findAI(recall('foe') ?? '');
   const signal = screen(page(ai ? 'Play the AI' : 'Single device', `<div class="cols">
-      <section class="p0"><h2>${ai ? 'You' : 'Player 1'}</h2>${nameField('n0', 'Name', playerName() || (ai ? 'You' : 'Player 1'))}${teamSelect('t0', 'Team', 'meridian')}${colorPicker(0, 'Colour')}</section>
-      <section class="p1"><h2>${ai ? 'Computer' : 'Player 2'}</h2>${ai ? '' : nameField('n1', 'Name', 'Player 2')}${teamSelect('t1', 'Team', 'mire')}${colorPicker(1, 'Colour')}
-        ${ai ? `<label>Opponent<select id="foe">${MENU.map(a => `<option value="${a.id}" ${a === AIS[0] ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label><p class="foe-blurb"></p>${extrasHtml()}` : ''}</section>
-    </div>${mapPicker()}${ai ? `<label class="check"><input type="checkbox" id="undo" ${recall('undo') === 'on' ? 'checked' : ''}><span><b>Let me undo my moves</b><br>For learning and testing. You can also change this during the game.</span></label>` : ''}<p class="balance"></p><div class="acts"><button class="main" data-act="start">Start game</button></div>`),
+      <section class="p0"><h2>${ai ? 'You' : 'Player 1'}</h2>${nameField('n0', 'Name', playerName() || (ai ? 'You' : 'Player 1'))}${teamSelect('t0', 'Team', 'meridian')}${colorPicker(0, 'Color')}</section>
+      <section class="p1"><h2>${ai ? 'Computer' : 'Player 2'}</h2>${ai ? `<label>Opponent<select id="foe">${MENU.map(a => `<option value="${a.id}" ${a === last ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label>` : nameField('n1', 'Name', 'Player 2')}${teamSelect('t1', 'Team', 'mire')}${colorPicker(1, 'Color')}
+        ${ai ? `<p class="foe-blurb"></p>${extrasHtml()}` : ''}</section>
+    </div>${mapPicker(recall('map'), recall('layout'))}<p class="balance"></p><div class="acts"><button class="main" data-act="start">Start game</button></div>`),
   act => {
     if (act === 'menu') return menu();
     if (act !== 'start') return;
@@ -175,19 +192,21 @@ function setupLocal(mode: LocalMode) {
     const name = field('n0').trim();
     if (name && name !== 'You' && name !== 'Player 1') setPlayerName(name);
     const foe = ai ? findAI(field('foe')) : null;
-    if (ai) keep('undo', root.querySelector<HTMLInputElement>('#undo')!.checked ? 'on' : 'off');
     const names: [string, string] = [name || 'Player 1', ai ? 'Computer' : field('n1').trim() || 'Player 2'];
     playLocal(mode, newGame([a, b], names, seed(), ai ? 1 : null, pickedMap(root), foe && pickedExtras(foe.id), true, pickedLayout(root)), [a, b], foe?.id);
   });
   wireMaps(root, signal);
   wireBriefs(signal);
+  remember(signal);
   wireColors(root, signal, null);
   const balance = () => {
     const [a, b] = ['t0', 't1'].map(i => teamPoints(findTeam(field(i))!));
     root.querySelector('.balance')!.textContent = Math.abs(a - b) > 20 ? `These teams are ${Math.abs(a - b)} points apart, so expect a lopsided game.` : '';
     if (!ai) return;
     root.querySelector('.foe-blurb')!.textContent = findAI(field('foe')).blurb;
-    root.querySelector<HTMLElement>('.extras')!.hidden = field('foe') !== AIS[0].id;
+    const official = field('foe') === AIS[0].id;
+    root.querySelectorAll<HTMLElement>('.extra').forEach(x => { x.hidden = !official; });
+    root.querySelector('.extras legend')!.textContent = official ? 'Make it harder' : 'Options';
   };
   root.addEventListener('change', balance, { signal });
   balance();
@@ -286,13 +305,13 @@ function playLocal(mode: LocalMode, state: GameState, teams = teamsOf(state), ai
 /** What this player looks like, for the other one. */
 const myLook = (): Look => ({ k: 'look', color: chosen()[0], mm: diceSize(), units: measures() });
 const PLAIN: [Look, Look] = [{ k: 'look', color: 'blue', mm: DICE_MM.normal, units: 'in' }, { k: 'look', color: 'red', mm: DICE_MM.normal, units: 'in' }];
-const SAME = '<p>If you both pick the same colour, the host\'s army gets a duller shade of it. With two black or two white armies, the other one turns grey.</p>';
+const SAME = '<p>If you both pick the same color, the host\'s army gets a duller shade of it. With two black or two white armies, the other one turns gray.</p>';
 
 const warnUnload = (e: BeforeUnloadEvent) => e.preventDefault();
 
 function host() {
   const old = loadOnline();
-  const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}${colorPicker(0, 'Your colour')}${SAME}</section></div>${mapPicker()}
+  const signal = screen(page('Host a game', `<div class="cols"><section class="p0">${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'meridian')}${colorPicker(0, 'Your color')}${SAME}</section></div>${mapPicker(recall('map'), recall('layout'))}
     ${old ? `<p>Your saved game against ${esc(old.names[1])} will be replaced once somebody joins this one. To go on with it instead, choose Resume online game in the menu.</p>` : ''}
     <div class="acts"><button class="main" data-act="open">Get a code</button></div>`),
   act => {
@@ -305,6 +324,7 @@ function host() {
   });
   wireMaps(root, signal);
   wireBriefs(signal);
+  remember(signal);
   wireColors(root, signal, 0);
 }
 
@@ -366,7 +386,7 @@ function openHost(name: string, team: Team, map: string, layout: string, saved?:
 function join(code: string) {
   const signal = screen(page('Join a game', `<div class="cols"><section class="p1">
       <label>Game code<input id="code" class="code-in" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}"></label>
-      ${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'mire')}${colorPicker(0, 'Your colour')}${SAME}</section></div>
+      ${nameField('n0', 'Your name', playerName())}${teamSelect('t0', 'Your team', 'mire')}${colorPicker(0, 'Your color')}${SAME}</section></div>
     <p class="error" role="alert"></p><div class="acts"><button class="main" data-act="go">Join</button></div>`),
   act => {
     if (act === 'menu') return menu();
@@ -378,6 +398,7 @@ function join(code: string) {
     connect(c, name, team);
   });
   wireBriefs(signal);
+  remember(signal);
   wireColors(root, signal, 1);
 }
 

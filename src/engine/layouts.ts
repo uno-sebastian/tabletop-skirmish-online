@@ -91,7 +91,7 @@ export function outOfZone(s: Pick<GameState, 'layout' | 'swapped'>, side: Player
 /** How far a point is from both zones, or less than 0 in one of them. */
 export const betweenZones = (s: Pick<GameState, 'layout' | 'swapped'>, p: Pt) => Math.min(outOfZone(s, 0, p), outOfZone(s, other(0), p));
 /** Where a layout asks players to start, for the prompts. */
-export const zoneText = (s: Pick<GameState, 'layout'>) => { const d = { standard: 12, lines: 12, far: 6 }[layoutOf(s.layout).id]; return d ? `within ${d}" of your edge` : 'in your coloured zone'; };
+export const zoneText = (s: Pick<GameState, 'layout'>) => { const d = { standard: 12, lines: 12, far: 6 }[layoutOf(s.layout).id]; return d ? `within ${d}" of your edge` : 'in your colored zone'; };
 /** Has nobody done anything yet? Some layouts start with objectives on the board, and one that has them all starts with deployment. */
 export function untouched(s: GameState): boolean {
   const { fixed, total } = layoutOf(s.layout);

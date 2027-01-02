@@ -204,7 +204,7 @@ describe('setting up', () => {
     }
     return s;
   };
-  rule('solo.objectives', 'centre of one of the squares when free', v => {
+  rule('solo.objectives', 'center of one of the squares when free', v => {
     const s = newGame([mire, cinder], ['A', 'B'], 4);
     s.terrain = [];
     const seen = new Set<string>();

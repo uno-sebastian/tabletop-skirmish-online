@@ -82,7 +82,7 @@ describe('piercing', () => {
     blocks(4 + v.ap, gun('Disintegrate'), { tough: v.tough, rules: 'Regeneration' });
     blocks(4, gun('Disintegrate'), { tough: v.tough - 1, rules: 'Regeneration' });
   });
-  rule('army.Puncture', 'armoured targets, ignores Regeneration', v => {
+  rule('army.Puncture', 'armored targets, ignores Regeneration', v => {
     blocks(v.defense + v.ap, gun('Puncture'), { d: v.defense, rules: 'Regeneration' });
     blocks(4, gun('Puncture'), { d: v.defense + 1 });
   });

@@ -2,9 +2,9 @@
 
 Every other sound is made in the browser, see `src/ui/sound/recipes.ts`.
 
-| File | From | Licence |
+| File | From | License |
 | --- | --- | --- |
-| `scream.mp3` | Take 4 (27.17 to 28.47 seconds) of [S38-01 Man eaten by alligator; screams](https://freesound.org/people/craigsmith/sounds/675810/), from the 1950s, digitised by Craig Smith for USC Cinema | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `scream.mp3` | Take 4 (27.17 to 28.47 seconds) of [S38-01 Man eaten by alligator; screams](https://freesound.org/people/craigsmith/sounds/675810/), from the 1950s, digitized by Craig Smith for USC Cinema | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 It was cut from the original with:
 

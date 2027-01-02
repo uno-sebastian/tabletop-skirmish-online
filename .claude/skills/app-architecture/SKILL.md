@@ -45,6 +45,8 @@ and redraws on `view.update()`. It never knows which mode it is in beyond `sessi
 Only the AI mode has `session.undo`. `playLocal` keeps the state before each of the player's decisions, in memory only. `GameView.rewind` shows an
 earlier state at once, without playing anything out. The toggle is `wargame.undo`. `seq` goes back too, which is safe because nobody else is connected.
 
+The screens before a game keep every choice as soon as it is made: `REMEMBERED` in `app.ts` lists the fields. The name is kept when the game starts.
+
 ## Saved games
 
 - Games on one device and against the AI are kept in `wargame.save.v1`. The latest online game is kept apart, in `wargame.online.v1`, by the host only: the guest's copy has no dice seed.

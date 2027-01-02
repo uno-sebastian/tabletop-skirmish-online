@@ -7,7 +7,7 @@ import { BOARD } from '../../src/engine/types';
 
 /** How the AIs set up on a share of the maps. Each share has a file of its own, so that they run side by side. */
 export const mapSetups = (part: number) => describe.each(MAPS.filter(m => m.id !== 'random').map(m => [m.name, m] as const).filter((_, i) => i % 3 === part))('%s', (_, m) => {
-  test.each(AIS.map(a => [a.name, a] as const))('%s sets up differently every game, and favours neither side', (_, ai) => {
+  test.each(AIS.map(a => [a.name, a] as const))('%s sets up differently every game, and favors neither side', (_, ai) => {
     const seen = new Set<string>();
     let lean = 0;
     for (let seed = 1; seed <= 60; seed++) {

@@ -54,7 +54,7 @@ describe('to hit and to block', () => {
     expect(wounds(shoot({ q: 2 }, {}, [1], s), 1)).toBe(0);
     expect(wounds(shoot({}, { d: 2 }, [4, 1], t), 1)).toBe(1);
   });
-  rule('solo.challenge.losing', 'also blocks Impact and Blast hits on neighbours', v => {
+  rule('solo.challenge.losing', 'also blocks Impact and Blast hits on neighbors', v => {
     const need = 4 - v.defense, behind = held(bonus(1, 'losing'), 0, 1);
     // Impact: one die to hit, one to block. Then the charger misses with its weapon, and may be struck back.
     const slam = (tweak?: (s: GameState) => void) => wounds(charge({ rules: 'Impact(1)', w: [weapon(0, 1)] }, {}, [2, need, 1], tweak), 1);

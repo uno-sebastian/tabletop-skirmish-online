@@ -300,7 +300,7 @@ for (const [picked, hosts, guests] of [
   [['Green', 'Violet'], 'rgb(47, 122, 58)', 'rgb(138, 59, 162)'],
   [['Blue', 'Blue'], 'rgb(73, 94, 117)', 'rgb(34, 102, 180)'],
   [['Black', 'Black'], 'rgb(18, 20, 23)', 'rgb(80, 85, 93)'],
-] as const) test(`both screens show the same colours, ${picked.join(' against ')}, and each player's own dice size`, async ({ browser }) => {
+] as const) test(`both screens show the same colors, ${picked.join(' against ')}, and each player's own dice size`, async ({ browser }) => {
   const host = await (await browser.newContext()).newPage(), guest = await (await browser.newContext()).newPage(), checks = [strict(host), strict(guest)];
   await host.addInitScript(() => localStorage.setItem('wargame.dice', localStorage.getItem('wargame.dice') ?? '50'));
   await guest.addInitScript(() => localStorage.setItem('wargame.dice', localStorage.getItem('wargame.dice') ?? '12'));
@@ -330,7 +330,7 @@ for (const [picked, hosts, guests] of [
   checks.forEach(c => c());
 });
 
-test('the host decides on inches or centimetres for both, and the guest gets their own back afterwards', async ({ browser }) => {
+test('the host decides on inches or centimeters for both, and the guest gets their own back afterwards', async ({ browser }) => {
   const { host, guest, code, clean } = await table(browser), deploy = (p: Page) => p.locator('.either'), open = (p: Page) => p.getByRole('button', { name: 'Settings', exact: true }).click();
   await guest.addInitScript(() => localStorage.setItem('wargame.measures', 'cm'));
   await join(guest, code);
@@ -342,18 +342,18 @@ test('the host decides on inches or centimetres for both, and the guest gets the
   await expect(length).toHaveText('It is 6" long');
   await open(guest);
   await expect(guest.getByRole('radio', { name: 'Inches' })).toBeChecked();
-  await expect(guest.getByRole('radio', { name: 'Centimetres' })).toBeDisabled();
+  await expect(guest.getByRole('radio', { name: 'Centimeters' })).toBeDisabled();
   await expect(deploy(guest)).toContainText('The host chose this');
   await open(host);
-  await deploy(host).locator('label', { hasText: 'Centimetres' }).click();
+  await deploy(host).locator('label', { hasText: 'Centimeters' }).click();
   await expect(length).toHaveText('It is 15 cm long');
-  await expect(guest.getByRole('radio', { name: 'Centimetres' })).toBeChecked();
+  await expect(guest.getByRole('radio', { name: 'Centimeters' })).toBeChecked();
   await deploy(host).locator('label', { hasText: 'Inches' }).click();
   await expect(length).toHaveText('It is 6" long');
   await guest.keyboard.press('Escape');
   await guest.getByRole('button', { name: 'Leave' }).click();
   await guest.getByRole('button', { name: 'Leave the match' }).click();
   await guest.getByRole('button', { name: 'Change settings' }).click();
-  await expect(guest.getByRole('radio', { name: 'Centimetres' })).toBeChecked();
+  await expect(guest.getByRole('radio', { name: 'Centimeters' })).toBeChecked();
   clean();
 });

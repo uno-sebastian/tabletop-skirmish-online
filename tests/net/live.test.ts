@@ -57,7 +57,7 @@ test('news from the other player is checked before it is shown', () => {
     { ...good, data: [1] }, { ...good, data: Array(14).fill('1') }, { ...good, n: 1e6 }, { ...good, frames: 1e9 }, { ...good, bad: [3, 0] }, { ...good, knocks: [1] }]) expect(cleanLive(x)).toBeNull();
 });
 
-test('the colour and the size of the dice are sent along, and nonsense is not', () => {
+test('the color and the size of the dice are sent along, and nonsense is not', () => {
   const look = { k: 'look', color: 'green', mm: 50, units: 'cm' };
   expect(cleanLive({ ...look, more: 1 })).toEqual(look);
   expect(cleanLive({ ...look, units: 'miles' })).toEqual({ ...look, units: 'in' });

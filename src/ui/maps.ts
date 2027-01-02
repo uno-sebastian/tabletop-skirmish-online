@@ -24,10 +24,13 @@ const soilOf = (id: string) => { const g = lookOf(id).ground; return g && (g.lef
 const option = (name: string, id: string, first: boolean, drawing: string, title: string, blurb: string) =>
   `<label><input type="radio" name="${name}" value="${id}" ${first ? 'checked' : ''}>${drawing}<span><b>${esc(title)}</b> ${esc(blurb)}</span></label>`;
 
-/** Every map, drawn with the zones of the chosen layout, and every layout. */
-export const mapPicker = () => `<fieldset class="maps" data-plain><legend>Map</legend>${MAPS.map((m, i) =>
-  option('map', m.id, !i, plan(`${m.id}${m.id.startsWith('city') ? ' city' : ''}`, `<g class="zones">${zones(LAYOUTS[0])}</g>${pieces(m)}<g class="flags"></g>`, soilOf(m.id)), m.name, m.blurb)).join('')}</fieldset>
-  <fieldset class="maps layouts" data-plain><legend>Starting zones and objectives</legend>${LAYOUTS.map((l, i) => option('layout', l.id, !i, plan('bare', zones(l) + flags(l)), l.name, l.blurb)).join('')}</fieldset>`;
+/** Every map, drawn with the zones of the chosen layout, and every layout. Starts with the given two, if they still exist. */
+export function mapPicker(map: string | null, layout: string | null) {
+  const at = mapOf(map ?? undefined), on = layoutOf(layout ?? undefined);
+  return `<fieldset class="maps" data-plain><legend>Map</legend>${MAPS.map(m =>
+  option('map', m.id, m.id === at.id, plan(`${m.id}${m.id.startsWith('city') ? ' city' : ''}`, `<g class="zones">${zones(on)}</g>${pieces(m)}<g class="flags">${flags(on)}</g>`, soilOf(m.id)), m.name, m.blurb)).join('')}</fieldset>
+  <fieldset class="maps layouts" data-plain><legend>Starting zones and objectives</legend>${LAYOUTS.map(l => option('layout', l.id, l.id === on.id, plan('bare', zones(l) + flags(l)), l.name, l.blurb)).join('')}</fieldset>`;
+}
 const picked = (root: ParentNode, name: string) => root.querySelector<HTMLInputElement>(`[name=${name}]:checked`)?.value;
 export const pickedMap = (root: ParentNode) => mapOf(picked(root, 'map')).id;
 export const pickedLayout = (root: ParentNode) => layoutOf(picked(root, 'layout')).id;

@@ -16,6 +16,7 @@ Browser version of OPR's Grimdark Future: Firefight. Static site (Vite, TypeScri
 - `src/engine/` stays pure: no DOM, no network, no `Math.random`, no clocks. All dice go through `rng.ts`.
 - Anything from another player, a file or storage is untrusted: `cleanTeam` for teams, `judgeGuest` for actions, `esc`/`num` for display.
 - Bump `STATE_VERSION` when `GameState` changes shape, or old saves and mismatched players will break.
+- Everything players read is in US spelling: color, armor, centimeters, gray.
 - Summarise OPR's rules in our own words, and don't copy their army book profiles into the repo. Built-in teams are original.
 
 ## Skills

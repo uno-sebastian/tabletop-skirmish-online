@@ -62,7 +62,7 @@ export function openEditor(el: HTMLElement, team: Team, signal: AbortSignal, ev:
       ${nums(`${i}.defense`, 'Defense', d.defense, 2, 6)}${nums(`${i}.tough`, 'Tough', d.tough, 1, LIMITS.tough)}
       ${nums(`${i}.points`, 'Points', d.points, 0, 2000)}
       ${choice(`${i}.mini`, 'Miniature', d.mini ?? '', [['', 'Any'], ...Object.entries(MINIS).map(([k, m]): [string, string] => [k, m.name])])}
-      ${choice(`${i}.paint`, 'Paint', d.paint ?? '', [['', 'Team colour'], ...Object.entries(PAINTS).map(([k, p]): [string, string] => [k, p.name])])}</div>
+      ${choice(`${i}.paint`, 'Paint', d.paint ?? '', [['', 'Team color'], ...Object.entries(PAINTS).map(([k, p]): [string, string] => [k, p.name])])}</div>
     <div class="row">${inp(`${i}.rules`, 'Special rules, separated by commas', rulesText(d.rules), 'class="wide" placeholder="Hero, Fear(1)"')}
       <button data-ed="suggest" data-i="${i}">Suggest points: <span data-sug="${i}">${price(d)}</span></button></div>
     <p class="error" data-err="${i}.rules"></p>

@@ -99,7 +99,7 @@ test('miniatures on a slide turn without a jerk, then stop one by one, each faci
   }
 });
 
-describe('player colours', () => {
+describe('player colors', () => {
   afterEach(() => vi.unstubAllGlobals());
   test('you are blue and they are red, until you choose. Both can never be the same', () => {
     const box = new Map<string, string>();

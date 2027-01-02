@@ -41,8 +41,8 @@ export function dulled(c: Color): Color {
 }
 /** Black and white have no colour to lose, so one of the two turns grey. */
 const GREYED: Partial<Record<ColorId, Color>> = {
-  white: { name: 'Light grey', fill: '#9b9c9d', lit: '#c3c5c8', ink: '#1a1e25', rim: '#a3a4a6', glow: '#b4b7bb' },
-  black: { name: 'Dark grey', fill: '#50555d', lit: '#a3a9b3', ink: '#fff', rim: '#5d636c', glow: '#7c838e' },
+  white: { name: 'Light gray', fill: '#9b9c9d', lit: '#c3c5c8', ink: '#1a1e25', rim: '#a3a4a6', glow: '#b4b7bb' },
+  black: { name: 'Dark gray', fill: '#50555d', lit: '#a3a9b3', ink: '#fff', rim: '#5d636c', glow: '#7c838e' },
 };
 /**
  * The colours of host and guest, the same on both screens. If they picked the same one, the host's army gets a duller shade of it.

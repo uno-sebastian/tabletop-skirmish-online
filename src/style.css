@@ -85,7 +85,7 @@ label { display: grid; gap: .25rem; font-size: .9rem; color: var(--fog); }
 .editor { display: grid; gap: 1rem; } .editor > * { min-width: 0; }
 .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; } .row label { flex: 1 1 6rem; min-width: 0; } .row label:has(.wide) { flex: 3 1 14rem; }
 .row label:has([data-f$=".rules"]) { flex: 2 1 11rem; }
-fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; display: grid; gap: .8rem; margin: 0; min-width: 0; } .extras[hidden] { display: none; } legend { font: 600 1.35rem/1 var(--head); padding: 0 .4rem; }
+fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; display: grid; gap: .8rem; margin: 0; min-width: 0; } .extra[hidden] { display: none; } legend { font: 600 1.35rem/1 var(--head); padding: 0 .4rem; }
 .weapon { padding-top: .7rem; border-top: 1px solid var(--line); }
 .help dl { font-size: .92rem; } .help dt { font-weight: 600; margin-top: .4rem; } .help dd { color: var(--fog); } .help summary { cursor: pointer; }
 .savebar { position: sticky; bottom: 0; background: var(--night); border-top: 1px solid var(--line); padding: .8rem 0; display: grid; gap: .5rem; }
