@@ -1,6 +1,6 @@
 ---
 name: army-builder
-description: How teams, units, weapons and points work in Tabletop Skirmish Online, including the team editor, saved and imported team files, and the nine built-in teams. Use when changing or balancing teams, adding a unit, editing the team builder, or explaining army rules.
+description: How teams, units, weapons and points work in Tabletop Skirmish Online, including the team editor, saved and imported team files, and the built-in teams. Use when changing or balancing teams, adding a unit, editing the team builder, or explaining army rules.
 ---
 
 # Teams and the army builder
@@ -45,7 +45,7 @@ costs over it. Never present our numbers as official.
 
 1. Edit `src/data/teams.ts`. Points are worked out for you. Give a new unit its own look in `LOOKS`: a test checks that no two
    kinds of unit in a team share both miniature and paint.
-2. `npm test` checks that the nine teams stay within 10 points of each other and within the limits.
+2. `npm test` checks that the built-in teams stay within 10 points of each other and within the limits.
 3. Check balance both ways, since the AIs play very differently:
    `npm run sim -- --a tactical --b tactical --games 120` and the same with `official`.
    Read "Team results". Even 100 games a team can be off by 20 wins, so confirm on another `--seed` before changing anything.
