@@ -49,6 +49,36 @@ add a model, check its licence first: some dutchmogul designs are NoDerivatives 
 | `spacer` | rifle | [New Dominion Strike Team](https://www.thingiverse.com/thing:7349110) | BY-NC-SA | 1 | 15 x 38 x 13 mm |
 | `kneeler` | far | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 20 x 26 x 15 mm |
 | `hardsuit` | siege | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 42 x 34 x 22 mm |
+| `gunslinger` | surveyor | [New Dominion: Mytho-Resistance Human Gunslinger](https://www.thingiverse.com/thing:6848621) | BY-NC-SA | 1 | 15 x 34 x 14 mm |
+| `trooper` | chart-a | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 3 | 15 x 32 x 19 mm; 20 x 37 x 15 mm; 25 x 32 x 20 mm |
+| `walker` | sextant | [Zyntari Security Robot (28mm/Heroic scale)](https://www.thingiverse.com/thing:2740841) | BY-NC-SA | 1 | 24 x 26 x 28 mm |
+| `scrapper` | mudhound | [Wasteoid Scrapper (28mm/32mm scale)](https://www.thingiverse.com/thing:3293398) | BY-NC-SA | 1 | 28 x 45 x 11 mm |
+| `mechanic` | boilerman | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 17 x 33 x 16 mm |
+| `highblood` | first-glass | [House Etryn Highblood](https://www.thingiverse.com/thing:148114) | BY-NC-SA | 1 | 31 x 40 x 29 mm |
+| `cyclops` | prism | [C-Series Cyclops Automated Militia (18mm scale)](https://www.thingiverse.com/thing:1373869) | BY-NC-SA | 1 | 31 x 32 x 14 mm |
+| `warden` | dimmer | [C-Series Cyclops Automated Militia (18mm scale)](https://www.thingiverse.com/thing:1373869) | BY-NC-SA | 1 | 32 x 46 x 15 mm |
+| `officer` | cutter | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 22 x 34 x 9 mm |
+| `drone` | moths | [Recon Drone](https://www.thingiverse.com/thing:4309146) | BY-NC-SA | 1 | 20 x 28 x 20 mm |
+| `ranger` | kite-captain | [Lost Commando (18mm scale)](https://www.thingiverse.com/thing:1348065) | BY-NC-SA | 1 | 23 x 33 x 9 mm |
+| `infantry` | reed-a reed-b | [Colonial Soldiers (18mm Scale)](https://www.thingiverse.com/thing:1423868) | BY-NC-SA | 2 | 18 x 32 x 11 mm; 16 x 31 x 22 mm |
+| `gatling` | punt | [Freespace Merc (28mm/32mm scale)](https://www.thingiverse.com/thing:3293068) | BY-NC-SA | 1 | 19 x 33 x 17 mm |
+| `lookout` | kiteflyer | [Townsfolke: Lookout (32mm scale)](https://www.thingiverse.com/thing:3627658) | BY-NC-SA | 1 | 15 x 36 x 20 mm |
+| `gothi` | lampmaster | [Gothi](https://www.thingiverse.com/thing:4250518) | BY-NC-SA | 1 | 28 x 33 x 16 mm |
+| `acolyte-1` | pupil-a pupil-b | [Cultists (28/32mm scale)](https://www.thingiverse.com/thing:3265139) | BY-NC-SA | 1 | 18 x 37 x 17 mm |
+| `acolyte-2` | pupil-a pupil-b | [Cultists (28/32mm scale)](https://www.thingiverse.com/thing:3265139) | BY-NC-SA | 1 | 19 x 37 x 20 mm |
+| `acolyte-3` | pupil-a pupil-b | [Cultists (28/32mm scale)](https://www.thingiverse.com/thing:3265139) | BY-NC-SA | 1 | 18 x 31 x 20 mm |
+| `gretel` | prefect | [Grimdark Gretel - John Blanche tribute miniature](https://www.thingiverse.com/thing:7364271) | BY-NC-SA | 1 | 26 x 43 x 9 mm |
+| `vala` | matron | [Forsaken Vala](https://www.thingiverse.com/thing:4234830) | BY-NC-SA | 1 | 25 x 35 x 18 mm |
+| `cosmolord` | high-ringer | [Cosmoknight Lord (18mm scale)](https://www.thingiverse.com/thing:1796839) | BY-NC-SA | 1 | 35 x 34 x 22 mm |
+| `cosmoknight` | toll-a toll-b | [Cosmoknight Champion (18mm scale)](https://www.thingiverse.com/thing:1794473) | BY-NC-SA | 1 | 34 x 35 x 14 mm |
+| `cosmoknight-b` | toll-a toll-b | [Questing Cosmoknight (18mm scale)](https://www.thingiverse.com/thing:1791043) | BY-NC-SA | 1 | 35 x 33 x 28 mm |
+| `kharek` | hammerer | [Kharek, Wrathful Priest (32mm scale)](https://www.thingiverse.com/thing:3236174) | BY-NC-SA | 1 | 23 x 35 x 26 mm |
+| `hardsuit-b` | censer | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 40 x 35 x 18 mm |
+| `troll` | team editor only | [New Dominion: Mytho-Resistance Troll Ronin](https://www.thingiverse.com/thing:6850882) | BY-NC-SA | 1 | 33 x 41 x 17 mm |
+| `pigman` | team editor only | [Pigman Commando (18mm scale)](https://www.thingiverse.com/thing:1320489) | BY-NC-SA | 1 | 24 x 31 x 23 mm |
+| `demonsworn` | team editor only | [Demonsworn](https://www.thingiverse.com/thing:4400095) | BY-NC-SA | 1 | 35 x 34 x 18 mm |
+| `medic` | team editor only | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 23 x 33 x 11 mm |
+| `overseer` | team editor only | [Hypersleep Saga: Colonial Vanguard](https://www.thingiverse.com/thing:6760917) | BY-NC-SA | 1 | 15 x 33 x 16 mm |
 | `ruin` | ruin | ["Bizarrchitecture" Arcane Ruins (15mm scale base set)](https://www.thingiverse.com/thing:1535920) | BY-NC | 5 | 8.1 x 4.4 x 5.7 in; 4.3 x 3.6 x 4.3 in; 7.6 x 3.9 x 4.4 in; 7.3 x 3.3 x 4.4 in; 7.6 x 1.3 x 4.3 in |
 | `hab` | tower | [Modular Hab Units](https://www.thingiverse.com/thing:7317406) | BY-NC-SA | 1 | 4.8 x 4.0 x 6.9 in |
 | `flora` | woods | [Alien Flora series 3 (any scale)](https://www.thingiverse.com/thing:3052978) | BY-NC-SA | 4 | 2.3 x 3.2 x 2.3 in; 1.6 x 1.6 x 1.6 in; 0.9 x 2.0 x 0.9 in; 1.5 x 1.9 x 1.4 in |
@@ -71,7 +101,7 @@ add a model, check its licence first: some dutchmogul designs are NoDerivatives 
 | File | What it is |
 | --- | --- |
 | `sources.json` | Page, licence, files, size and conversion settings of every model. The converter and the credits read it |
-| `scripts/models/convert.py` | STL to small OBJ: turns, slices off the base, stacks (`stack`), assembles kits (`join`), scales, centres, simplifies, measures |
+| `scripts/models/convert.py` | STL to small OBJ: turns, slices off the base, stacks (`stack`), assembles kits (`join`, and `pieces` for parts that share an STL), scales, centres, simplifies, measures |
 | `scripts/models/city.ts` | Draws the ruined city and the sarcophagus (`CITY` in `src/engine/terrain.ts`) from measurements: `npm run city`, then `npm run walls`. Our own design, so it needs no credit |
 | `scripts/models/container.py` | Builds the containers from measurements, without an STL |
 | `scripts/models/render.py` | Draws STL or OBJ files to a PNG from four sides, to check them |
@@ -82,6 +112,8 @@ add a model, check its licence first: some dutchmogul designs are NoDerivatives 
 - Geometry only: no materials, UVs or normals. The game works out colours itself (`src/ui/table/assets.ts`).
 - Minis: origin on the ground between the feet, no base (the game draws one). 6,000 triangles, 160 KB. The game enlarges them by
   toughness (`look` in `src/ui/table/figure.ts`). `head` in `src/data/minis.ts` tells the paint where the head ends when arms or weapons reach higher.
+- `highblood` floats and only its cape touches the ground, so it is centered by its upper body (`hovers`). `drone` stands on the stem of its page's flying stand.
+- The Freespace Commandos (thing 1731946) are the same sculpts as `trooper`, so they aren't used.
 - Terrain: origin in the middle of the outline. The game turns pieces by quarter turns and mirrors ruins.
 - **Ruins:** doorways are 27 mm wide so that a 25 mm base fits. `ruin-b` is only the upper storey of its building: the opening in the
   ground floor is too narrow for a group or a 50 mm base.
