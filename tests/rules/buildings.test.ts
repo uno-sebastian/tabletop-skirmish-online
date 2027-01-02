@@ -2,9 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { reduce } from '../../src/engine/game';
 import { STAIR, doorsOf, enterable, floorsOf, openingsOf } from '../../src/engine/buildings';
 import { bays, berths, chargePath, enterPath, pathTo, reach } from '../../src/engine/movement';
-import { dist, formation, levelAt, ptInside, visiblePoints } from '../../src/engine/geometry';
+import { clearRay, dist, formation, levelAt, ptInside, visiblePoints } from '../../src/engine/geometry';
 import { inCover, strikers, targetsFrom } from '../../src/engine/combat';
 import { container, heightOf, isLoft, isLow, wallsOf } from '../../src/engine/terrain';
+import { PANES } from '../../src/engine/sites';
 import { MAPS, site } from '../../src/engine/maps';
 import { tactical } from '../../src/ai/tactical';
 import { official } from '../../src/ai/official';
@@ -449,7 +450,7 @@ describe('buildings', () => {
 describe('ruined buildings', () => {
   const NAMES = ['bastion', 'works', 'hall', 'house'] as const;
   const all = NAMES.flatMap(k => [0, 1, 2, 3].map(turn => ({ k, turn, pieces: site(k, 24, 24, turn) })));
-  const open = (k: typeof NAMES[number], turn = 0) => site(k, 24, 24, turn);
+  const open = (k: typeof NAMES[number] | 'corner', turn = 0) => site(k, 24, 24, turn);
   rule('house.ruined-building', 'floors lie as high as they really do, with room for three on each', v => {
     for (const { k, turn, pieces } of all) pieces.forEach((t, i) => {
       if (!isLoft(t)) return;
@@ -479,12 +480,43 @@ describe('ruined buildings', () => {
     const path = pathTo(s, u, { x: 23, y: 23.5 }, 12)!;
     expect(path.len).toBeCloseTo(0.5 + v.first);
   });
-  rule('house.ruined-building', 'you look under a floor and through nothing but gaps in the tall walls', () => {
+  rule('house.ruined-building', 'you look under a floor, and a tall wall is in the way where it has no window', () => {
     // The long wall of a hall is at the front, the short one on the right.
     const see = (a: Pt, b: Pt) => visiblePoints(a, b, 0.5, open('hall'));
     expect(see({ x: 20, y: 24 }, { x: 24, y: 20 })).toBe(5);
-    expect(see({ x: 24, y: 28 }, { x: 24, y: 20 })).toBe(0);
+    expect(see({ x: 22, y: 28 }, { x: 22, y: 20 })).toBe(0);
     expect(see({ x: 20, y: 24.6 }, { x: 29, y: 24.6 })).toBe(5);
+  });
+  rule('house.wall-window', 'units shoot through a window in a tall wall, both ways, and whoever is behind it is in cover', v => {
+    for (const turn of [0, 1, 2, 3]) {
+      const spin = (x: number, y: number): Pt => { for (let i = 0; i < turn; i++) [x, y] = [y, -x]; return { x: 24 + x, y: 24 + y }; };
+      for (const [x, , half] of PANES.corner.slice(0, 4)) {
+        expect(half * 2).toBeGreaterThan(v.width);
+        // On both sides of the long wall, with the other wall out of the way.
+        const s = at(open('corner', turn), { p: 0, at: spin(x, 6), n: 1 }, { p: 1, at: spin(x, -4), n: 1 }), [a, b] = s.units, w = a.def.weapons[0];
+        expect(targetsFrom(s, a, a.models[0], 'hold')).toEqual(['u1']);
+        expect(targetsFrom(s, b, b.models[0], 'hold')).toEqual(['u0']);
+        expect(inCover(s, a, b, w, false)).toBe(true);
+        expect(inCover(s, b, a, w, false)).toBe(true);
+        expect(inCover({ ...s, terrain: [] }, a, b, w, false)).toBe(false);
+        // Nobody walks through it.
+        expect(pathTo(s, a, b.models[0], 10.5)).toBeNull();
+      }
+      // Between two windows there is only wall, and a slanted line has to fit through as well.
+      const c = open('corner', turn);
+      expect(clearRay(spin(0, 6), spin(0, -4), c)).toBe(false);
+      expect(clearRay(spin(0.679 - 5, 1.105 + 2), spin(0.679 + 5, 1.105 - 2), c)).toBe(false);
+    }
+  });
+  rule('house.wall-window', 'each floor has its own windows', () => {
+    // The back wall of the tall corner has windows upstairs only.
+    const t = open('bastion'), x = 24 + PANES.bastion[0][0], up = { inside: t.findIndex(k => k.art === 'bastion-top'), floor: 1 };
+    const s = at([...t, { ...slab('high', x, 10, 2, 2), h: 4 }], { p: 0, at: { x, y: 10 } });
+    expect(clearRay({ x, y: 14 }, { x, y: 27 }, s.terrain)).toBe(false);
+    expect(clearRay({ x, y: 10 }, { x, y: 27 }, s.terrain)).toBe(true);
+    expect(clearRay({ x: x + 0.85, y: 10 }, { x: x + 0.85, y: 27 }, s.terrain)).toBe(false);
+    // From inside, every side is open.
+    expect(clearRay({ x: x + 0.85, y: 22 }, { x: x + 0.85, y: 14 }, s.terrain, up)).toBe(true);
   });
   rule('house.low-wall', 'a low wall is solid and seen over, and gives cover to whoever is behind it', v => {
     const walls = wallsOf(open('bastion')[0]).filter(isLow);

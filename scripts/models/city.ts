@@ -5,7 +5,7 @@
  * (`STONE` and so on) with its lightness behind the point, and `assets.ts` paints it. After a change, run `npm run walls` too.
  */
 import { writeFileSync } from 'node:fs';
-import { LOFTS, LOW, SITES, type Site, type Wall } from '../../src/engine/sites';
+import { LOFTS, LOW, PANES, SITES, type Pane, type Site, type Wall } from '../../src/engine/sites';
 
 type V3 = [number, number, number];
 const STONE = 0, TRIM = 1, CORE = 2, BRONZE = 4, METAL = 5, LIGHT = 6, DOOR = 7, GRATE = 8;
@@ -53,7 +53,7 @@ class Model {
    * One stretch of wall, as the rules have it. Everything stays within its outline, 0.175" from its middle. Each layer ends at a depth of its own there,
    * at least 0.005" from the next, because surfaces in the same plane flicker: plates 0.1, bands 0.13, windows 0.14, ribs 0.155, doors 0.165 and more.
    */
-  wall(s: Site, [cx, cy, hw, hh, h]: Wall) {
+  wall(s: Site, [cx, cy, hw, hh, h]: Wall, panes: Pane[]) {
     const X = hw >= hh, L = 2 * Math.max(hw, hh), low = h <= LOW, tall = h > 3;
     const put = (u: number, v: number, n: number, du: number, dv: number, dn: number, kind: number, light?: number, shrink?: [number, number]) =>
       this.box(X ? [cx + u, v, cy + n] : [cx + n, v, cy + u], X ? [du, dv, dn] : [dn, dv, du], kind, { light, shrink: shrink && (X ? shrink : [shrink[1], shrink[0]]) });
@@ -77,7 +77,10 @@ class Model {
       const u = from + (i + 0.5) * w, half = Math.max(0.04, Math.min(0.5, w / 2 - 0.3)), top = crest(u), opened = new Set<number>();
       for (const y of levels) {
         const [sill, lid] = [y + 1.1, y + (tall ? 2.48 : 2.05)];
-        if (half < 0.25 || top < lid + 0.15 || (!y && tall && this.r() < 0.55)) continue;
+        if (half < 0.25 || top < lid + 0.15) continue;
+        // `PANES` says which bays have a window. This number isn't needed, but without drawing it everything after it would look different.
+        if (!y && tall) this.r();
+        if (!panes.some(p => p[3] === y && Math.abs(p[2] - half) < 0.01 && Math.hypot(p[0] - (X ? cx + u : cx), p[1] - (X ? cy : cy + u)) < 0.01)) continue;
         holes.push([u, sill, lid]); opened.add(y);
         for (const k of [-1, 1]) put(u + k * (half + 0.03), (sill + lid) / 2, 0, 0.09, lid - sill + 0.16, 0.28, BRONZE);
         put(u, sill - 0.04, 0, 2 * half + 0.2, 0.1, 0.335, BRONZE); put(u, lid + 0.04, 0, 2 * half + 0.2, 0.1, 0.295, BRONZE);
@@ -160,7 +163,7 @@ class Model {
 
 for (const [i, [name, s]] of Object.entries(SITES).entries()) {
   const m = new Model(11 + i * 18, [s.hw, s.hh]);
-  for (const w of s.walls) if (Math.min(w[2], w[3]) < 0.3) m.wall(s, w);
+  for (const w of s.walls) if (Math.min(w[2], w[3]) < 0.3) m.wall(s, w, PANES[name] ?? []);
   for (const d of s.doors) m.doorway(s, d);
   // Stones at the foot of the walls, where nobody stumbles over them.
   for (const [x, y, hw, hh] of s.walls) if (Math.min(hw, hh) < 0.3) for (let k = 0; k < 4; k++) {

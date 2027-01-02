@@ -167,6 +167,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Which floor a move goes to is up to `ui/game.ts`: `storeyFor` picks it, `changeStorey` is what the buttons beside the unit do, and `climbs` lists those buttons.
   While deploying, `settle` and `restorey` do the same without a route. In an army that is being arranged each step is played at once, so the buttons belong to the unit put down last (`placed`).
 - The game counts in inches everywhere. `ui/measures.ts` rewrites lengths on the page to centimetres for players who want that (online, `followHost` makes the host's choice count), so just write `6"` or `6 inches`.
+- The windows in the walls of the cities are in `PANES` (`engine/sites.ts`). `npm run city` cuts exactly these into the models, and `clearRay` looks through them.
 - The walls of ruins come from the models: `npm run walls` writes `engine/walls.ts`, and `wallsOf(piece)` places them. They are never stored in
   the state. Use `solids(terrain)` for everything that can't be walked through.
 - A miniature can have several poses (`files` in `data/minis.ts`). A model's place in its unit decides which one it gets. Losses come off the end, so nobody changes pose.
