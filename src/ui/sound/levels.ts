@@ -1,14 +1,18 @@
+import type { Scene } from './music';
 import type { Sound } from './recipes';
 
 /**
  * One slider for a kind of sound, in the settings. `has` says which sounds it is for, and `sample` is played to try it out.
  * `base` is how loud the group really is when its slider says 100%, set by ear. Without one it is 1.
+ * `music` is the kind of music it is for instead, and then a few bars of that are played.
  * `top` is how far its slider goes, if not as far as the others.
  */
-export interface Group { id: string; name: string; has: RegExp; base?: number; top?: number; sample: Sound | null }
+export interface Group { id: string; name: string; has: RegExp; base?: number; top?: number; music?: Scene; sample: Sound | null }
 export const GROUPS: Group[] = [
   { id: 'all', name: 'Everything', has: /^$/, sample: 'thonk.wood' },
-  { id: 'music', name: 'Music', has: /^$/, sample: null },
+  { id: 'music', name: 'Background music', has: /^$/, music: 'calm', sample: null },
+  { id: 'shooting', name: 'Shooting music', has: /^$/, music: 'ranged', sample: null },
+  { id: 'melee', name: 'Melee music', has: /^$/, music: 'melee', sample: null },
   // Browsers play a voice at full volume at most.
   { id: 'voice', name: 'Voice chat', has: /^$/, top: 1, sample: null },
   { id: 'dice', name: 'Dice throws', has: /^die\./, base: 0.85, sample: 'die.felt' },
@@ -30,11 +34,11 @@ export const GROUPS: Group[] = [
   { id: 'whoosh', name: 'Banners', has: /^whoosh\./, base: 0.55, sample: 'whoosh.melee' },
   { id: 'wreck', name: 'Models destroyed', has: /^(wreck\.|scream$)/, base: 0.6, sample: 'wreck.cut' },
   { id: 'jingle', name: 'Triumph and loss', has: /^(triumph|loss)$/, base: 0.65, sample: 'triumph' },
-  { id: 'turn', name: 'Your turn', has: /^turn$/, sample: 'turn' },
+  { id: 'turn', name: 'Your turn', has: /^turn$/, base: 0.55, sample: 'turn' },
   { id: 'ready', name: 'Your dice to roll', has: /^ready$/, sample: 'ready' },
   { id: 'note', name: 'Messages', has: /^note$/, sample: 'note' },
   { id: 'hum', name: 'AI thinking', has: /^hum$/, base: 1.2, sample: 'hum' },
-  { id: 'cry', name: 'AI calling out', has: /^cry\./, base: 1.2, sample: 'cry.move.0' },
+  { id: 'cry', name: 'AI calling out', has: /^cry\./, base: 0.54, sample: 'cry.move.0' },
 ];
 const find = (s: Sound) => GROUPS.find(g => g.has.test(s));
 export const groupOf = (s: Sound) => find(s)?.id ?? 'all';
@@ -50,5 +54,13 @@ export function readLevels(text: string | null): Map<string, number> {
     const o = JSON.parse(text ?? '{}');
     for (const g of GROUPS) if (Object.hasOwn(o, g.id) && Number.isFinite(o[g.id])) out.set(g.id, Math.max(0, Math.min(topOf(g), o[g.id])));
   } catch { /* As if nothing was saved. */ }
+  return out;
+}
+
+/** Levels from before `turn` and `cry` got quieter and fights got their own music. Everything stays as loud as the player had set it. */
+export function oldLevels(text: string | null): Map<string, number> {
+  const out = readLevels(text), music = out.get('music');
+  for (const [id, by] of [['turn', 0.55], ['cry', 0.45]] as const) if (out.has(id)) out.set(id, Math.min(TOP, Math.round((out.get(id)! / by) * 20) / 20));
+  if (music !== undefined) for (const id of ['shooting', 'melee']) out.set(id, music);
   return out;
 }

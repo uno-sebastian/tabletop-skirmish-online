@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { autoplay, begin, drag, fling, long, markers, meet, scene, spot, state, stays, strict, sweep, tap, twice } from './helpers';
+import { autoplay, begin, drag, fling, hold, long, markers, meet, scene, spot, state, stays, strict, sweep, tap, twice } from './helpers';
 
 for (const foe of ['official', 'tactical']) test(`beat or lose to the ${foe} AI, resuming halfway`, async ({ page }) => {
   // The AI takes its time to think, each turn of the match.
@@ -352,7 +352,7 @@ test('throw the dice by hand, without giving away the result', async ({ page }) 
   await page.getByRole('button', { name: 'Start game' }).click();
   await scene(page, { '0-0': [24, 30], '1-0': [24, 14] });
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await page.locator('[data-act=fire]').click();
   const tray = page.locator('.tray');
   await expect(tray).toContainText('Master Carbine at Brood Matriarch');
@@ -402,7 +402,7 @@ test('players always throw their own dice, whatever was chosen before', async ({
   await expect(page.locator('.tools')).toContainText('Measure');
   await expect(page.locator('.tools')).not.toContainText('Dice');
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await page.locator('[data-act=fire]').click();
   const tray = page.locator('.tray');
   await expect(tray).toHaveClass(/hand/);
@@ -420,7 +420,7 @@ test('cast a spell, and resist it', async ({ page }) => {
   await page.getByRole('button', { name: 'Start game' }).click();
   await scene(page, { '0-0': [24, 30, 2], '1-0': [24, 20, 3] }, [], 1);
   await tap(page, 24, 20);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   const dots = (p: number) => page.locator(`.tag.p${p} .orbs s:not(.none)`);
   await expect(dots(0)).toHaveCount(2);
   await expect(dots(1)).toHaveCount(3);
@@ -487,11 +487,11 @@ test('a unit moves or teleports first, and then does the rest of its turn', asyn
   await tap(page, 24, 20);
   await expect(act(/^Teleport first/)).toHaveCount(0);
   await tap(page, 10, 23);
-  await act(/^Hold/).click();
+  await hold(page);
   await expect.poll(async () => (await state(page)).turn).toBe(1);
 
   await tap(page, 24, 44);
-  await act(/^Hold/).click();
+  await hold(page);
   await expect.poll(async () => (await state(page)).turn).toBe(0);
   await tap(page, 24, 20);
   await act(/^Teleport first/).click();
@@ -643,7 +643,7 @@ test('throw dice past the edge of the table, which keeps them, and block with th
   const eye = () => page.evaluate(() => (window as any).table.camera.position.toArray().map(Math.round));
   const seat = await eye();
   await tap(page, 5, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await page.locator('[data-act=fire]').click();
   await expect(page.locator('.banner')).toContainText('Brood Matriarch');
   // The camera is in place before the banner, with both units clear of where the tray will be.
@@ -862,7 +862,7 @@ test('dice out on the battlefield can be flicked across the tray, and go back in
   await bare(page);
   await scene(page, { '0-0': [24, 30], '1-0': [24, 16] });
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await page.locator('[data-act=fire]').click();
   const tray = page.locator('.tray');
   await expect(tray).toHaveClass(/hand/);
@@ -1078,7 +1078,7 @@ test('pointing at a spell explains the spell, not its tokens', async ({ page }) 
   const clean = strict(page);
   await meet(page, { '0-0': [40, 44], '1-0': [24, 20, 3], '0-1': [24, 30] }, [], 1, 'hotseat');
   await tap(page, 24, 20);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   const spell = page.locator('[data-act=spell]').first(), name = await page.evaluate(() => (window as any).game.state.spells[1][0].name);
   await spell.locator('small').hover();
   await expect(page.locator('.peek')).toContainText(name);
@@ -1139,7 +1139,7 @@ test('choices and dice share one place, in the middle at the foot of the page', 
   const at = await middle('.prompt');
   expect(at[0]).toBe(640);
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   expect(await middle('.prompt')).toEqual(at);
   // Still the same turn, so nobody is called to the table.
   await expect(page.locator('.turn')).toBeHidden();
@@ -1607,5 +1607,31 @@ test('a unit that is too wide for a gap goes through it one by one', async ({ pa
   for (let i = 0; i < 4; i++) { await shot(`gap-walk-${i}`); if (process.env.SHOTS) await page.waitForTimeout(350); }
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect.poll(async () => (await state(page)).units[0].models.every((m: any) => m.y < 21.5)).toBe(true);
+  clean();
+});
+
+test('Hold has to be confirmed, like every other action', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [24, 30], '1-0': [24, 14] }, [], 0, 'hotseat');
+  const button = page.getByRole('button', { name: /^Hold/ }), stage = async () => (await state(page)).active?.stage ?? null;
+  await tap(page, 24, 30);
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.prompt .note')).toHaveText('Hold here, then shoot');
+  expect(await stage()).toBeNull();
+  // A click on the unit isn't a second click on a spot for it to go to.
+  await tap(page, 24, 30);
+  expect(await stage()).toBeNull();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await button.click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  // Another action takes its place, and the other way round.
+  await button.click();
+  await page.getByRole('button', { name: /^Advance/ }).click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0);
+  await hold(page);
+  await expect.poll(stage).toBe('shoot');
   clean();
 });

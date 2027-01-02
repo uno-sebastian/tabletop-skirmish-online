@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { long, state, strict, tap } from './helpers';
+import { hold, long, state, strict, tap } from './helpers';
 
 /** A match against the AI in round `round`, with one unit a side at these spots. */
 async function duel(page: Page, me: [number, number], foe: [number, number], round = 1) {
@@ -77,7 +77,7 @@ for (const dice of ['off', 'auto'] as const) test(`take back a shot that won the
   });
   await duel(page, [24, 30], [24, 16]);
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await page.locator('[data-act=fire]').first().click();
   const end = page.locator('.finale');
   // The slide for the loss can be clicked away.
