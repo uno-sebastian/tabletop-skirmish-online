@@ -176,8 +176,8 @@ const APART = 3.4, FLAGS = 9;
 
 /** The signs above enemies that can be charged or shot. */
 export const MARK = {
-  melee: '<span class="mark melee"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l11 12M20 3L9 15M12 18l6-6M12 18l-6-6M17 16l4 4M7 16l-4 4"/></svg></span>',
-  ranged: '<span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v7M12 16v7M1 12h7M16 12h7"/></svg></span>',
+  melee: '<span class="mark melee" data-hint="Could be charged instead" data-more="Your unit can reach it with a charge from where it started" role="img" aria-label="Could be charged instead"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l11 12M20 3L9 15M12 18l6-6M12 18l-6-6M17 16l4 4M7 16l-4 4"/></svg></span>',
+  ranged: '<span class="mark" data-hint="Could be shot from there" data-more="Your unit has a weapon that can hit it from where it stands, or would stand after this move" role="img" aria-label="Could be shot from there"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 1v7M12 16v7M1 12h7M16 12h7"/></svg></span>',
 };
 export const TICK = '<svg class="tick" data-hint="Turn done" data-more="Has acted this round" viewBox="0 0 24 24" role="img" aria-label="Has acted this round"><path d="M4 13l5 5L20 6"/></svg>';
 const RING: Record<Ring, string> = { sel: '#ffcf5c', can: '#fff4cf', hit: '#ff5a3c', look: '#9fd8ee' };
@@ -817,10 +817,10 @@ export class Table {
     this.ev.hover(this.groundAt(), m?.unit ?? null, e.clientX, e.clientY);
   }
 
-  /** The part of a unit's label at this point of the page that can be explained. Labels let the pointer through to the table, so they have to be looked up. */
+  /** The part of a unit's label, or of the signs above it, at this point of the page that can be explained. Labels let the pointer through to the table, so they have to be looked up. */
   partAt(x: number, y: number): HTMLElement | null {
     const over = (e: Element) => { const r = e.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
-    for (const el of this.tags.values()) if (el.style.visibility !== 'hidden' && over(el)) {
+    for (const el of [...this.badges.values(), ...this.tags.values()]) if (el.style.visibility !== 'hidden' && over(el)) {
       const part = [...el.querySelectorAll<HTMLElement>('[data-hint]')].find(over);
       if (part) return part;
     }

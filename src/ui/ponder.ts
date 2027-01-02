@@ -11,7 +11,7 @@ export interface Cry { mood: Mood; words: string; sound: Sound }
 /** What is written is also what the voice says. */
 const CRIES: Record<Mood, Cry[]> = {
   move: [{ mood: 'move', words: 'Ah-ha!', sound: 'cry.move.0' }, { mood: 'move', words: 'Oho!', sound: 'cry.move.1' }],
-  attack: [{ mood: 'attack', words: 'Grrr!', sound: 'cry.attack.0' }, { mood: 'attack', words: 'Hmph!', sound: 'cry.attack.1' }],
+  attack: [{ mood: 'attack', words: 'Grrrrr!', sound: 'cry.attack.0' }, { mood: 'attack', words: 'Hmph!', sound: 'cry.attack.1' }],
 };
 export const cryFor = (mood: Mood): Cry => CRIES[mood][Math.random() < 0.65 ? 0 : 1];
 

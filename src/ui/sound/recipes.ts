@@ -396,7 +396,7 @@ export const RECIPES: Record<Sound, Recipe> = {
   // "Ah-ha!" and "Oho!": a short one, then a longer one that jumps up.
   'cry.move.0': cry(p => [{ at: 0, dur: 0.15, f: [p, p * 1.06], v: 'ah', g: 0.75 }, { at: 0.19, dur: 0.42, f: [p * 1.4, p * 1.75, p * 1.3], v: 'ah', h: true }]),
   'cry.move.1': cry(p => [{ at: 0, dur: 0.15, f: [p, p * 1.05], v: 'oh', g: 0.75 }, { at: 0.19, dur: 0.46, f: [p * 1.6, p * 1.5, p], v: 'oh', h: true }]),
-  // "Grrr!" and "Hmph!", both with the mouth shut.
+  // "Grrrrr!" and "Hmph!", both with the mouth shut.
   'cry.attack.0': (k, v) => growl(k, k.vary((v.pitch ?? 150) * 0.62, 0.04), 0.85, 27),
   'cry.attack.1': (k, v) => {
     growl(k, k.vary((v.pitch ?? 150) * 0.95, 0.04), 0.3, 34);

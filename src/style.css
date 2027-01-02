@@ -172,7 +172,7 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .peek.wide { width: min(46rem, 100vw - 1rem); columns: 2; column-gap: 0; } .peek.wide > * { break-inside: avoid; }
 .peek .spells { border-top: 1px solid var(--line); padding-top: .45rem; }
 
-/* The computer thinks. The doodle pops up from behind the words. */
+/* The computer thinks. The doodle pops up from behind the words, which have to be wide enough to hide where it ends. */
 .dock > .ponder { position: absolute; bottom: 100%; left: 50%; translate: -50% 0; pointer-events: none; display: grid; justify-items: center; } .dock > .ponder[hidden] { display: none; } .dock > .cry { bottom: calc(100% + .5rem); }
 .ponder p { position: relative; background: #1d222bf7; border: 1px solid var(--line); border-radius: 6px; padding: .4rem 1rem; font: 600 1.25rem/1.2 var(--head); color: var(--pale); white-space: nowrap; }
 .dots i { font-style: normal; animation: blink 1.2s infinite; } .dots i:nth-of-type(2) { animation-delay: .2s; } .dots i:nth-of-type(3) { animation-delay: .4s; }
@@ -182,7 +182,7 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 @keyframes scratch { 0%, 100% { transform: none; } 18%, 58% { transform: translateY(-5px) rotate(9deg); } 38%, 78% { transform: translateY(-3px) rotate(3deg); } }
 @keyframes blink { 0%, 60%, 100% { opacity: 1; } 30% { opacity: .15; } }
 /* It calls out as it acts. */
-.cry .doodle svg { translate: 0 0; transform-origin: 50% 100%; animation: spring .4s cubic-bezier(.2, 1.7, .4, 1) both; } .cry p { font-size: 1.7rem; animation: spring .25s both; }
+.cry .doodle svg { translate: 0 0; transform-origin: 50% 100%; animation: spring .4s cubic-bezier(.2, 1.7, .4, 1) both; } .cry p { min-width: 3.5em; text-align: center; font-size: 1.7rem; animation: spring .25s both; }
 .cry.move p { color: var(--go); border-color: var(--go); } .cry.attack p { color: var(--red-lit); border-color: var(--red-lit); }
 .cry.attack .doodle { animation: rattle .09s .15s 5 alternate; }
 @keyframes spring { from { transform: scale(.8, .55); } } @keyframes rattle { from { transform: translateX(-3px); } to { transform: translateX(3px); } }

@@ -772,6 +772,12 @@ test('choosing a unit shows who it could shoot from where it stands', async ({ p
   await expect(page.locator('.badge')).toHaveAttribute('data-kind', /ranged/);
   expect((await rings())[0]).toEqual([24, 30]);
   await page.screenshot({ path: 'test-results/reach.png' });
+  // Each sign says what it means when the pointer is on it.
+  for (const [mark, says] of [['.mark:not(.melee)', /^Could be shot from there Your unit has/], ['.mark.melee', /^Could be charged instead Your unit can/]] as const) {
+    const m = (await page.locator(`.badge ${mark}`).boundingBox())!;
+    await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+    await expect(page.locator('.tip')).toHaveText(says);
+  }
   // A charge or a rush means no shooting.
   await page.getByRole('button', { name: /^Rush/ }).click();
   await expect(page.locator('.badge[data-kind*=ranged]')).toHaveCount(0);
