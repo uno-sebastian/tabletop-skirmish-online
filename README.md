@@ -76,7 +76,7 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - Distances are in inches or centimeters (1" = 2.5 cm), as you like. Online, the host's choice counts for both players.
 - "Settings", in the main menu and at the left of the table, has measurements, the size of your dice (12 mm mini to 50 mm jumbo), sound, less motion and simpler graphics. Your name and color are there too, but only from the main menu.
 - Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
-- Everything makes a sound, and quiet music plays behind it. The speaker button at the top left turns it all off, and stays that way.
+- Everything makes a sound, and quiet music plays behind it. It picks up a beat when units shoot, and turns dark and heavy in melee. The speaker button at the top left turns it all off, and stays that way.
   "Sound levels" in the settings has a slider for each kind of sound.
 - You are blue and the enemy is red, unless you pick other colors before a match. Online, both screens show the same colors. If you both pick the same one, the host's army
   gets a grayer shade of it. If you both pick black or white, the host keeps it and the other army turns gray. You also see each other's dice size.
