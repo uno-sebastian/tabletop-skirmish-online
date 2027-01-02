@@ -10,11 +10,12 @@ import { levelAt, ptInside } from '../../engine/geometry';
 import { num } from '../dom';
 import type { Look } from '../looks';
 import type { Prop, Solid } from './throw';
+import { restOn, type Rest } from './lay';
 import { tops } from './tops';
 import { MINES, PAINTED, PLANTS, ROCKS, boxOf, containerOf, heightMap, sceneryGeometry } from './assets';
 
-/** Thickness of the clear plastic that mines stand on. */
-const PLATE = 0.12;
+/** Thickness of the clear plastic that mines stand on, and of the base of a wood. */
+const PLATE = 0.12, MOSS = 0.03;
 /** Height of the floor in a building, of its doors, and of what is left of its walls when somebody is inside. */
 export const FLOOR = 0.12;
 const DOOR = 1.5, CUT = 1.3;
@@ -100,6 +101,8 @@ export class Scenery {
   };
 
   private things: Movable[] | null = null;
+  /** The stones and mines of each piece, to stand on. */
+  private loose = new Map<Terrain, (Item & { file: string; reach: number })[]>();
   /** The buildings that are open, and the ghost of the part that was lifted off. */
   private lids = new Map<number, { lid: Group; height: number }>();
   private sliced = new Map<Material, Map<number, { low: Material; high: Material }>>();
@@ -119,6 +122,7 @@ export class Scenery {
   build() {
     this.clear();
     this.lids.clear();
+    this.loose.clear();
     this.things = null;
     for (const t of this.pieces) {
       const g = new Group();
@@ -400,7 +404,7 @@ export class Scenery {
     g.add(spin);
   }
 
-  private pad(g: Group, m: Material, r: number, y = 0.03) {
+  private pad(g: Group, m: Material, r: number, y = MOSS) {
     const o = new Mesh(this.geos.disc, m);
     o.scale.set(r, 1, r);
     o.position.y = y;
@@ -418,6 +422,11 @@ export class Scenery {
       if (own.length) g.add(many(geo!, PAINTED, own));
     });
     return true;
+  }
+
+  /** Remembers where these lie, so that miniatures can stand on them. */
+  private strew(t: Terrain, files: string[], items: (Item & { kind: number })[]) {
+    this.loose.set(t, items.flatMap(i => { const b = boxOf(files[i.kind]); return b ? [{ ...i, file: files[i.kind], reach: Math.hypot(Math.max(-b.min.x, b.max.x), Math.max(-b.min.z, b.max.z)) * i.size[0] }] : []; }));
   }
 
   private pines(g: Group, w: number, r: () => number): boolean {
@@ -472,7 +481,7 @@ export class Scenery {
       const kind = Math.floor(r() * 4), s = 0.45 + r() * 0.55;
       return { kind, at: [(r() * 2 - 1) * Math.max(0, w - 0.78 * s), 0, (r() * 2 - 1) * Math.max(0, d - 0.78 * s)], size: [s, s * 0.8, s], turn: [0, r() * 6.28, 0], color: shadeOf(this.stone('#968c7b'), (r() - 0.5) * 0.16) } satisfies Item & { kind: number };
     });
-    if (this.scatter(g, ROCKS, rocks)) return;
+    if (this.scatter(g, ROCKS, rocks)) { this.strew(t, ROCKS, rocks); return; }
     g.add(many(this.geos.rock, this.mats.stone, Array.from({ length: Math.min(160, Math.round(w * d * 7 * k)) }, (): Item => {
       const s = 0.2 + r() ** 3 * 0.75;
       return {
@@ -498,6 +507,7 @@ export class Scenery {
     edge.userData.flat = true;
     g.add(edge);
     const real = this.scatter(g, MINES, mines);
+    if (real) this.strew(t, MINES, mines);
     if (!real) g.add(many(this.geos.mine, this.mats.metal, mines.map(m => ({ ...m, size: [0.6, 0.16, 0.6] }))));
     g.add(many(this.geos.mine, this.mats.button, mines.map(m => ({ at: [m.at[0], PLATE - 0.02 + (real ? boxOf(MINES[m.kind])!.max.y * 1.25 : 0.16), m.at[2]], size: [0.16, 0.06, 0.16] }))));
   }
@@ -536,6 +546,36 @@ export class Scenery {
     for (const t of this.pieces) if (t.kind === 'ruin') for (let i = 0; i < 9; i++)
       h = Math.max(h, this.floor(i ? { x: p.x + Math.cos(i * 0.785) * r * 0.8, y: p.y + Math.sin(i * 0.785) * r * 0.8 } : p, t));
     return num(h);
+  }
+  /** Height of whatever low thing lies at a point: a stone, a mine, its plate, the base of a wood or the floor of a ruin. */
+  private low(p: Pt): number {
+    let h = 0;
+    for (const t of this.pieces) {
+      if (t.kind === 'ruin') h = Math.max(h, this.floor(p, t));
+      else if (t.kind === 'woods') { if (ptInside(p, t)) h = Math.max(h, MOSS); }
+      else if (t.kind === 'mines' || t.kind === 'rubble') {
+        if (t.kind === 'mines' && ptInside(p, t)) h = Math.max(h, PLATE);
+        for (const i of this.loose.get(t) ?? []) {
+          const dx = p.x - t.x - i.at[0], dz = p.y - t.y - i.at[2];
+          if (dx * dx + dz * dz > i.reach * i.reach) continue;
+          const m = heightMap(i.file);
+          if (!m) continue;
+          // Back to the coordinates of the model, which was turned after it was scaled.
+          const a = i.turn?.[1] ?? 0, c = Math.round(((dx * Math.cos(a) - dz * Math.sin(a)) / i.size[0] - m.x0) / 0.1), r = Math.round(((dx * Math.sin(a) + dz * Math.cos(a)) / i.size[2] - m.z0) / 0.1);
+          if (c >= 0 && r >= 0 && c < m.w && r < m.d) h = Math.max(h, i.at[1] + m.h[r * m.w + c] * i.size[1]);
+        }
+      }
+    }
+    return num(h);
+  }
+  /**
+   * How a base lies once it has been put down, as on a real table: on the stones and plates below it, tilted a little if it is only half
+   * on them. Until then everything passes over them as if they weren't there, see `stand`. `also` is the height of anything else that lies there.
+   */
+  rest(p: Pt, r: number, inside?: number | null, floor = 0, also: (p: Pt) => number = () => 0, lean?: number): Rest {
+    if (this.within(p, inside)) return { h: FLOOR + heightOf(this.pieces[inside!], floor), ax: 0, ay: 0 };
+    const level = num(levelAt(p, this.pieces));
+    return restOn(p, r, level > 0 ? q => Math.max(level, also(q)) : q => Math.max(this.low(q), also(q)), lean);
   }
   /** How high something must be lifted to pass over a point without hitting anything. */
   clearance(p: Pt): number {

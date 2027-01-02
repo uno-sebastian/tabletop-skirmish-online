@@ -398,10 +398,15 @@ function passTurn(s: GameState, p: Player) {
   rollBurst(s, theirs || mine, theirs ? mine : 0);
 }
 
+/** How close to an objective a unit has to be to seize or contest it, in inches. */
+const SEIZE = 3;
+export const inRange = (u: Unit, o: Pt) => gapTo(u, o) <= SEIZE;
+/** May this unit seize and contest objectives this round? */
+export const maySeize = (s: GameState, u: Unit) => !u.shaken && u.ambushRound !== s.round;
+
 function endRound(s: GameState) {
   s.objectives.forEach((o, i) => {
-    const near = ([0, 1] as Player[]).map(p => board(s, p).some(u =>
-      !u.shaken && u.ambushRound !== s.round && gapTo(u, o) <= 3));
+    const near = ([0, 1] as Player[]).map(p => board(s, p).some(u => maySeize(s, u) && inRange(u, o)));
     const now = near[0] && near[1] ? null : near[0] ? 0 : near[1] ? 1 : o.owner;
     if (now !== o.owner) {
       s.log.push(now === null

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
-import { orbs, purse } from '../../src/ui/label';
+import { orbs, pennant, purse } from '../../src/ui/label';
 import { spendTokens } from '../../src/engine/spells';
+import { baseRadius } from '../../src/engine/rules';
 import { scene } from '../helpers';
 
 const caster = { rules: 'Caster(2)' };
@@ -35,4 +36,22 @@ test('only Casters get dots, one for each token', () => {
   expect(dots()).toBe(6);
   u.tokens = 0; u.def.rules = [];
   expect(orbs(u)).toBe('');
+});
+
+test('a little flag for units in range of an objective, by the same distance that counts at the end of the round', () => {
+  const s = scene({ p: 0, at: { x: 10, y: 10 } }), u = s.units[0], r = baseRadius(u.def), sign = (x = 10) => pennant(s, u, [{ x, y: 10 }]);
+  s.objectives = [{ x: 10 + r + 3, y: 10, owner: null }, { x: 30, y: 10, owner: 1 }];
+  expect(sign()).toContain('data-hint="In range of objective 1"');
+  expect(sign()).toContain('counts at the end of the round');
+  expect(sign(9.9)).toBe('');
+  // Where it might go counts, not where it stands.
+  expect(sign(30)).toContain('objective 2"');
+  s.objectives[1].x = 16;
+  expect(sign(13)).toContain('objective 1 and 2"');
+  expect(pennant(s, u, [])).toBe('');
+  u.shaken = true;
+  expect(sign()).toContain('idle');
+  expect(sign()).toContain('Shaken');
+  u.shaken = false; u.ambushRound = s.round;
+  expect(sign()).toContain('arrived this round');
 });

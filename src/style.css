@@ -141,6 +141,8 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .fighter .unit { font-size: clamp(1.6rem, 4.5vw, 3rem); justify-self: start; } .fighter:last-child .unit { justify-self: end; } .tip .unit { background: none; } .tip .unit * { color: inherit; } .tip .unit i { color: var(--on); }
 .tick { fill: none; stroke: #8fe3a0; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; width: 1.05em; height: 1.05em; } .tag .tick { align-self: center; width: 1rem; height: 1rem; margin: 0 .25rem; } .roster .tick { float: right; } .acted .tick { stroke-width: 3; }
 /* Spell tokens. */
+.pennant { align-self: center; display: inline-flex; } .pennant svg { width: 1.05em; height: 1.05em; fill: none; stroke: #ffcf5c; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; } .pennant .cloth { fill: #ffcf5c; } .pennant.idle { filter: grayscale(1); opacity: .6; }
+.tag .pennant { margin: 0 .2rem 0 .1rem; } .tag .pennant svg { width: .95rem; height: .95rem; } .far .tag:not(.sel, .look, .hit, .duel) .pennant { margin-left: .25rem; }
 .orbs { align-self: center; display: grid; grid: repeat(2, auto) / auto-flow; gap: 2px; margin: 0 .35rem 0 .1rem; } .orbs s { width: .42rem; height: .42rem; border-radius: 50%; background: #fff; box-shadow: 0 0 4px #fffa; } .orbs .none { background: none; box-shadow: inset 0 0 0 1px #ffffffb0; }
 .far .tag:not(.sel, .look, .hit, .duel) .orbs { margin-left: .35rem; }
  .tag.done { opacity: .62; } .tag.shaken b { color: var(--go); }
