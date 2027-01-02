@@ -1620,6 +1620,8 @@ test('only stories within reach are offered, and the choice is forgotten after l
   await tap(page, 23.5, 25.5);
   expect(await y()).toBeLessThan(0.3);
   await expect(go('Go up')).toHaveAttribute('aria-disabled', 'true');
+  // A forced click doesn't wait for the buttons to be put beside the unit, which happens in the next frame.
+  await expect(page.locator('.climbs')).toHaveAttribute('style', /translate/);
   await go('Go up').click({ force: true });
   expect(await y()).toBeLessThan(0.3);
   await expect(go('Go up')).toHaveAccessibleName(/Not enough movement/);
