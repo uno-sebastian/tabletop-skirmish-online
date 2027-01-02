@@ -20,6 +20,7 @@ action, and returns the copy, or throws `RuleError` with a message fit to show t
 - Before it activates, a unit can make a `free` move (Bounding, Nimble, Teleport). `GameState.start` then says that it is the one to activate, and `mayDo` which actions are left.
 - It can also `cast` before it activates (`mayCast`). That sets `GameState.start` too, with the spells already tried in `start.cast`. They go along into `active.cast`, because each spell gets one try per activation.
 - An activation: `activate`, then `cast` or `mend` if possible, then `shoot` any number of times or a melee, then `end`.
+  Spells can be cast before `activate`, in the `cast` stage, and in the `shoot` stage until the first shot (`mayCast`). The AIs only use the `cast` stage.
   `active.stage` says which part it is in. Stages with nothing to do are skipped.
 - `endActivation` runs morale, then waits if a push is pending. `passTurn` hands over or ends the round.
 
@@ -208,7 +209,7 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
 | `recipes.ts` | One recipe per `Sound`, plus `LEVEL` (evens out loudness) and `echo`. `kit.ts` has the building blocks |
 | `cues.ts` | Pure: which sounds belong to a log line (`cuesOf`), an attack (`attackOf`) or a spot on the board (`surfaceAt`). Weapons and spells are recognised by name, then by rules |
 | `music.ts` | The background music. `bar` writes the notes of a fight, and `LOUD` is how loud each is, set by ear |
-| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v4`), and the part of the settings window that shows them. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
+| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v5`), and the part of the settings window that shows them. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
 | `index.ts` | `speaker`: `play`, `cue`, `toggle`, `playMusic`, `tryMusic`. Silent until the first click, while muted (`wargame.sound`), and while the page is hidden |
 
 - `cues.ts` matches the wording of log lines, like `rolls.ts`. `tests/builder/sound.test.ts` plays whole games against it. So does `feats.ts`, with `tests/builder/feats.test.ts`.

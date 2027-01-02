@@ -497,6 +497,62 @@ test('cast a spell before choosing an action, with sparks that say so', async ({
   clean();
 });
 
+test('spells stay in view while an action is chosen, and can be cast until the first shot', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [24, 30, 2], '0-1': [30, 30], '1-0': [24, 20], '1-1': [6, 4] }, [1], 0, 'hotseat');
+  const spell = page.locator('[data-act=spell]'), actions = page.locator('.modes button'), cancel = page.locator('.prompt').getByRole('button', { name: 'Cancel' }), shot = (n: string) => process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }) : null;
+  await tap(page, 24, 30);
+  await expect(spell).toBeEnabled();
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await expect(spell).toBeVisible();
+  await expect(spell).toBeDisabled();
+  await shot('early-hold');
+  await cancel.click();
+  await expect(spell).toBeEnabled();
+  for (const name of [/^Advance/, /^Rush/]) {
+    await page.getByRole('button', { name }).click();
+    await expect(spell).toBeDisabled();
+    await cancel.click();
+    await expect(spell).toBeEnabled();
+    await expect(actions).toHaveCount(4);
+  }
+  await page.getByRole('button', { name: /^Advance/ }).click();
+  await tap(page, 24, 29);
+  await expect(page.getByRole('button', { name: 'Confirm' })).toBeInViewport({ ratio: 1 });
+  await expect(spell).toBeDisabled();
+  await shot('early-advance');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('.prompt h2')).toContainText('ast with');
+  await expect(spell).toBeEnabled();
+  await page.getByRole('button', { name: 'Go on to shooting' }).click();
+  // No shot has been fired, so nothing is lost yet.
+  await expect(page.locator('.prompt h2')).toContainText('hoot with');
+  await expect(spell).toBeEnabled();
+  await shot('early-shoot');
+  await spell.click();
+  await expect(page.locator('[data-act=weapon]')).toHaveCount(0);
+  await cancel.click();
+  await spell.click();
+  await page.locator('[data-act=cast]').click();
+  await expect(page.locator('.log')).toContainText('which fizzles');
+  await expect(page.locator('.prompt h2')).toContainText('hoot with');
+  await expect(spell).toHaveCount(0);
+  clean();
+});
+
+test('a Caster with nobody to shoot is told that going on ends its activation', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [24, 30, 2], '0-1': [30, 30], '1-0': [24, 14], '1-1': [6, 4] }, [], 0, 'hotseat');
+  await tap(page, 24, 30);
+  await page.getByRole('button', { name: /^Rush/ }).click();
+  await tap(page, 24, 27);
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('[data-act=spell]')).toBeEnabled();
+  await page.locator('.prompt').getByRole('button', { name: 'End activation' }).click();
+  await expect.poll(async () => (await state(page)).turn).toBe(1);
+  clean();
+});
+
 test('jump between platforms', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');

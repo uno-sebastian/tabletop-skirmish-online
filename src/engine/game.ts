@@ -86,7 +86,7 @@ export const mayDo = (s: GameState, u: Unit, a: ActionKind) => {
 };
 
 /** May this unit cast now? Its activation has two moments for it: before it chooses an action, and after moving. Either way before it attacks. */
-export const mayCast = (s: GameState, u: Unit): boolean => !s.pending.length && (s.active ? s.active.unit === u.id && s.active.stage === 'cast'
+export const mayCast = (s: GameState, u: Unit): boolean => !s.pending.length && (s.active ? s.active.unit === u.id && (s.active.stage === 'cast' || (s.active.stage === 'shoot' && !s.active.fired.length))
   : s.phase === 'play' && u.owner === s.turn && fresh(s, u) && !u.shaken);
 
 const BOUNDS = ['Bounding', 'Nimble'];
@@ -228,8 +228,7 @@ function apply(s: GameState, a: Action, by: Player) {
       if (!act.targets.includes(t.id)) act.targets.push(t.id);
       if (has(w, 'Limited')) u.spent.push(a.weapon);
       attack(s, u, w, n, t, { melee: false, charging: false, hold, wild: act.wild });
-      const more = u.def.weapons.some((_, i) => board(s, other(by)).some(e => canShoot(s, u, i, e)));
-      if (!more) endActivation(s);
+      if (!hasShot(s, u)) endActivation(s);
       return;
     }
     case 'cast': {
@@ -453,25 +452,32 @@ function fall(s: GameState, u: Unit, height: number, near: Pt, level: number) {
 /** A spell cast before choosing an action leads back to that choice. */
 function afterSpell(s: GameState) { if (s.active) castOrAttack(s); }
 
-/** Waits while there are spells to cast or friends to mend, then goes on to the attack. */
+/** Could the active unit still shoot at anything, now or once it goes on to shooting? */
+export function hasShot(s: GameState, u: Unit): boolean {
+  const a = s.active;
+  if (!a || a.foe || (a.action === 'rush' && !unitHas(u, 'Quick Shot'))) return false;
+  const then: GameState = a.stage === 'cast' ? { ...s, active: { ...a, stage: 'shoot' } } : s;
+  return u.def.weapons.some((_, i) => board(s, other(u.owner)).some(e => canShoot(then, u, i, e)));
+}
+
+/** Waits while there are spells to cast or friends to mend, then goes on to the attack. Spells can still be cast there until the first shot. */
 function castOrAttack(s: GameState) {
   const u = unitOf(s, s.active!.unit);
-  if (s.spells[u.owner].some((_, i) => canCast(s, u, i)) || mendable(s, u).length) return;
+  if (s.spells[u.owner].some((_, i) => canCast(s, u, i)) || (s.active!.stage === 'cast' && mendable(s, u).length)) return;
   attackStage(s);
 }
 
 function attackStage(s: GameState) {
-  const act = s.active!, u = unitOf(s, act.unit), by = u.owner;
+  const act = s.active!, u = unitOf(s, act.unit);
   if (act.foe) {
     const foe = unitOf(s, act.foe);
     // A spell may already have finished the target.
     if (foe.status !== 'board') return finishMelee(s, u, foe);
     return startMelee(s, u, foe);
   }
-  if (act.action === 'rush' && !unitHas(u, 'Quick Shot')) return endActivation(s);
-  act.stage = 'shoot';
   // Nothing to shoot at: don't make the player click "end".
-  if (!u.def.weapons.some((_, i) => board(s, other(by)).some(e => canShoot(s, u, i, e)))) endActivation(s);
+  if (!hasShot(s, u)) return endActivation(s);
+  act.stage = 'shoot';
 }
 
 /** Rolls for dangerous ground. Returns true if the unit was wiped out. */

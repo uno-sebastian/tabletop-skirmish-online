@@ -19,7 +19,7 @@ const CROWD = 28;
 /** While "Your turn" rings, the other player's voice is this loud, for this many milliseconds. */
 const DIP = 0.85, DIP_TIME = 1000;
 /** Where levels are kept. Rename it when a group's `base` changes, or old levels would count on top of the new ones. `withMagic` and `oldLevels` convert those from before. */
-const LEVELS = 'levels.v4', LEVELS_3 = 'levels.v3', LEVELS_2 = 'levels.v2';
+const LEVELS = 'levels.v5', LEVELS_3 = 'levels.v3', LEVELS_2 = 'levels.v2';
 /** How long music is played to try it out, in milliseconds. */
 const TRIAL = 5000;
 /** The music stays with a fight for this many milliseconds after it. Attacks follow each other closely, and it shouldn't go back and forth. */

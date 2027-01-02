@@ -10,7 +10,7 @@ import { access, bays, berths, canDeploy, canPlaceObjective, hasRoom, chargePath
 import { edge } from '../engine/challenge';
 import { doorsOf, enterable, floorAtHeight, floorsOf, openingsOf, type Door } from '../engine/buildings';
 import { canShoot, inCover, targetsFrom } from '../engine/combat';
-import { BLINK, MARKERS, RuleError, actor, arranging, canNudge, counting, freeMoves, fresh, nudgeMax, mayCast, mayDo, placeable, score } from '../engine/game';
+import { BLINK, MARKERS, RuleError, actor, arranging, canNudge, counting, freeMoves, fresh, hasShot, nudgeMax, mayCast, mayDo, placeable, score } from '../engine/game';
 import { MOST_WORDS, cleanWords, type Live, type Look, type Plan } from '../net/live';
 import { crumb, report, watchGame } from './crash';
 import { esc, keep, num, recall, render } from './dom';
@@ -1851,7 +1851,7 @@ export class GameView {
           case 'aim': { const t = this.unit(id); if (u && t) this.aimCharge(u, t); break; }
           case 'confirm': if (this.ghost) return this.send(this.ghost.action); break;
           case 'cancel': return this.cancel();
-          case 'weapon': this.weapon = +id; break;
+          case 'weapon': this.dropSpell(); this.weapon = +id; break;
           case 'spell': {
             const a = this.caster(), again = this.spell === +id;
             this.dropSpell();
@@ -2004,7 +2004,7 @@ export class GameView {
     for (const k of this.fight ? [] : s.units) {
       if (k.id === this.look || this.picks.includes(k.id)) rings.set(k.id, 'look');
       else if (k.id === this.sel) rings.set(k.id, 'sel');
-      else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
+      else if (this.mine && (canPick.includes(k.id) || charging.includes(k.id) || (act && !mage && s.active!.stage === 'shoot' && this.weapon >= 0 && canShoot(s, act, this.weapon, k)))) rings.set(k.id, 'hit');
       else if (this.canDrag(k.id) || (this.mine && s.phase === 'play' && !s.active && !s.pending.length && k.owner === by && fresh(s, k))) rings.set(k.id, 'can');
     }
     const out: Marks = { rings, pose: null, reach: [], doors: [], circles: [], tape: this.tape, objective: null, carried: null, offer: this.mine && s.phase === 'objectives' && !counting(s), aim: null, zones: ['deploy', 'scout', 'objectives'].includes(s.phase), threats: new Map(), glow: null, fight: this.fight, fled: this.fled, signs: this.signs(s), magic: this.magic(s), astray: this.astray, climbs: [], climber: null };
@@ -2023,7 +2023,7 @@ export class GameView {
       const b = g?.path ? g.path.into : u.inside, f = b === undefined ? 0 : g?.path ? g.path.floor ?? 0 : this.storeyFor(u, b);
       if (b !== undefined && f < floorsOf(s.terrain[b]) && this.canReach(u, b, f, m)) out.reach.push({ at: this.reaches.get(`${u.id}/${m}/${b}/${f}`)!, color, floor: f });
     }
-    if (this.mine && act && s.active!.stage === 'shoot' && this.weapon >= 0)
+    if (this.mine && act && !mage && s.active!.stage === 'shoot' && this.weapon >= 0)
       out.circles.push({ at: act.models[0], r: num(act.def.weapons[this.weapon].range + baseRadius(act.def)), color: '#ffcf5c' });
     if (act) {
       const foe = this.unit(s.active!.targets.at(-1) ?? s.active!.foe);
@@ -2144,7 +2144,7 @@ export class GameView {
       + '<div class="acts"><button class="main" data-act="hold">Recover</button><button data-act="cancel">Pick another</button></div>';
 
     // A charge is made at one enemy. Once that is picked, all that is left is to confirm it.
-    if (g && this.mode === 'charge') return head(unitLabel(u), '') + err + confirm;
+    if (g && this.mode === 'charge') return head(unitLabel(u), '') + this.earlyHtml(u, true) + err + confirm;
 
     const stuck = unitHas(u, 'Immobile'), can = (a: ActionKind) => mayDo(s, u, a);
     const fights = u.def.weapons.some(isMelee) || val(u.def, 'Impact') > 0;
@@ -2165,10 +2165,11 @@ export class GameView {
         return `<button data-act="aim" data-id="${esc(t.id)}">${unitLabel(t)}</button>`;
       }).join('')}</div>`;
     } else if (this.mode) hint = 'Click a shaded spot, or drag the unit there.';
-    const early = g ? '' : this.earlyHtml(u), left = `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left`;
+    // Once an action is being chosen, its spells stay in view but wait. Cancel leads back to them.
+    const acting = !!g || !!this.mode, early = this.earlyHtml(u, acting), back = early && acting && !g ? '<div class="acts"><button data-act="cancel">Cancel</button></div>' : '', left = `${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left`;
     // A spell that has been chosen is all there is to decide on. Cancel leads back.
     if (early && this.spell >= 0) return head(`cast with ${unitLabel(u)}`, `It has ${left}, and can still act afterwards.`) + early;
-    return head(unitLabel(u), early && !this.mode ? `Cast a spell first, or drag it or choose an action. It has ${left}.` : hint) + early + menu + err + targets + confirm;
+    return head(unitLabel(u), early && !acting ? `Cast a spell first, or drag it or choose an action. It has ${left}.` : hint) + early + menu + err + targets + confirm + back;
   }
 
   /** What the unit can do before it acts. */
@@ -2199,11 +2200,11 @@ export class GameView {
       <div class="acts"><button class="main" data-act="deployed" ${todo ? 'disabled' : ''}>Confirm</button></div>`;
   }
 
-  /** The spells to choose from, and for the chosen one what it does, whom it is for and how many tokens go into it. */
-  private spellsHtml(u: Unit): string {
-    const s = this.s, list = s.spells[u.owner], x = list[this.spell];
-    // Before the unit acts there is more to choose from, so then the list makes room for the chosen one.
-    const alone = !!x && !s.active, spells = alone ? '' : list.map((k, i) => `<button data-act="spell" data-plain data-id="${i}" aria-pressed="${i === this.spell}" ${canCast(s, u, i) ? '' : 'disabled'}>${esc(k.name)}
+  /** The spells to choose from, and for the chosen one what it does, whom it is for and how many tokens go into it. With `off` they are only there to be seen. */
+  private spellsHtml(u: Unit, off = false): string {
+    const s = this.s, list = s.spells[u.owner], x = off ? undefined : list[this.spell];
+    // Before the unit acts or shoots there is more to choose from, so then the list makes room for the chosen one.
+    const alone = !!x && s.active?.stage !== 'cast', spells = alone ? '' : list.map((k, i) => `<button data-act="spell" data-plain data-id="${i}" aria-pressed="${!off && i === this.spell}" ${!off && canCast(s, u, i) ? '' : 'disabled'}>${esc(k.name)}
       <small>${tried(s, u).includes(i) ? 'already tried' : k.cost > u.tokens ? `needs ${num(k.cost)} tokens` : canCast(s, u, i) ? `${num(k.cost)} token${k.cost > 1 ? 's' : ''}` : 'no target'}</small></button>`).join('');
     let aim = '';
     if (x) {
@@ -2217,15 +2218,15 @@ export class GameView {
     return `<div class="pick">${spells}</div>${this.error ? `<p class="error" role="alert">${esc(this.error)}</p>` : ''}${aim}`;
   }
   /** Spells can also be cast before the unit does anything else. Left out if it has nothing left to cast. */
-  private earlyHtml(u: Unit): string {
+  private earlyHtml(u: Unit, off = false): string {
     const s = this.s;
     if (!unitHas(u, 'Caster') || !mayCast(s, u) || !s.spells[u.owner].some((x, i) => x.cost <= u.tokens && !tried(s, u).includes(i))) return '';
-    return `<section class="early">${this.spellsHtml(u)}</section>`;
+    return `<section class="early${off ? ' off' : ''}">${this.spellsHtml(u, off)}</section>`;
   }
 
   private castHtml(head: (t: string, p: string) => string, err: string): string {
     const s = this.s, u = this.unit(s.active!.unit)!, mend = mendable(s, u);
-    const next = s.active!.foe ? 'Go on to melee' : s.active!.action === 'rush' && !unitHas(u, 'Quick Shot') ? 'End activation' : 'Go on to shooting';
+    const next = s.active!.foe ? 'Go on to melee' : hasShot(s, u) ? 'Go on to shooting' : 'End activation';
     const caster = unitHas(u, 'Caster');
     return head(caster ? `cast with ${unitLabel(u)}` : 'heal a friend', caster ? `It has ${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left. Unspent tokens carry over, up to 6.` : 'Restores up to 3 wounds.')
       + (caster ? this.spellsHtml(u) : err)
@@ -2235,14 +2236,17 @@ export class GameView {
 
   private shootHtml(head: (t: string, p: string) => string, err: string): string {
     const s = this.s, a = s.active!, u = this.unit(a.unit)!, hold = a.action === 'hold';
+    // Until the first shot it can still cast.
+    const spells = mayCast(s, u) && s.spells[u.owner].some((_, i) => canCast(s, u, i)) ? `<section class="early">${this.spellsHtml(u)}</section>` : '';
+    if (spells && this.spell >= 0) return head(`cast with ${unitLabel(u)}`, `It has ${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'} left, and can still shoot afterwards.`) + spells;
     const foes = foesOf(s, u);
     const guns = u.def.weapons.map((w, i) => ({ w, i })).filter(e => isRanged(e.w));
     const w = u.def.weapons[this.weapon];
     const targets = w ? foes.filter(t => canShoot(s, u, this.weapon, t)).map(t => {
       return `<button data-act="fire" data-id="${esc(t.id)}">${unitLabel(t)}${inCover(s, u, t, w, hold) ? ' <small>in cover</small>' : ''}</button>`;
     }).join('') : '';
-    return head(`shoot with ${unitLabel(u)}`, 'Pick a weapon, then a target. Up to two targets.')
-      + `<div class="pick guns">${guns.map(({ w: x, i }) => {
+    return head(`shoot with ${unitLabel(u)}`, `Pick a weapon, then a target. Up to two targets.${spells ? ' Spells only before the first shot.' : ''}`)
+      + spells + `<div class="pick guns">${guns.map(({ w: x, i }) => {
         const ok = foes.some(t => canShoot(s, u, i, t));
         return `<button data-act="weapon" data-id="${i}" aria-pressed="${i === this.weapon}" ${ok ? '' : 'disabled'}>${esc(x.name)}
           <small>${a.fired.includes(i) ? 'fired' : ok ? `${num(x.range)}"${has(x, 'Limited') ? ', once per game' : ''}` : 'no target'}</small></button>`;

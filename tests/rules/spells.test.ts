@@ -1,5 +1,5 @@
 import { describe, expect } from 'vitest';
-import { freeMoves, mayDo, newGame, reduce } from '../../src/engine/game';
+import { freeMoves, hasShot, mayCast, mayDo, newGame, reduce } from '../../src/engine/game';
 import { BUILTIN } from '../../src/data/teams';
 import { COMMON_SPELLS } from '../../src/engine/spells';
 import type { Action, GameState, Spell } from '../../src/engine/types';
@@ -63,6 +63,31 @@ describe('casting', () => {
     expect(r.units[1].shaken).toBe(true);
     const run = reduce(mage([bolt]), { t: 'activate', unit: 'u0', action: 'rush', to: { x: 10, y: 11 } }, 0);
     expect(run.active?.stage).toBe('cast');
+  });
+  rule('special.Caster', 'until the first shot, and not after it', v => {
+    const s = mage([bolt, { ...bolt, name: 'Second' }], { w: [weapon(24, 1), weapon(24, 1)], rules: 'Caster(3)' }, { tough: 9 }, 3);
+    for (const action of ['hold', 'advance'] as const) {
+      const c = reduce(s, { t: 'activate', unit: 'u0', action, to: { x: 10, y: 11 } } as Action, 0), g = reduce(c, { t: 'end' }, 0);
+      expect(g.active?.stage).toBe('shoot');
+      const one = cast(g, [v.castOn, 1, 6]);
+      expect([wounds(one, 1), one.active?.stage, one.active?.cast]).toEqual([1, 'shoot', [0]]);
+      expect(cast(one, [v.castOn - 1], { spell: 1 }).active?.stage).toBe('shoot');
+      rig(1);
+      const shot = reduce(one, { t: 'shoot', weapon: 0, target: 'u1' }, 0);
+      // It has another weapon to fire, but no more spells.
+      expect(shot.active?.stage).toBe('shoot');
+      expect(mayCast(shot, shot.units[0])).toBe(false);
+      expect(() => cast(shot, [], { spell: 1 })).toThrow();
+    }
+  });
+  rule('special.Caster', 'after the last target is killed by a spell there may still be others to cast', () => {
+    const s = mage([bolt, gift('Fast')], { w: [weapon(24, 1)], rules: 'Caster(3)' }, { tough: 1 }, 3);
+    s.units[2].models = [{ x: 46, y: 46, w: 0 }];
+    const r = cast(reduce(hold(s), { t: 'end' }, 0), [4, 1, 1]);
+    expect(r.units[1].status).toBe('dead');
+    expect(r.active?.stage).toBe('shoot');
+    expect(hasShot(r, r.units[0])).toBe(false);
+    expect(cast(r, [4], { spell: 1, targets: ['u0'] }).active).toBeNull();
   });
   rule('special.Caster', 'killing the charge target ends the melee early', () => {
     const c = reduce(mage([bolt], { w: [weapon(0, 1)] }, { tough: 1 }), { t: 'activate', unit: 'u0', action: 'charge', target: 'u1' }, 0);

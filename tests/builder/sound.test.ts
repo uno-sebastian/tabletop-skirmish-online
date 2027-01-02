@@ -115,10 +115,10 @@ describe('what things sound like', () => {
   });
 
   test('100% is as loud as it was set by ear', () => {
-    expect((['gun.rifle', 'thonk.wood', 'wreck.cut', 'hum', 'slup', 'turn', 'cry.move.0'] as Sound[]).map(baseOf)).toEqual([0.5, 0.35, 0.6, 1.2, 1, 0.55, 0.54]);
+    expect((['gun.rifle', 'thonk.wood', 'wreck.cut', 'hum', 'slup', 'turn', 'cry.move.0', 'muse.gift', 'cast.harm', 'spell.storm.0', 'bless.0'] as Sound[]).map(baseOf)).toEqual([0.5, 0.35, 0.6, 1.2, 1, 0.55, 0.54, 0.4, 0.4, 0.35, 0.45]);
   });
   test('levels saved before spells had sliders of their own sound the same', () => {
-    expect(Object.fromEntries(withMagic(readLevels('{"spell":0.4,"gift":0.9,"shooting":0.6}')))).toEqual({ spell: 0.4, gift: 0.9, shooting: 0.6, cast: 0.4, magic: 0.6 });
+    expect(Object.fromEntries(withMagic(readLevels('{"spell":0.4,"gift":0.9,"shooting":0.6}')))).toEqual({ spell: 0.55, gift: 1, shooting: 0.6, cast: 0.5, magic: 0.6 });
     expect(withMagic(readLevels(null)).size).toBe(0);
   });
   test('levels saved before 100% changed stay as loud as they were', () => {

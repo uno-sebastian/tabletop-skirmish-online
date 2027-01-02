@@ -22,8 +22,8 @@ export interface Note { at: number; f: number; to?: number; dur: number; loud: n
 const ROOTS: Record<Fight, number[]> = { ranged: [73.4, 73.4, 58.3, 65.4, 73.4, 73.4, 87.3, 65.4], melee: [36.7, 36.7, 38.9, 36.7, 36.7, 36.7, 32.7, 38.9], magic: [73.4, 73.4, 77.8, 69.3] };
 const up = (f: number, half: number) => f * 2 ** (half / 12);
 
-/** How loud each is at 100%, set by ear, but for magic: that one only by measuring. */
-const LOUD: Record<Fight, number> = { ranged: 1.17, melee: 0.575, magic: 1 };
+/** How loud each is at 100%, set by ear. */
+const LOUD: Record<Fight, number> = { ranged: 1.17, melee: 0.575, magic: 0.65 };
 
 /** One bar of music. Shooting is quick and bright, melee is slow, heavy and nearly all bass, and magic shimmers over a heartbeat, waiting for what will come of it. */
 export function bar(fight: Fight, n: number): Note[] {
