@@ -6,9 +6,10 @@ import { MAPS } from '../../src/engine/maps';
 import { COMMON_SPELLS } from '../../src/engine/spells';
 import { BOARD, type GameState, type LogEntry, type Terrain, type Weapon } from '../../src/engine/types';
 import { newLines } from '../../src/ui/rolls';
-import { attackOf, bladeOf, cuesOf, elementOf, gunOf, surfaceAt, type Attack } from '../../src/ui/sound/cues';
+import { attackOf, bladeOf, cuesOf, elementOf, gunOf, sceneOf, surfaceAt, type Attack } from '../../src/ui/sound/cues';
 import { RECIPES, type Sound } from '../../src/ui/sound/recipes';
-import { GROUPS, TOP, baseOf, groupOf, readLevels } from '../../src/ui/sound/levels';
+import { bar } from '../../src/ui/sound/music';
+import { GROUPS, TOP, baseOf, groupOf, oldLevels, readLevels } from '../../src/ui/sound/levels';
 import { cryFor, moodOf } from '../../src/ui/ponder';
 import { Dice, SOFT, simulate } from '../../src/ui/table/throw';
 
@@ -85,8 +86,31 @@ describe('what things sound like', () => {
     for (const bad of [null, '', 'null', '[', '5']) expect(readLevels(bad).size).toBe(0);
   });
 
+  test('the music turns to a fight while there is one, and to what kind it is', () => {
+    const on = (o: object) => ({ phase: 'play', pending: [], active: null, ...o }) as unknown as GameState, back = { pending: [{ t: 'strikeBack' }], active: { stage: 'melee' } };
+    expect(sceneOf(on({}), null)).toBe('calm');
+    expect(sceneOf(on({ active: { stage: 'cast' } }), null)).toBe('calm');
+    expect(sceneOf(on({ active: { stage: 'shoot' } }), null)).toBe('ranged');
+    expect(sceneOf(on(back), null)).toBe('melee');
+    // Pushing an enemy or moving on after a fight is moving again.
+    expect(sceneOf(on({ pending: [{ t: 'push' }], active: { stage: 'shoot' } }), null)).toBe('calm');
+    expect(sceneOf(on({}), { melee: true })).toBe('melee');
+    expect(sceneOf(on(back), { melee: false })).toBe('ranged');
+    expect(sceneOf(on({ phase: 'over' }), { melee: true })).toBe('calm');
+  });
+  test('every bar of a fight stays in time, and melee is the lower of the two', () => {
+    const low = (k: 'ranged' | 'melee') => { let bass = 0, all = 0; for (let n = 0; n < 8; n++) for (const x of bar(k, n)) { expect(x.at).toBeGreaterThanOrEqual(0); expect(x.at).toBeLessThan(16); all += x.loud; if (x.f < 130 && x.type) bass += x.loud; } return bass / all; };
+    expect(low('melee')).toBeGreaterThan(0.85);
+    expect(low('ranged')).toBeLessThan(0.65);
+  });
+
   test('100% is as loud as it was set by ear', () => {
-    expect((['gun.rifle', 'thonk.wood', 'wreck.cut', 'hum', 'slup'] as Sound[]).map(baseOf)).toEqual([0.5, 0.35, 0.6, 1.2, 1]);
+    expect((['gun.rifle', 'thonk.wood', 'wreck.cut', 'hum', 'slup', 'turn', 'cry.move.0'] as Sound[]).map(baseOf)).toEqual([0.5, 0.35, 0.6, 1.2, 1, 0.55, 0.54]);
+  });
+  test('levels saved before 100% changed stay as loud as they were', () => {
+    expect(Object.fromEntries(oldLevels('{"turn":0.55,"cry":0.45,"gun":0.5,"music":0.3}'))).toEqual({ turn: 1, cry: 1, gun: 0.5, music: 0.3, shooting: 0.3, melee: 0.3 });
+    expect(oldLevels('{"turn":2}').get('turn')).toBe(TOP);
+    expect(oldLevels(null).size).toBe(0);
   });
   test('the computer calls out when it moves or attacks, and not for anything else', () => {
     const on = { ...s, active: { unit: 'u' }, units: [{ id: 'u', owner: 1 }] } as unknown as GameState, spell = (kind: string) => COMMON_SPELLS.findIndex(x => x.kind === kind), to = { x: 1, y: 1 };

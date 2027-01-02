@@ -7,13 +7,13 @@ import { esc, num } from './dom';
 /** Wounds left. A unit that isn't on the table yet has all of them. */
 export const health = (u: Unit) => num(u.status === 'waiting' || u.status === 'reserve' ? totalWounds(u.def) : woundsLeft(u));
 /** The two parts of every unit's label: its health on its team's colour, then its name. The letter for twins is in the name. */
-export const labelParts = (u: Unit, extra = '') => `<i title="Wounds left">${health(u)}</i><b>${esc(u.def.name)}${extra}</b>`;
+export const labelParts = (u: Unit, extra = '') => `<i data-hint="Health" data-more="${health(u)} of ${num(totalWounds(u.def))} wounds left">${health(u)}</i><b>${esc(u.def.name)}${extra}</b>`;
 /** How a unit is shown on every screen, the same as above the table. */
 export const unitLabel = (u: Unit) => `<span class="unit p${u.owner ? 1 : 0}" data-plain>${labelParts(u)}</span>`;
 
 const tokens = (n: number) => `${num(n)} token${n === 1 ? '' : 's'}`;
 /** A dot for each spell token, for the label above the table. A Caster that has spent them all shows an empty one. */
-export const orbs = (u: Unit) => (u.tokens > 0 || casterLevel(u) ? `<span class="orbs" role="img" aria-label="${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'}">${
+export const orbs = (u: Unit) => (u.tokens > 0 || casterLevel(u) ? `<span class="orbs" data-hint="Spell tokens" data-more="${num(u.tokens)} of ${MAX_TOKENS}, to spend on spells" role="img" aria-label="${num(u.tokens)} spell token${u.tokens === 1 ? '' : 's'}">${
   '<s></s>'.repeat(Math.max(0, Math.min(MAX_TOKENS, num(u.tokens)))) || '<s class="none"></s>'}</span>` : '');
 /**
  * Whose tokens `p` can spend on a spell that `u` casts, and whose are too far away. `cost` is what the caster still has to pay for the spell itself.

@@ -6,6 +6,8 @@
 
 /** A straight stretch of wall: its middle, its half-sizes and the height from which it can be seen over. What is left of a tall one reaches higher. */
 export type Wall = [x: number, y: number, hw: number, hh: number, h: number];
+/** A window in a tall wall: its middle, half its width, and the height of the floor it belongs to. */
+export type Pane = [x: number, y: number, half: number, floor: number];
 /** A doorway through a wall, by the middle of its outer side, and which way is out. */
 export type Way = [x: number, y: number, nx: number, ny: number];
 /** A floor between the walls of a site. Units can stand below it (`floors[0]` is the ground), on further floors, and on top at the height `h`. */
@@ -47,6 +49,16 @@ export const SITES: Record<string, Site> = {
   corner: { hw: 2.75, hh: 1.28, peak: [2.75, 1.28, 2.9], doors: [], walls: [...row(1.105, [-2.75, 2.75, 2.5]), ...column(2.575, [-1.28, 0.93, 2.5])] },
   facade: { hw: 2.065, hh: 0.785, peak: [-2.065, 0.785, 2.1], doors: [], walls: [...row(0.61, [-2.065, 2.065, 1.97]), ...column(-1.89, [-0.785, 0.435, 1.97])] },
 };
+/** The windows of the tall walls. The models have exactly these, so whoever sees through one on the table does so in the rules too. */
+export const PANES: Record<string, Pane[]> = {
+  bastion: [[-2.985, -3.665, 0.5, DECK], [-1.345, -3.665, 0.5, DECK], [-3.665, -2.675, 0.48, DECK], [-3.665, -1.115, 0.48, DECK]],
+  works: [[-1.679, -2.575, 0.379, 0], [1.036, -2.575, 0.379, 0], [1.575, -0.13, 0.445, 0]],
+  hall: [[0.779, 1.89, 0.479, 0]],
+  house: [[0.918, 2.575, 0.5, 0]],
+  corner: [[-2.036, 1.105, 0.379, 0], [-0.679, 1.105, 0.379, 0], [0.679, 1.105, 0.379, 0], [2.036, 1.105, 0.379, 0], [2.575, -0.175, 0.5, 0]],
+};
+/** Who stands this much above the floor of a window is on the next floor, and looks out of the windows there. */
+export const PANE_RISE = DECK;
 export const LOFTS: Record<string, Loft> = {
   'bastion-top': { site: 'bastion', x: -1.99, y: -1.99, hw: 1.5, hh: 1.5, h: TOP, floors: [0, DECK] },
   'bastion-deck': { site: 'bastion', x: 1.5, y: -1.99, hw: 1.99, hh: 1.5, h: DECK, floors: [0] },

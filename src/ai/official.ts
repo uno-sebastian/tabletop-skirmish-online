@@ -1,7 +1,7 @@
 import { BOARD, ZONE, type Action, type GameState, type Objective, type Player, type Pt, type Unit, type Weapon } from '../engine/types';
 import { outOfZone } from '../engine/layouts';
 import { ambusher, armed, baseRadius, has, isMelee, isRanged, moveOf, unitHas, val } from '../engine/rules';
-import { dist, formation, gap, gapTo, ptInside, segTerrain, visiblePoints } from '../engine/geometry';
+import { dist, formation, gap, gapTo, ptInside, segTerrain, visiblePoints, wallBetween } from '../engine/geometry';
 import {
   canDeploy, canPlaceObjective, chargePath, foesOf, isDifficult, reach, type Ground, type Path,
 } from '../engine/movement';
@@ -160,12 +160,12 @@ function bestCharge(s: GameState, u: Unit, ok: (end: Pt) => boolean): Charge | n
 
 // ---- Moving ----
 
-/** In cover terrain, or mostly hidden from the closest enemy. */
+/** In cover terrain, or behind a wall or mostly hidden from the closest enemy. */
 function sheltered(s: GameState, u: Unit): boolean {
   const foe = foesOf(s, u).sort((a, b) => gap(u, a) - gap(u, b))[0];
   const n = u.models.filter(m =>
     inCoverTerrain(s, u, m)
-    || (foe && visiblePoints(foe.models[0], m, baseRadius(u.def), s.terrain, foe, u) <= 2)).length;
+    || (foe && (wallBetween(foe.models[0], m, s.terrain, foe, u) || visiblePoints(foe.models[0], m, baseRadius(u.def), s.terrain, foe, u) <= 2))).length;
   return n * 2 > u.models.length;
 }
 

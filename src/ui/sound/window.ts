@@ -17,7 +17,7 @@ export function wireLevels(el: HTMLElement) {
     speaker.setLevel(g.id, +at.value / 100);
     at.nextElementSibling!.textContent = `${at.value}%`;
   });
-  el.addEventListener('change', e => { const g = group(e); if (g?.sample) speaker.play(g.sample); });
+  el.addEventListener('change', e => { const g = group(e); if (g?.music) speaker.tryMusic(g.music); else if (g?.sample) speaker.play(g.sample); });
   el.querySelector('[data-levels=reset]')!.addEventListener('click', () => {
     const all = speaker.level('all');
     speaker.resetLevels();

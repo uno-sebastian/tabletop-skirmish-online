@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { begin, drag, long, meet, scene, strict, tap } from './helpers';
+import { begin, drag, hold, long, meet, scene, strict, tap } from './helpers';
 
 const heard = (page: Page) => page.evaluate(() => [...(window as any).speaker.heard] as string[]);
 
@@ -71,7 +71,7 @@ test('dice rattle and duel aloud, and the AI hums', async ({ page }) => {
   await page.getByRole('button', { name: 'Start game' }).click();
   await scene(page, { '0-0': [24, 20], '1-0': [24, 12] });
   await tap(page, 24, 20);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await page.locator('[data-act=fire]').first().click();
   await expect.poll(() => heard(page), { timeout: long(20_000) }).toEqual(expect.arrayContaining(['die.felt', 'gun.rifle']));
   await page.goto('/');
@@ -142,5 +142,71 @@ for (const on of [true, false]) test(`a loss ${on ? 'can come with a scream, onc
   expect(await heard(page)).not.toContain('scream');
   await expect.poll(async () => (await heard(page)).filter(s => s.startsWith('wreck.')).length, { timeout: long(8000) }).toBeGreaterThan(1);
   expect((await heard(page)).filter(s => s === 'scream')).toHaveLength(on ? 1 : 0);
+  clean();
+});
+
+test('the music of a fight can be heard, melee has more bass, and nothing crackles', async ({ page }) => {
+  await page.goto('/');
+  const all = await page.evaluate(async () => {
+    const load = (p: string) => import(/* @vite-ignore */ p), { mixer } = await load('/src/ui/sound/index.ts'), { Music } = await load('/src/ui/sound/music.ts');
+    const rate = 44100, out: Record<string, { peak: number; loud: number; bass: number }> = {};
+    for (const scene of ['calm', 'ranged', 'melee']) {
+      const ctx = new OfflineAudioContext(1, rate * 20, rate), m = new Music(ctx, mixer(ctx).music, scene);
+      // It is written down a little at a time, as it is when it is played.
+      for (let t = 1; t < 20; t++) void ctx.suspend(t).then(() => { m.write(); void ctx.resume(); });
+      const d = (await ctx.startRendering()).getChannelData(0);
+      m.stop();
+      let low = 0, all = 0, bass = 0, peak = 0;
+      const k = 1 - Math.exp((-2 * Math.PI * 110) / rate);
+      for (let i = rate * 6; i < d.length; i++) { low += k * (d[i] - low); all += d[i] ** 2; bass += low ** 2; peak = Math.max(peak, Math.abs(d[i])); }
+      out[scene] = { peak, loud: Math.sqrt(all / (d.length - rate * 6)), bass: bass / all };
+    }
+    return out;
+  });
+  if (process.env.LEVELS) console.log(all);
+  // How loud each is was set by ear, and is for nobody to even out.
+  for (const k of ['ranged', 'melee']) expect(all[k].loud).toBeGreaterThan(all.calm.loud / 2);
+  expect(all.melee.bass).toBeGreaterThan(all.ranged.bass * 1.3);
+  for (const s of Object.values(all)) expect(s.peak).toBeLessThan(0.9);
+});
+
+test('the music turns to shooting and to melee, and calms down after', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [24, 30], '0-1': [40, 24], '1-0': [24, 14], '1-1': [40, 20] }, Array(60).fill(1), 0, 'hotseat');
+  const music = () => page.evaluate(() => (window as any).speaker.scene as string);
+  await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
+  await tap(page, 24, 30);
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  expect(await music()).toBe('calm');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(music).toBe('ranged');
+  await page.locator('[data-act=end]').click();
+  // Not at once, because the next attack may follow.
+  expect(await music()).toBe('ranged');
+  await expect.poll(music, { timeout: long(12_000) }).toBe('calm');
+  await page.evaluate(() => (window as any).game.send({ t: 'activate', unit: '1-1', action: 'charge', target: '0-1' }));
+  await expect.poll(music).toBe('melee');
+  clean();
+});
+
+test('each kind of music has a slider, which plays a bit of it, and old levels are kept', async ({ page }) => {
+  const clean = strict(page);
+  await page.addInitScript(() => localStorage.setItem('wargame.levels.v2', '{"turn":0.55,"music":0.4}'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByText('Sound levels').click();
+  const slider = (name: string) => page.getByRole('slider', { name });
+  await expect(slider('Your turn')).toHaveValue('100');
+  await expect(slider('Background music')).toHaveValue('40');
+  const kind = () => page.evaluate(() => { const m = (window as any).speaker.music; return m ? m.fight?.kind ?? 'calm' : null; });
+  await page.evaluate(async () => { const load = (p: string) => import(/* @vite-ignore */ p); (window as any).speaker = (await load('/src/ui/sound/index.ts')).speaker; });
+  for (const [name, is, id] of [['Shooting music', 'ranged', 'shooting'], ['Melee music', 'melee', 'melee']]) {
+    await slider(name).fill('70');
+    await expect.poll(kind).toBe(is);
+    expect(await page.evaluate(k => (window as any).speaker.level(k), id)).toBe(0.7);
+  }
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/levels.png` });
+  // In the menu there is no music otherwise.
+  await expect.poll(kind, { timeout: long(9_000) }).toBeNull();
   clean();
 });

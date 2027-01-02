@@ -44,6 +44,11 @@ export const begin = (page: Page) => page.getByRole('button', { name: 'Bring it 
 /** Settles on this many objectives, which comes before anyone places one. */
 export const markers = (page: Page, n = 4) => page.getByRole('button', { name: `Play with ${n} objectives` }).click();
 
+/** Lets the selected unit hold. */
+export async function hold(page: Page) {
+  await page.getByRole('button', { name: /^Hold/ }).click();
+  await page.getByRole('button', { name: 'Confirm' }).click();
+}
 /** Clicks the board at a position in inches. */
 export async function tap(page: Page, x: number, y: number) {
   const p = await spot(page, x, y);
