@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { long, meet, scene, spot, state, strict, sweep, tap } from './helpers';
+import { hold, long, meet, scene, spot, state, strict, sweep, tap } from './helpers';
 
 test('choose colors, which swap when they clash and stay for the next game', async ({ page }) => {
   const clean = strict(page);
@@ -63,7 +63,7 @@ test('sound levels in the settings: sliders for each kind of sound, which are ke
   const box = page.locator('.settings-box .levels'), dice = box.getByLabel('Dice throws');
   const open = async () => { await page.getByRole('button', { name: 'Settings', exact: true }).click(); await expect(dice).toBeHidden(); await box.getByText('Sound levels').click(); };
   await open();
-  await expect(box.getByRole('slider')).toHaveCount(26);
+  await expect(box.getByRole('slider')).toHaveCount(28);
   const heard = () => page.evaluate(() => (window as any).speaker.heard as string[]);
   await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
   await dice.fill('50');
@@ -106,7 +106,7 @@ test('resting on a unit, or on a button for one, shows what it can do', async ({
   await expect(card).toBeHidden();
   // An enemy to shoot at: on the table, and on its button.
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   await over(24, 14);
   await expect(card).toContainText('from Warden Captain, in sight');
   const target = page.locator('[data-act=fire]').first();
@@ -159,7 +159,7 @@ test('a unit looks the same everywhere: health on its color, its name, and a let
   expect(twins.map((u: any) => u.def.name)).toEqual(['Skitterlings α', 'Skitterlings β']);
   for (const u of twins) await expect(page.locator('.tag.p1', { hasText: u.def.name })).toHaveText(/^1Skitterlings/);
   await tap(page, 24, 30);
-  await page.getByRole('button', { name: /^Hold/ }).click();
+  await hold(page);
   const fire = page.locator('[data-act=fire]'), label = (n: string) => fire.locator('.unit.p1', { hasText: n });
   await expect(label('Skitterlings α').locator('i')).toHaveText('1');
   await expect(label('Skitterlings β')).toHaveCount(1);
@@ -219,5 +219,34 @@ test('settings open over the menu and the game, count at once and are kept', asy
   await page.waitForTimeout(900);
   await shot('jumbo-sorted');
   expect(await page.evaluate(() => ['dice', 'sound', 'player'].map(k => localStorage.getItem(`wargame.${k}`)).slice(0, 2))).toEqual(['50', 'off']);
+  clean();
+});
+
+test('health, spell tokens and the checkmark say what they are under the pointer', async ({ page }) => {
+  const clean = strict(page);
+  await meet(page, { '0-0': [24, 30, 2], '0-1': [14, 30], '1-0': [24, 14] }, [], 0, 'hotseat');
+  const tip = page.locator('.tip'), tag = page.locator('.tag.p0', { has: page.locator('.orbs s:not(.none)') });
+  const over = async (l: ReturnType<typeof page.locator>) => { const b = (await l.boundingBox())!; await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); };
+  await page.evaluate(() => (window as any).table.settled());
+  await over(tag.locator('i'));
+  await expect(tip).toHaveText(/^Health \d+ of \d+ wounds left$/);
+  await over(tag.locator('.orbs'));
+  await expect(tip).toHaveText('Spell tokens 2 of 6, to spend on spells');
+  await page.mouse.move(640, 5);
+  await expect(tip).toBeHidden();
+  await page.evaluate(() => (window as any).game.send({ t: 'activate', unit: '0-1', action: 'rush', to: { x: 14, y: 32 } }));
+  await expect(page.locator('.tag .tick')).toHaveCount(1);
+  await page.evaluate(() => (window as any).table.settled());
+  await over(page.locator('.tag .tick'));
+  await expect(tip).toHaveText('Turn done Has acted this round');
+  // The same in the list of units and on buttons.
+  if (await page.locator('.show-panel').isVisible()) await page.locator('.show-panel').click();
+  await page.getByRole('button', { name: 'Units' }).click();
+  await over(page.locator('.roster .unit i').first());
+  await expect(tip).toContainText('Health');
+  await over(page.locator('.roster .tick'));
+  await expect(tip).toContainText('Turn done');
+  await page.mouse.move(640, 5);
+  await expect(tip).toBeHidden();
   clean();
 });

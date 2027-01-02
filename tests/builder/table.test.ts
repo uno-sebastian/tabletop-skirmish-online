@@ -8,9 +8,9 @@ import { MINIS, OLD_MINIS } from '../../src/data/minis';
 import { cleanTeam } from '../../src/data/storage';
 import { BUILTIN } from '../../src/data/teams';
 import { containerOf, parseObj, unpack } from '../../src/ui/table/assets';
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
 import { tops } from '../../src/ui/table/tops';
-import { LOFTS, SITES } from '../../src/engine/sites';
+import { LOFTS, LOW, PANES, SITES } from '../../src/engine/sites';
 import { DECK, LANDMARKS, PINES, RUINS, TOWERS, container, isContainer, makeTerrain, wallsOf } from '../../src/engine/terrain';
 import { WALLS } from '../../src/engine/walls';
 import { trace } from '../../scripts/trace';
@@ -161,6 +161,31 @@ describe('buildings', () => {
   test('the walls in the rules are the walls of the models', () => {
     // If this fails, a model has changed: run `npm run walls`.
     for (const f of Object.keys(RUINS).filter(f => !Object.hasOwn(SITES, f))) expect(WALLS[f], f).toEqual(trace(readFileSync(file(f), 'utf8')));
+  });
+  test('the windows in the rules are the windows of the models', () => {
+    // If this fails, run `npm run city`.
+    let seen = 0;
+    for (const [f, s] of Object.entries(SITES)) {
+      const lines = readFileSync(file(f), 'utf8').split('\n'), geo = new BufferGeometry(), ray = new Raycaster();
+      geo.setAttribute('position', new Float32BufferAttribute(lines.filter(l => l.startsWith('v ')).flatMap(l => l.split(' ').slice(1, 4).map(v => Number(v) / 25.4)), 3));
+      geo.setIndex(lines.filter(l => l.startsWith('f ')).flatMap(l => l.trim().split(' ').slice(1, 4).map(v => parseInt(v) - 1)));
+      const mesh = new Mesh(geo, new MeshBasicMaterial({ side: DoubleSide }));
+      for (const [x, y, hw, hh, h] of s.walls) for (const floor of [0, 3.5]) {
+        // Over the top of these there is nothing but what is left of the wall, which doesn't count.
+        if (h <= LOW || Math.min(hw, hh) > 0.3 || floor >= h) continue;
+        const wide = hw >= hh, L = Math.max(hw, hh);
+        for (let u = -L + 0.05; u < L - 0.04; u += 0.1) {
+          const [px, py] = wide ? [x + u, y] : [x, y + u], near = (PANES[f] ?? []).filter(p => p[3] === floor && Math.abs(p[wide ? 1 : 0] - (wide ? y : x)) < 0.01).map(p => Math.abs(p[wide ? 0 : 1] - (wide ? px : py)) - p[2]);
+          // The frame is a little of both.
+          if (near.some(d => Math.abs(d) < 0.1)) continue;
+          ray.set(new Vector3(wide ? px : px - 0.3, floor + 1.5, wide ? py - 0.3 : py), wide ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0)); ray.far = 0.6;
+          const pane = near.some(d => d < 0);
+          if (pane) seen++;
+          expect(ray.intersectObject(mesh).length === 0, `${f} ${px.toFixed(2)},${py.toFixed(2)} floor ${floor}`).toBe(pane);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(80);
   });
   test('walls turn and mirror together with the model on the table', () => {
     for (const turn of [0, 1, 2, 3]) for (const flip of [false, true]) {

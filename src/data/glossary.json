@@ -44,8 +44,8 @@
     {"term": "Deploy", "also": ["deploys", "deployed"], "text": "Put a unit on the table before the first round. Players take turns placing one each. Against the computer, you place all of yours first."},
     {"term": "Reserve", "also": ["in reserve"], "text": "Off the table for now. The unit arrives later, for example by Ambush."},
 
-    {"term": "Line of sight", "also": ["in sight"], "text": "A clear straight line between two models. The walls of Ruins stop it, and so do Containers and Platforms unless one of the models stands at least as high. Units never do. Without it, a unit can't shoot, unless its weapon is Indirect and it uses Hold."},
-    {"term": "Cover", "also": ["in cover"], "text": "Most of the unit is inside Ruins, Fungal woods, Pine woods or Shrubs, partly hidden behind something solid, or behind a low wall. It gets +1 to its defense rolls against shooting."},
+    {"term": "Line of sight", "also": ["in sight"], "text": "A clear straight line between two models. The walls of Ruins stop it, except through their windows and gaps, and so do Containers and Platforms unless one of the models stands at least as high. Units never do. Without it, a unit can't shoot, unless its weapon is Indirect and it uses Hold."},
+    {"term": "Cover", "also": ["in cover"], "text": "Most of the unit is inside Ruins, Fungal woods, Pine woods or Shrubs, partly hidden behind something solid, or behind a low wall or a window. It gets +1 to its defense rolls against shooting."},
     {"term": "Difficult ground", "also": ["difficult terrain", "difficult"], "text": "Slow to cross. A unit that touches it can't move more than 6 inches in that move."},
     {"term": "Dangerous ground", "also": ["dangerous terrain"], "text": "Crossing it or starting there may hurt. Roll one die for each wound the unit has left: every 1 is a wound."},
     {"term": "Solid terrain", "text": "Things that can't be walked through: the walls of Ruins."},

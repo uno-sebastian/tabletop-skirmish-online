@@ -139,6 +139,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
   The picker with its previews is `src/ui/maps.ts`; ground colours are `GROUNDS` in `table/table.ts`. The id is also a CSS class on the preview, so don't pick one that `style.css` already uses.
 - `city-1` to `city-6` copy the places of a published tournament layout for another skirmish game (the middle 30" by 22"), with a ring of ruins around it. Don't use that
   game's names for them. `CITIES` gives each its name, story, roads and what fills the gaps. They aren't symmetric, so `build` rolls for which way round they lie, and `roadsOn` turns the roads along.
+- Two surfaces in the same plane flicker. `tests/builder/flicker.test.ts` finds them in all scenery drawn in code: let one stick out by 0.005" or more.
 - Everything on a map should look as if it belongs together. `ui/looks.ts` has one `Look` per map: the colour of all stone, what lies on top of it (snow, moss), banners and the
   ground, which `ui/streets.ts` paints. A new map needs one, and no pieces of another style (gothic ruins next to containers, say).
 - The city's buildings are in `engine/sites.ts`, with sizes players measured on a real set: `SITES` has the walls and doorways of each, `LOFTS` the floors between them. On the board
@@ -167,6 +168,7 @@ state plus `Marks` (rings, tape, reach, zones) and reports clicks and drags in i
 - Which floor a move goes to is up to `ui/game.ts`: `storeyFor` picks it, `changeStorey` is what the buttons beside the unit do, and `climbs` lists those buttons.
   While deploying, `settle` and `restorey` do the same without a route. In an army that is being arranged each step is played at once, so the buttons belong to the unit put down last (`placed`).
 - The game counts in inches everywhere. `ui/measures.ts` rewrites lengths on the page to centimetres for players who want that (online, `followHost` makes the host's choice count), so just write `6"` or `6 inches`.
+- The windows in the walls of the cities are in `PANES` (`engine/sites.ts`). `npm run city` cuts exactly these into the models, and `clearRay` looks through them.
 - The walls of ruins come from the models: `npm run walls` writes `engine/walls.ts`, and `wallsOf(piece)` places them. They are never stored in
   the state. Use `solids(terrain)` for everything that can't be walked through.
 - A miniature can have several poses (`files` in `data/minis.ts`). A model's place in its unit decides which one it gets. Losses come off the end, so nobody changes pose.
@@ -203,14 +205,16 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
 | --- | --- |
 | `recipes.ts` | One recipe per `Sound`, plus `LEVEL` (evens out loudness) and `echo`. `kit.ts` has the building blocks |
 | `cues.ts` | Pure: which sounds belong to a log line (`cuesOf`), an attack (`attackOf`) or a spot on the board (`surfaceAt`). Weapons and spells are recognised by name, then by rules |
-| `music.ts` | The background music |
-| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v2`), and the part of the settings window that shows them. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
-| `index.ts` | `speaker`: `play`, `cue`, `toggle`, `playMusic`. Silent until the first click, while muted (`wargame.sound`), and while the page is hidden |
+| `music.ts` | The background music. `bar` writes the notes of a fight, and `LOUD` is how loud each is, set by ear |
+| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v3`), and the part of the settings window that shows them. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
+| `index.ts` | `speaker`: `play`, `cue`, `toggle`, `playMusic`, `tryMusic`. Silent until the first click, while muted (`wargame.sound`), and while the page is hidden |
 
 - `cues.ts` matches the wording of log lines, like `rolls.ts`. `tests/builder/sound.test.ts` plays whole games against it. So does `feats.ts`, with `tests/builder/feats.test.ts`.
 - With dice on, a line is heard when its dice are told (`Roll.told`), never before: a sound must not give away a result. Duels make their own noise.
 - A spell has two sounds: its words (`castSound`) when it is announced, the same whether it works or not, and what it does (`cuesOf`) once its die has landed.
   With dice off, whatever has a call-out is heard along with it. Only the other lines are cut to the last few (`LINES`).
+- `GameView.drawTable` tells `speaker.setScene` what the music is for (`sceneOf` in `cues.ts`). A fight is heard at once, from its banner on, and calm returns after `LINGER`.
+  `LEVELS=1 npx playwright test sound -g "music of a fight"` shows how loud each kind is and how much of it is bass.
 - Dice knocks are real: `Throw.knocks` lists each contact in the physics.
 - After adding or changing a recipe, run `LEVELS=1 npx playwright test sound` to see how loud each one is.
 - `ready` calls for a player whose dice wait to be thrown. It is much softer than `turn`, because it comes with every roll.
@@ -223,6 +227,8 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
   `def.name` when a game starts, so the log has it too. Use `plainName` to get back to the team's own name.
 - Spell tokens belong to units: `orbs` in `label.ts` draws them as dots on the label above the table, and `purse` says whose can be spent on a spell. Never show a total for a player, because tokens too far away don't count.
 - Escape all text with `esc()` and coerce all numbers with `num()`. Names and even coordinates can come from another player.
+- Hold has to be confirmed like every other action. It is a `ghost` like any plan, but `GameView.move` leaves it out, because nothing changes on the table.
+- `data-hint` and `data-more` on a part of a unit's label say what it is when the pointer is on it (`GameView.hint`). Labels above the table let the pointer through, so there `Table.partAt` looks for it.
 - First click previews, Confirm or a second click commits (except while arranging an army, where one Confirm ends it all). Keep this: it prevents misclicks on phones. Objectives need a real
   double click instead of a second click, because people click around a lot while choosing a spot.
 - Dialogs are `<dialog>` elements inside `.game`, opened with `openDialog` in `ui/top.ts`. An open one blocks clicks on everything outside it, so whatever must work on top of it (messages, the crash note) goes through `onTop`, which moves it into the dialog. Call `settle(d)` before taking an open dialog off the page. The AI waits until the welcome is closed (`whenIdle`).
