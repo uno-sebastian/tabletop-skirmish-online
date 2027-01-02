@@ -13,6 +13,7 @@ export const GROUPS: Group[] = [
   { id: 'music', name: 'Background music', has: /^$/, music: 'calm', sample: null },
   { id: 'shooting', name: 'Shooting music', has: /^$/, music: 'ranged', sample: null },
   { id: 'melee', name: 'Melee music', has: /^$/, music: 'melee', sample: null },
+  { id: 'magic', name: 'Spell music', has: /^$/, music: 'magic', sample: null },
   // Browsers play a voice at full volume at most.
   { id: 'voice', name: 'Voice chat', has: /^$/, top: 1, sample: null },
   { id: 'dice', name: 'Dice throws', has: /^die\./, base: 0.85, sample: 'die.felt' },
@@ -20,8 +21,9 @@ export const GROUPS: Group[] = [
   { id: 'ignore', name: 'Wounds ignored', has: /^ignore$/, base: 0.5, sample: 'ignore' },
   { id: 'gun', name: 'Guns', has: /^gun\./, base: 0.5, sample: 'gun.rifle' },
   { id: 'swing', name: 'Melee swings', has: /^swing\./, base: 0.5, sample: 'swing.blade' },
-  { id: 'spell', name: 'Attack spells', has: /^(spell\.|fizzle$|(cast|muse)\.harm$)/, base: 0.5, sample: 'spell.storm.0' },
-  { id: 'gift', name: 'Blessings, curses, healing', has: /^(bless\.|curse\.|mend$|(cast|muse)\.gift$)/, base: 0.5, sample: 'bless.0' },
+  { id: 'cast', name: 'Casting a spell', has: /^(cast|muse)\./, base: 0.5, sample: 'cast.harm' },
+  { id: 'spell', name: 'Attack spells', has: /^(spell\.|fizzle$)/, base: 0.5, sample: 'spell.storm.0' },
+  { id: 'gift', name: 'Blessings, curses, healing', has: /^(bless\.|curse\.|mend$)/, base: 0.5, sample: 'bless.0' },
   { id: 'power', name: 'Special rules', has: /^(ward|surge|wild|resolve|falter|grim|counter|dash|emerge)$/, base: 0.5, sample: 'resolve' },
   { id: 'step', name: 'Footsteps', has: /^step\./, base: 0.8, sample: 'step.stone' },
   { id: 'climb', name: 'Climbing', has: /^climb\./, base: 0.8, sample: 'climb.wood' },
@@ -57,6 +59,13 @@ export function readLevels(text: string | null): Map<string, number> {
   return out;
 }
 
+/** Levels from before spells got their own music, and casting its own slider. Both stay as loud as what they were part of, or are most like. */
+export function withMagic(out: Map<string, number>): Map<string, number> {
+  const cast = out.get('spell') ?? out.get('gift'), music = out.get('shooting');
+  if (cast !== undefined) out.set('cast', cast);
+  if (music !== undefined) out.set('magic', music);
+  return out;
+}
 /** Levels from before `turn` and `cry` got quieter and fights got their own music. Everything stays as loud as the player had set it. */
 export function oldLevels(text: string | null): Map<string, number> {
   const out = readLevels(text), music = out.get('music');

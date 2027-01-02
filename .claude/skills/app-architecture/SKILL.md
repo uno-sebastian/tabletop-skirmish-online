@@ -208,7 +208,7 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
 | `recipes.ts` | One recipe per `Sound`, plus `LEVEL` (evens out loudness) and `echo`. `kit.ts` has the building blocks |
 | `cues.ts` | Pure: which sounds belong to a log line (`cuesOf`), an attack (`attackOf`) or a spot on the board (`surfaceAt`). Weapons and spells are recognised by name, then by rules |
 | `music.ts` | The background music. `bar` writes the notes of a fight, and `LOUD` is how loud each is, set by ear |
-| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v3`), and the part of the settings window that shows them. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
+| `levels.ts`, `window.ts` | The groups with a volume slider (`wargame.levels.v4`), and the part of the settings window that shows them. `base` is how loud a group is at 100%. Each sound belongs to exactly one group |
 | `index.ts` | `speaker`: `play`, `cue`, `toggle`, `playMusic`, `tryMusic`. Silent until the first click, while muted (`wargame.sound`), and while the page is hidden |
 
 - `cues.ts` matches the wording of log lines, like `rolls.ts`. `tests/builder/sound.test.ts` plays whole games against it. So does `feats.ts`, with `tests/builder/feats.test.ts`.
@@ -217,6 +217,7 @@ That one is an Easter egg: about 1 loss in 50 comes with it, once a match at mos
 - A spell has two sounds: its words (`castSound`) when it is announced, the same whether it works or not, and what it does (`cuesOf`) once its die has landed.
   With dice off, whatever has a call-out is heard along with it. Only the other lines are cut to the last few (`LINES`).
 - `GameView.drawTable` tells `speaker.setScene` what the music is for (`sceneOf` in `cues.ts`). A fight is heard at once, from its banner on, and calm returns after `LINGER`.
+  Spells have their own (`magic`): from the words of a spell, while the other side may resist it and its dice are rolled, until its call-out is gone. Thinking of one has no music.
   `LEVELS=1 npx playwright test sound -g "music of a fight"` shows how loud each kind is and how much of it is bass.
 - Dice knocks are real: `Throw.knocks` lists each contact in the physics.
 - After adding or changing a recipe, run `LEVELS=1 npx playwright test sound` to see how loud each one is.

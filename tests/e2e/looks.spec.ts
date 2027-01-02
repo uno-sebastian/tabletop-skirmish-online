@@ -63,7 +63,7 @@ test('sound levels in the settings: sliders for each kind of sound, which are ke
   const box = page.locator('.settings-box .levels'), dice = box.getByLabel('Dice throws');
   const open = async () => { await page.getByRole('button', { name: 'Settings', exact: true }).click(); await expect(dice).toBeHidden(); await box.getByText('Sound levels').click(); };
   await open();
-  await expect(box.getByRole('slider')).toHaveCount(28);
+  await expect(box.getByRole('slider')).toHaveCount(30);
   const heard = () => page.evaluate(() => (window as any).speaker.heard as string[]);
   await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
   await dice.fill('50');

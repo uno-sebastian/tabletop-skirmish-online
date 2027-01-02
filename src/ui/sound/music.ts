@@ -7,25 +7,25 @@ const PLUCKS = [293.7, 349.2, 392, 440, 523.3, 587.3];
 const AHEAD = 2.5, EVERY = 1;
 const pick = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)];
 
-/** What the music is for: moving units around, shooting, or melee. */
-export type Scene = 'calm' | 'ranged' | 'melee';
+/** What the music is for: moving units around, shooting, melee, or a spell that has been cast and isn't settled yet. */
+export type Scene = 'calm' | 'ranged' | 'melee' | 'magic';
 type Fight = Exclude<Scene, 'calm'>;
 
-/** One sixteenth in seconds. Both fights share the beat, so that one can take over from the other on it. */
+/** One sixteenth in seconds. All of them share the beat, so that one can take over from the other on it. */
 const STEP = 60 / 126 / 4, BEAT = STEP * 4, BAR = STEP * 16;
 /** How slowly a fight dies away. After five times this, in seconds, it is gone. */
 const FADE = 1.1;
 /** One note. `at` counts sixteenths from the start of the bar. Without a `type` it is noise around `f`. */
 export interface Note { at: number; f: number; to?: number; dur: number; loud: number; type?: OscillatorType; cut?: number; a?: number }
 
-/** The lowest note of each bar. Shooting moves on like the chords do, and melee grinds on next to the same note. */
-const ROOTS: Record<Fight, number[]> = { ranged: [73.4, 73.4, 58.3, 65.4, 73.4, 73.4, 87.3, 65.4], melee: [36.7, 36.7, 38.9, 36.7, 36.7, 36.7, 32.7, 38.9] };
+/** The lowest note of each bar. Shooting moves on like the chords do, melee grinds on next to the same note, and magic hangs in the air and slips half a step to either side. */
+const ROOTS: Record<Fight, number[]> = { ranged: [73.4, 73.4, 58.3, 65.4, 73.4, 73.4, 87.3, 65.4], melee: [36.7, 36.7, 38.9, 36.7, 36.7, 36.7, 32.7, 38.9], magic: [73.4, 73.4, 77.8, 69.3] };
 const up = (f: number, half: number) => f * 2 ** (half / 12);
 
-/** How loud each is at 100%, set by ear. */
-const LOUD: Record<Fight, number> = { ranged: 1.17, melee: 0.575 };
+/** How loud each is at 100%, set by ear, but for magic: that one only by measuring. */
+const LOUD: Record<Fight, number> = { ranged: 1.17, melee: 0.575, magic: 1 };
 
-/** One bar of music for a fight. Shooting is quick and bright, melee is slow, heavy and nearly all bass. */
+/** One bar of music. Shooting is quick and bright, melee is slow, heavy and nearly all bass, and magic shimmers over a heartbeat, waiting for what will come of it. */
 export function bar(fight: Fight, n: number): Note[] {
   const root = ROOTS[fight][n % ROOTS[fight].length], third = root === 73.4 ? 3 : 4, run = [0, third, 7, third, 12, 7, third, 7], out: Note[] = [], last = n % 4 === 3;
   const on = (steps: number[], f: (at: number, i: number) => Omit<Note, 'at'>) => steps.forEach((at, i) => out.push({ at, ...f(at, i) }));
@@ -37,6 +37,18 @@ export function bar(fight: Fight, n: number): Note[] {
     on(last ? [3, 6, 11, 13, 14, 15] : [3, 6, 11], () => ({ f: 150, to: 82, dur: 0.22, loud: 0.08, type: 'sine' }));
     on([4, 12], () => ({ f: 1700, dur: 0.13, loud: 0.1 }));
     on(every(2, 1), () => ({ f: 7500, dur: 0.045, loud: 0.05 }));
+    return out;
+  }
+  if (fight === 'magic') {
+    // A minor chord with a seventh that doesn't belong, so it never comes to rest.
+    const shimmer = [0, 7, 11, 14, 15, 14, 11, 7];
+    on([0, 3, 8, 11], at => ({ f: at % 8 ? 84 : 96, to: 44, dur: 0.34, loud: at % 8 ? 0.1 : 0.15, type: 'sine' }));
+    on([0], () => ({ f: root, dur: 1.95, loud: 0.1, type: 'sine', a: 0.25 }));
+    for (const h of [0, 7, 11]) for (const d of [0.996, 1.005]) on([0], () => ({ f: up(root * 2, h) * d, dur: 2.1, loud: 0.024, type: 'sawtooth', cut: 720, a: 0.9 }));
+    on(every(2), (at, i) => ({ f: up(root * 8, shimmer[(i + n * 3) % 8]), dur: 0.55, loud: at % 8 ? 0.026 : 0.036, type: 'triangle', cut: 3600, a: 0.02 }));
+    // Each one answered an octave higher, like an echo.
+    on(every(4, 3), (_, i) => ({ f: up(root * 16, shimmer[(i * 2 + n) % 8]), dur: 0.4, loud: 0.011, type: 'sine', cut: 6000, a: 0.03 }));
+    on([last ? 4 : 8], () => ({ f: 2100, dur: last ? 1.4 : 0.9, loud: last ? 0.045 : 0.028, a: last ? 1.1 : 0.6 }));
     return out;
   }
   on([0, 3, 6, 8, 11, 14], at => ({ f: root, dur: 0.42, loud: at % 8 ? 0.15 : 0.2, type: 'sine', a: 0.01 }));
@@ -74,7 +86,7 @@ export class Music {
     this.bus.gain.linearRampToValueAtTime(1, t + rise);
     this.bus.connect(out);
     const part = () => { const g = ctx.createGain(); g.connect(this.bus); return g; };
-    this.volume = { calm: part(), ranged: part(), melee: part() };
+    this.volume = { calm: part(), ranged: part(), melee: part(), magic: part() };
     this.calm = ctx.createGain();
     this.calm.connect(this.volume.calm);
     this.next = { chord: t + 1, drum: t + 7, pluck: t + 10 };

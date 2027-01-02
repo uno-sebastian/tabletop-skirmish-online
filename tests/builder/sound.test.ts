@@ -9,7 +9,7 @@ import { newLines } from '../../src/ui/rolls';
 import { attackOf, bladeOf, cuesOf, elementOf, gunOf, sceneOf, surfaceAt, type Attack } from '../../src/ui/sound/cues';
 import { RECIPES, type Sound } from '../../src/ui/sound/recipes';
 import { bar } from '../../src/ui/sound/music';
-import { GROUPS, TOP, baseOf, groupOf, oldLevels, readLevels } from '../../src/ui/sound/levels';
+import { GROUPS, TOP, baseOf, groupOf, oldLevels, readLevels, withMagic } from '../../src/ui/sound/levels';
 import { cryFor, moodOf } from '../../src/ui/ponder';
 import { Dice, SOFT, simulate } from '../../src/ui/table/throw';
 
@@ -98,14 +98,28 @@ describe('what things sound like', () => {
     expect(sceneOf(on(back), { melee: false })).toBe('ranged');
     expect(sceneOf(on({ phase: 'over' }), { melee: true })).toBe('calm');
   });
+  test('the music is for a spell from its words until it is settled, also while somebody may resist it', () => {
+    const on = (o: object) => ({ phase: 'play', pending: [], active: null, ...o }) as unknown as GameState;
+    expect(sceneOf(on({}), null, true)).toBe('magic');
+    expect(sceneOf(on({ active: { stage: 'shoot' } }), null, true)).toBe('magic');
+    expect(sceneOf(on({ pending: [{ t: 'dispel' }] }), null)).toBe('magic');
+    expect(sceneOf(on({ pending: [{ t: 'dispel' }], active: { stage: 'cast' } }), null)).toBe('magic');
+    expect(sceneOf(on({}), { melee: true }, true)).toBe('melee');
+    expect(sceneOf(on({ phase: 'over' }), null, true)).toBe('calm');
+  });
   test('every bar of a fight stays in time, and melee is the lower of the two', () => {
-    const low = (k: 'ranged' | 'melee') => { let bass = 0, all = 0; for (let n = 0; n < 8; n++) for (const x of bar(k, n)) { expect(x.at).toBeGreaterThanOrEqual(0); expect(x.at).toBeLessThan(16); all += x.loud; if (x.f < 130 && x.type) bass += x.loud; } return bass / all; };
+    const low = (k: 'ranged' | 'melee' | 'magic') => { let bass = 0, all = 0; for (let n = 0; n < 8; n++) for (const x of bar(k, n)) { expect(x.at).toBeGreaterThanOrEqual(0); expect(x.at).toBeLessThan(16); all += x.loud; if (x.f < 130 && x.type) bass += x.loud; } return bass / all; };
     expect(low('melee')).toBeGreaterThan(0.85);
     expect(low('ranged')).toBeLessThan(0.65);
+    expect(low('magic')).toBeLessThan(0.65);
   });
 
   test('100% is as loud as it was set by ear', () => {
     expect((['gun.rifle', 'thonk.wood', 'wreck.cut', 'hum', 'slup', 'turn', 'cry.move.0'] as Sound[]).map(baseOf)).toEqual([0.5, 0.35, 0.6, 1.2, 1, 0.55, 0.54]);
+  });
+  test('levels saved before spells had sliders of their own sound the same', () => {
+    expect(Object.fromEntries(withMagic(readLevels('{"spell":0.4,"gift":0.9,"shooting":0.6}')))).toEqual({ spell: 0.4, gift: 0.9, shooting: 0.6, cast: 0.4, magic: 0.6 });
+    expect(withMagic(readLevels(null)).size).toBe(0);
   });
   test('levels saved before 100% changed stay as loud as they were', () => {
     expect(Object.fromEntries(oldLevels('{"turn":0.55,"cry":0.45,"gun":0.5,"music":0.3}'))).toEqual({ turn: 1, cry: 1, gun: 0.5, music: 0.3, shooting: 0.3, melee: 0.3 });

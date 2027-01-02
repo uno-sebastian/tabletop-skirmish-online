@@ -1,7 +1,7 @@
 import { keep, recall } from '../dom';
 import type { Cue } from './cues';
 import { Kit } from './kit';
-import { GROUPS, baseOf, groupOf, oldLevels, readLevels, topOf } from './levels';
+import { GROUPS, baseOf, groupOf, oldLevels, readLevels, topOf, withMagic } from './levels';
 import { Music, type Scene } from './music';
 import { LEVEL, RECIPES, echo, type Sound, type Voice } from './recipes';
 
@@ -18,12 +18,14 @@ const APART = 0.022;
 const CROWD = 28;
 /** While "Your turn" rings, the other player's voice is this loud, for this many milliseconds. */
 const DIP = 0.85, DIP_TIME = 1000;
-/** Where levels are kept. Rename it when a group's `base` changes, or old levels would count on top of the new ones. `oldLevels` converts those from `OLD_LEVELS`. */
-const LEVELS = 'levels.v3', OLD_LEVELS = 'levels.v2';
+/** Where levels are kept. Rename it when a group's `base` changes, or old levels would count on top of the new ones. `withMagic` and `oldLevels` convert those from before. */
+const LEVELS = 'levels.v4', LEVELS_3 = 'levels.v3', LEVELS_2 = 'levels.v2';
 /** How long music is played to try it out, in milliseconds. */
 const TRIAL = 5000;
 /** The music stays with a fight for this many milliseconds after it. Attacks follow each other closely, and it shouldn't go back and forth. */
 const LINGER = 6000;
+/** And this long with a spell, which is over once it has been told. */
+const SPELL_LINGERS = 1500;
 
 /** Everything sounds pass on their way out: effects and echo, then a limiter so that a big fight never crackles. */
 export function mixer(ctx: BaseAudioContext) {
@@ -73,8 +75,10 @@ class Speaker {
 
   /** How loud the player wants a group of sounds: 1 is normal. */
   level(id: string) {
-    const kept = this.levels ? null : recall(LEVELS);
-    this.levels ??= kept === null ? oldLevels(recall(OLD_LEVELS)) : readLevels(kept);
+    if (!this.levels) {
+      const kept = recall(LEVELS), third = recall(LEVELS_3);
+      this.levels = kept !== null ? readLevels(kept) : withMagic(third !== null ? readLevels(third) : oldLevels(recall(LEVELS_2)));
+    }
     return this.levels.get(id) ?? 1;
   }
   setLevel(id: string, v: number) {
@@ -148,7 +152,7 @@ class Speaker {
   /** Changes the music along with the game. A fight is heard at once, and calm returns a little later. Call it as often as you like. */
   setScene(to: Scene) {
     if (to === 'calm') {
-      if (this.scene !== 'calm') this.calming ||= window.setTimeout(() => { this.calming = 0; this.scene = 'calm'; this.music?.turn('calm'); }, LINGER);
+      if (this.scene !== 'calm') this.calming ||= window.setTimeout(() => { this.calming = 0; this.scene = 'calm'; this.music?.turn('calm'); }, this.scene === 'magic' ? SPELL_LINGERS : LINGER);
       return;
     }
     clearTimeout(this.calming);

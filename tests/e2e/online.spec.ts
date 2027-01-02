@@ -161,6 +161,36 @@ test('each player sees and hears the other think of a spell, and then cast it', 
   clean();
 });
 
+test('both players hear the music of a spell while one may resist it and while its die is rolled', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser, 'throw');
+  await join(guest, code);
+  await host.evaluate(() => {
+    const s = (window as any).game.state;
+    for (const k of s.units) k.tokens = 0;
+    for (const id of ['0-0', '1-0']) { const u = s.units.find((k: any) => k.id === id); u.def.rules = [{ n: 'Caster', v: 1 }]; u.tokens = 2; }
+    s.spells[1] = [{ name: 'Static Lash', cost: 1, kind: 'hits', range: 18, targets: 1, hits: 1, rules: [], gives: '' }];
+  });
+  await clash(host, guest, { '0-0': [24, 20], '0-1': [40, 44], '1-0': [24, 8], '1-1': [6, 4] });
+  await expect.poll(() => guest.evaluate(() => (window as any).game.state.turn)).toBe(1);
+  const music = (p: Page) => p.evaluate(() => (window as any).speaker.scene as string), both = async () => [await music(host), await music(guest)];
+  // The units taken off for this test get a slide first, and it rings once that is over.
+  await expect.poll(() => guest.evaluate(() => (window as any).speaker.heard.includes('turn')), { timeout: long(25_000) }).toBe(true);
+  expect(await both()).toEqual(['calm', 'calm']);
+  await guest.evaluate(() => (window as any).game.send({ t: 'cast', unit: '1-0', spell: 0, targets: ['0-0'], boost: 0 }));
+  await expect(host.locator('.prompt')).toContainText('Resist the spell?', { timeout: long(15_000) });
+  await expect.poll(both).toEqual(['magic', 'magic']);
+  // However long the other player takes to decide.
+  await host.waitForTimeout(2500);
+  expect(await both()).toEqual(['magic', 'magic']);
+  await host.getByRole('button', { name: /^Spend 1/ }).click();
+  // The die waits in the hand of whoever casts.
+  await expect(guest.locator('.tray')).toHaveClass(/hand/, { timeout: long(15_000) });
+  await expect(host.locator('.tray')).toBeVisible({ timeout: long(15_000) });
+  await host.waitForTimeout(2500);
+  expect(await both()).toEqual(['magic', 'magic']);
+  clean();
+});
+
 test('dice thrown over the battlefield are seen and heard by the other player', async ({ browser }) => {
   const { host, guest, code, clean } = await table(browser, 'throw');
   await join(guest, code);

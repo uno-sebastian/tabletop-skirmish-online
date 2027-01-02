@@ -150,7 +150,7 @@ test('the music of a fight can be heard, melee has more bass, and nothing crackl
   const all = await page.evaluate(async () => {
     const load = (p: string) => import(/* @vite-ignore */ p), { mixer } = await load('/src/ui/sound/index.ts'), { Music } = await load('/src/ui/sound/music.ts');
     const rate = 44100, out: Record<string, { peak: number; loud: number; bass: number }> = {};
-    for (const scene of ['calm', 'ranged', 'melee']) {
+    for (const scene of ['calm', 'ranged', 'melee', 'magic']) {
       const ctx = new OfflineAudioContext(1, rate * 20, rate), m = new Music(ctx, mixer(ctx).music, scene);
       // It is written down a little at a time, as it is when it is played.
       for (let t = 1; t < 20; t++) void ctx.suspend(t).then(() => { m.write(); void ctx.resume(); });
@@ -165,7 +165,7 @@ test('the music of a fight can be heard, melee has more bass, and nothing crackl
   });
   if (process.env.LEVELS) console.log(all);
   // How loud each is was set by ear, and is for nobody to even out.
-  for (const k of ['ranged', 'melee']) expect(all[k].loud).toBeGreaterThan(all.calm.loud / 2);
+  for (const k of ['ranged', 'melee', 'magic']) expect(all[k].loud).toBeGreaterThan(all.calm.loud / 2);
   expect(all.melee.bass).toBeGreaterThan(all.ranged.bass * 1.3);
   for (const s of Object.values(all)) expect(s.peak).toBeLessThan(0.9);
 });
@@ -189,6 +189,26 @@ test('the music turns to shooting and to melee, and calms down after', async ({ 
   clean();
 });
 
+test('music plays from the words of a spell until it has been told', async ({ page }) => {
+  const clean = strict(page, 'auto');
+  await meet(page, { '0-0': [24, 30, 2], '0-1': [30, 30], '1-0': [24, 20], '1-1': [6, 4] }, [1], 0, 'hotseat');
+  const music = () => page.evaluate(() => (window as any).speaker.scene as string);
+  await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
+  await tap(page, 24, 30);
+  await page.locator('[data-act=spell]').click();
+  // Thinking of it is quiet.
+  expect(await music()).toBe('calm');
+  await page.locator('[data-act=cast]').click();
+  await expect.poll(music).toBe('magic');
+  // Before its die is thrown, and still while it is told.
+  await expect(page.locator('.feat')).toContainText(/Needs \d\+ to work/);
+  expect(await music()).toBe('magic');
+  await expect(page.locator('.feat')).toContainText('fizzles', { timeout: long(20_000) });
+  expect(await music()).toBe('magic');
+  await expect.poll(music, { timeout: long(15_000) }).toBe('calm');
+  clean();
+});
+
 test('each kind of music has a slider, which plays a bit of it, and old levels are kept', async ({ page }) => {
   const clean = strict(page);
   await page.addInitScript(() => localStorage.setItem('wargame.levels.v2', '{"turn":0.55,"music":0.4}'));
@@ -200,7 +220,7 @@ test('each kind of music has a slider, which plays a bit of it, and old levels a
   await expect(slider('Background music')).toHaveValue('40');
   const kind = () => page.evaluate(() => { const m = (window as any).speaker.music; return m ? m.fight?.kind ?? 'calm' : null; });
   await page.evaluate(async () => { const load = (p: string) => import(/* @vite-ignore */ p); (window as any).speaker = (await load('/src/ui/sound/index.ts')).speaker; });
-  for (const [name, is, id] of [['Shooting music', 'ranged', 'shooting'], ['Melee music', 'melee', 'melee']]) {
+  for (const [name, is, id] of [['Shooting music', 'ranged', 'shooting'], ['Melee music', 'melee', 'melee'], ['Spell music', 'magic', 'magic']]) {
     await slider(name).fill('70');
     await expect.poll(kind).toBe(is);
     expect(await page.evaluate(k => (window as any).speaker.level(k), id)).toBe(0.7);

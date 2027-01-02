@@ -1975,7 +1975,8 @@ export class GameView {
   private drawTable() {
     const at = this.staged, s = at?.state ?? this.s;
     this.table?.sync(s, at ? { ...this.marks(s), pose: at.pose } : this.marks(s));
-    speaker.setScene(sceneOf(s, this.fight));
+    // The call-out is there from the words of a spell until everybody has read what came of it.
+    speaker.setScene(sceneOf(s, this.fight, !!this.card?.views.some(v => v.feat.kind === 'spell')));
     this.muse();
     this.share();
   }
