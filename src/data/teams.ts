@@ -27,6 +27,7 @@ const LOOKS: Record<string, [mini: string, paint: string]> = {
   forgemaster: ['trader', 'copper'], 'piston-a': ['warbot', 'obsidian'], 'piston-b': ['warbot', 'obsidian'], bulwark: ['peacekeeper', 'copper'], crucible: ['cipher', 'obsidian'],
   packlord: ['tikbalang', 'warpaint'], 'mane-a': ['darkwood', 'hide'], 'mane-b': ['darkwood', 'hide'], bonecaller: ['juggernaut', 'warpaint'], mauler: ['minotaur', 'hide'],
   prior: ['draugr', 'iron'], 'rusted-a': ['bonesuit', 'verdigris'], 'rusted-b': ['bonesuit', 'verdigris'], chanter: ['arcanist', 'iron'], acid: ['exoknight', 'verdigris'],
+  'high-ringer': ['arcanist', 'steel'], 'toll-a': ['peacekeeper', 'iron'], 'toll-b': ['peacekeeper', 'iron'], hammerer: ['blade', 'steel'], censer: ['hardsuit', 'iron'],
   marshal: ['commander', 'sunlit'], storm: ['blade', 'dawn'], rifle: ['spacer', 'dawn'], far: ['kneeler', 'dawn'], siege: ['hardsuit', 'sunlit'],
 };
 
@@ -178,6 +179,18 @@ const TEAMS: Team[] = [
       u('rusted-b', 'Corroded Brothers', 3, 4, 3, 1, '', w('Scale Rifle', 24, 1, 'AP(1), Shred'), w('Gauntlet', 0, 1)),
       u('chanter', 'Rust Chanter', 1, 4, 4, 3, 'Caster(2)', w('Bell Staff', 0, 2, 'AP(1)')),
       u('acid', 'Acid Bearer', 1, 4, 3, 3, '', w('Acid Sprayer', 12, 2, 'Reliable, Blast(3), Shred'), w('Gauntlet', 0, 1)),
+    ],
+  },
+  {
+    id: 'stillbell', name: 'Stillbell Tribunal', builtin: true,
+    blurb: 'Judges who carry cast bells. Their hum smothers sorcery, and their hammers settle the rest.',
+    armyRule: { n: 'Spell Resistance' },
+    units: [
+      u('high-ringer', 'High Ringer', 1, 3, 3, 3, 'Hero, Fearless', w('Verdict Pistol', 12, 2, 'AP(1)'), w('Bell Mace', 0, 3, 'AP(2)')),
+      u('toll-a', 'Tollkeepers', 3, 4, 3, 1, '', w('Chain Carbine', 18, 1, 'AP(1)'), w('Handbell Flail', 0, 2)),
+      u('toll-b', 'Tollkeepers', 3, 4, 3, 1, '', w('Chain Carbine', 18, 1, 'AP(1)'), w('Handbell Flail', 0, 2)),
+      u('hammerer', 'Bronze Hammerer', 1, 3, 3, 3, 'Furious, Fast', w('Founder\'s Hammer', 0, 4, 'AP(2)')),
+      u('censer', 'Slag Pourer', 1, 4, 3, 3, 'Repel Ambushers', w('Burning Ladle', 12, 1, 'AP(1), Reliable, Blast(3)'), w('Iron Hook', 0, 2)),
     ],
   },
   {
