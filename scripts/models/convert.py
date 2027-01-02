@@ -54,6 +54,12 @@ def used(v, f):
     return v[u], inv.reshape(-1, 3)
 
 
+def slabs(v, f, ranges):
+    """Cuts one model into several, each with its range on the x axis."""
+    x = v[f][:, :, 0].mean(1)
+    return [(name, *used(v, f[(x > lo) & (x < hi)])) for name, (lo, hi) in ranges.items()]
+
+
 def pile(parts, top):
     """Puts parts on top of each other as one model, and presses whatever sticks out above `top` flat."""
     vs, fs, n = [], [], 0
@@ -127,17 +133,17 @@ def main():
         if 'join' in m:
             if len(ready) < len(m['files']):
                 continue
+            cut = m.get('pieces', {})
+            ready = [p for name, v, f in ready for p in (slabs(v, f, cut[name]) if name in cut else [(name, v, f)])]
             ready = [(m['join']['name'], *assemble([(v, f, m['join']['parts'][name]) for name, v, f in ready]))]
         if 'split' in m and ready:
-            _, v, f = ready[0]
-            x = v[f][:, :, 0].mean(1)
-            ready = [(name, *used(v, f[(x > lo) & (x < hi)])) for name, (lo, hi) in m['split'].items()]
+            ready = slabs(*ready[0][1:], m['split'])
         if not ready:
             continue
         k = m['height'] / max(np.ptp(v[:, 1]) for _, v, _ in ready) if 'height' in m else m['scale']
         for name, v, f in ready:
             v = v * k
-            low = v[v[:, 1] < v[:, 1].min() + 1.5] if mini else v
+            low = v if not mini else v[v[:, 1] > v[:, 1].max() * .6] if m.get('hovers') else v[v[:, 1] < v[:, 1].min() + 1.5]
             mid = (low.min(0) + low.max(0)) / 2
             v = v - [mid[0], v[:, 1].min(), mid[2]]
             w, g = shrink(v, f, m['tris'], mini or m['kind'] in ('ruin', 'tower', 'mines', 'block', 'high'), not mini)
