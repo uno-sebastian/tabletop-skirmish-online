@@ -23,7 +23,8 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PAGE}`, channel: process.env.E2E_BROWSER ?? 'chrome', trace: 'retain-on-failure', viewport: { width: 1280, height: 800 },
     // The table needs WebGL, which machines without a graphics card only have in software.
-    launchOptions: { args: ['--enable-unsafe-swiftshader', ...(SOFT ? ['--use-angle=swiftshader'] : [])] },
+    // Voice chat gets a microphone that beeps, and never the real one.
+    launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', ...(SOFT ? ['--use-angle=swiftshader'] : [])] },
   },
   webServer: [
     { command: `npx peerjs --port ${PEER} --path /`, url: `http://localhost:${PEER}/`, reuseExistingServer: false },

@@ -80,6 +80,8 @@ describe('what things sound like', () => {
     for (const s of Object.keys(RECIPES) as Sound[]) expect(GROUPS.filter(g => g.has.test(s)), s).toHaveLength(1);
     for (const g of GROUPS) if (g.sample && g.id !== 'all') expect(groupOf(g.sample)).toBe(g.id);
     expect([...readLevels('{"dice":0.5,"gun":99,"music":"loud","nope":1}')]).toEqual([['dice', 0.5], ['gun', TOP]]);
+    // A voice can't be made louder than it comes in.
+    expect([...readLevels('{"voice":2}')]).toEqual([['voice', 1]]);
     for (const bad of [null, '', 'null', '[', '5']) expect(readLevels(bad).size).toBe(0);
   });
 

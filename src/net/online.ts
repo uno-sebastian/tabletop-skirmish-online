@@ -1,5 +1,6 @@
 import { Peer, type DataConnection } from 'peerjs';
 import { cleanLive, type Live, type Look } from './live';
+import { Voice } from './voice';
 import { STATE_VERSION, type Action, type GameState, type Team } from '../engine/types';
 
 /**
@@ -16,6 +17,8 @@ export type Msg =
   | { t: 'refuse'; why: string }
   | { t: 'ping' }
   | { t: 'live'; m: Live }
+  /** Whether the sender's microphone is on. Older versions ignore it. */
+  | { t: 'mic'; on: boolean }
   | { t: 'leave' }
   | { t: 'part'; d: string; end: boolean };
 
@@ -100,6 +103,7 @@ export class Host {
   private conn: DataConnection | null = null;
   private drop: (() => void) | null = null;
   private token: string | null = null;
+  readonly voice = new Voice(id => !!this.conn?.open && id === this.conn.peer);
 
   constructor(private ev: HostEvents) { this.open(0); }
 
@@ -108,6 +112,7 @@ export class Host {
     const p = (this.peer = new Peer(PREFIX + code, OPTIONS));
     p.on('open', () => this.ev.code(code));
     p.on('connection', c => this.accept(c));
+    p.on('call', c => this.voice.answer(c));
     p.on('error', e => {
       const type = (e as { type: string }).type;
       if (type === 'unavailable-id' && tries < 3) { p.destroy(); this.open(tries + 1); return; }
@@ -128,7 +133,7 @@ export class Host {
           setTimeout(stop, 1000);
           return;
         }
-        if (this.conn !== c) this.drop?.();
+        if (this.conn !== c) { this.drop?.(); this.voice.part(); }
         this.conn = c;
         this.drop = stop;
         if (back) this.ev.rejoined(m.look);
@@ -136,13 +141,16 @@ export class Host {
           this.token = String(m.token);
           this.ev.joined(m.name, m.team, m.look);
         }
+        // Not if the game was called off just now.
+        if (this.conn === c) this.voice.meet({ peer: this.peer, id: c.peer, tell: on => this.send({ t: 'mic', on }) });
       } else if (c === this.conn) {
         if (m.t === 'action') this.ev.action(m.a, m.seq);
         else if (m.t === 'live') { const x = cleanLive(m.m); if (x) this.ev.live(x); }
-        else if (m.t === 'leave') { this.conn = null; stop(); this.ev.left(); }
+        else if (m.t === 'mic') this.voice.told(m.on);
+        else if (m.t === 'leave') { this.conn = null; stop(); this.voice.end(); this.ev.left(); }
       }
     }, () => {
-      if (c === this.conn) { this.conn = null; this.ev.lost(); }
+      if (c === this.conn) { this.conn = null; this.voice.part(); this.ev.lost(); }
     });
   }
 
@@ -150,6 +158,7 @@ export class Host {
   /** The dice seed stays with the host so the guest's browser can't predict rolls. */
   sendState(s: GameState) { this.send({ t: 'state', state: { ...s, rng: 0 } }); }
   close() {
+    this.voice.end();
     this.send({ t: 'leave' });
     const drop = this.drop, peer = this.peer;
     this.conn = null;
@@ -173,10 +182,12 @@ export class Guest {
   private closed = false;
   private playing = false;
   private retryUntil = 0;
+  readonly voice = new Voice(id => !!this.conn?.open && id === PREFIX + this.code);
 
   constructor(private code: string, private name: string, private team: Team, private look: () => Look, private ev: GuestEvents) {
     const p = (this.peer = new Peer(OPTIONS));
     p.on('open', () => { if (!this.conn) this.connect(); });
+    p.on('call', c => this.voice.answer(c));
     p.on('error', e => {
       if (this.closed) return;
       if (this.playing) { if (!this.conn?.open) this.retry(); }
@@ -190,7 +201,7 @@ export class Guest {
     const c = this.peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
     if (!c) return this.retry();
     this.conn = c;
-    let opened = false;
+    let opened = false, met = false;
     // A direct route can be impossible on strict networks, and PeerJS may never say so.
     const timer = setTimeout(() => {
       if (opened || this.closed || this.conn !== c) return;
@@ -204,7 +215,14 @@ export class Guest {
     });
     this.drop = wire(c, m => {
       if (this.conn !== c) return;
-      if (m.t === 'state') { this.playing = true; this.retryUntil = 0; this.ev.state(m.state); }
+      if (m.t === 'state') {
+        this.playing = true;
+        this.retryUntil = 0;
+        this.ev.state(m.state);
+        // Only now, because the host doesn't take calls before it knows who this is.
+        if (!met && this.conn === c) { met = true; this.voice.meet({ peer: this.peer, id: c.peer, tell: on => { if (c.open) post(c, { t: 'mic', on }); } }); }
+      }
+      else if (m.t === 'mic') this.voice.told(m.on);
       else if (m.t === 'live') { const x = cleanLive(m.m); if (x) this.ev.live(x); }
       else if (m.t === 'reject') this.ev.reject(String(m.why));
       else if (m.t === 'refuse') this.end(String(m.why));
@@ -212,6 +230,7 @@ export class Guest {
     }, () => {
       if (this.conn !== c || this.closed) return;
       this.conn = null;
+      this.voice.part();
       if (this.playing) this.retry();
       else this.end('The connection closed before the game started.');
     });
@@ -229,6 +248,7 @@ export class Guest {
   private end(why: string) {
     if (this.closed) return;
     this.closed = true;
+    this.voice.end();
     this.drop?.();
     this.peer.destroy();
     this.ev.ended(why);
@@ -239,6 +259,7 @@ export class Guest {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.voice.end();
     if (this.conn?.open) this.conn.send({ t: 'leave' });
     setTimeout(() => { this.drop?.(); this.peer.destroy(); }, 300);
   }

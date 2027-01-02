@@ -105,9 +105,10 @@ fieldset { border: 1px solid var(--line); border-radius: 4px; padding: .9rem; di
 .tools button, .keys { min-height: 2.1rem; padding: .3rem .7rem; font-size: .88rem; } .tools button:not([aria-pressed=true]), .keys { background: var(--glass); }
 .tools .icon { padding: .3rem .5rem; line-height: 0; } .icon svg { width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; } .icon .box { fill: currentColor; stroke-linejoin: round; }
 .pair { display: flex; gap: .35rem; flex: none; }
-.mixer { z-index: 8; top: 4.4rem; left: 9.5rem; width: 21rem; max-height: calc(100dvh - 5.2rem); overflow: auto; background: #1d222bf7; border: 1px solid var(--line); border-radius: 6px; padding: .7rem .8rem; display: grid; gap: .5rem; } .mixer[hidden] { display: none; }
-.mixer header { display: flex; align-items: center; justify-content: space-between; } .mixer h2 { font-size: 1.3rem; } .mixer header button { min-height: 2rem; padding: 0 .6rem; font-size: 1.3rem; } .mixer p { font-size: .88rem; color: var(--fog); } .mixer p button { min-height: 1.8rem; padding: .15rem .5rem; }
-.sliders { display: grid; gap: .1rem; } .sliders label { grid-template-columns: 1fr 7rem 2.8rem; align-items: center; gap: .6rem; line-height: 1.15; } .sliders output { text-align: right; font-variant-numeric: tabular-nums; } .sliders .master { color: var(--pale); font-weight: 600; }
+.tools .mic { display: flex; align-items: center; gap: .35rem; line-height: 1.2; } .tools .mic svg { width: 1.1rem; height: 1.1rem; } .tools .mic.on { background: var(--go); border-color: var(--go); }
+.side .live { display: inline-block; vertical-align: -.2em; margin-left: .3rem; line-height: 0; color: var(--go); } .side .live svg { width: 1.1rem; height: 1.1rem; }
+.levels summary { cursor: pointer; font-weight: 600; } .levels[open] { display: grid; gap: .5rem; } .levels p { font-size: .88rem; color: var(--fog); }
+.sliders { display: grid; gap: .1rem; } .sliders label { grid-template-columns: 1fr 7rem 2.8rem; align-items: center; gap: .6rem; line-height: 1.15; } .sliders output { text-align: right; font-variant-numeric: tabular-nums; }
 .sliders input { min-height: 1.55rem; padding: 0; border: 0; background: none; accent-color: var(--go); }
 .keys { border: 1px solid var(--line); border-radius: 4px; } .keys summary { cursor: pointer; font-weight: 600; line-height: 1.4rem; }
 .keys dl { display: grid; grid-template-columns: auto auto; gap: .2rem .8rem; margin-top: .4rem; } .keys dt { font-weight: 600; } .keys dd { color: var(--fog); }
@@ -335,7 +336,7 @@ dialog { color: var(--pale); background: var(--night); border: 1px solid var(--l
 
 @media (max-width: 60rem) {
   .side small { display: none; } .bar { flex-wrap: wrap; gap: .3rem; left: .4rem; right: .4rem; top: .4rem; } .round { font-size: 1rem; padding: .6rem; } .perk { position: absolute; top: 5.8rem; left: 0; max-width: calc(100% - 9rem); font-size: .85rem; padding: .4rem .6rem; } .side b { font-size: 1.2rem; min-width: 1.6rem; } .side span { font-size: .9rem; }
-  .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; } .tools .sound, .tools .pair:has([data-act=undo]) { order: -1; flex: none; } .mixer { left: .4rem; right: .4rem; width: auto; top: 6.2rem; max-height: 55dvh; }
+  .tools { left: .4rem; right: .4rem; top: 3.6rem; display: flex; overflow-x: auto; } .tools button { flex: none; padding: .3rem .55rem; } .tools .sound, .tools .voice, .tools .pair:has([data-act=undo]) { order: -1; flex: none; }
   .dock { bottom: .4rem; width: calc(100vw - .8rem); z-index: 5; } .prompt { max-height: 38dvh; padding: .6rem; } .modes { grid-template-columns: 1fr 1fr; } .pick button { flex-basis: calc(50% - .2rem); } .prompt h2 { font-size: 1.3rem; }
   .game { --felt-w: 100vw; --felt-h: 50dvh; } .dock:has(> .tray:not(.rest, [hidden])) { width: 100vw; bottom: 0; }
   .tray:not(.rest) { padding: .3rem 0 .2rem; border-radius: 8px 8px 0 0; } .tray:not(.rest) > :is(header, .clash) { margin: 0 .5rem; } .tray:not(.rest) .clash { max-height: calc(50dvh - 10rem); overflow: auto; }

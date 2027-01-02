@@ -77,7 +77,7 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - "Settings", in the main menu and at the left of the table, has measurements, the size of your dice (12 mm mini to 50 mm jumbo), sound, less motion and simpler graphics. Your name and color are there too, but only from the main menu.
 - Objectives go in the glowing area: click to try a spot, drag to adjust, double-click to place.
 - Everything makes a sound, and quiet music plays behind it. The speaker button at the top left turns it all off, and stays that way.
-  The button next to it opens a slider for each kind of sound.
+  "Sound levels" in the settings has a slider for each kind of sound.
 - You are blue and the enemy is red, unless you pick other colors before a match. Online, both screens show the same colors. If you both pick the same one, the host's army
   gets a grayer shade of it. If you both pick black or white, the host keeps it and the other army turns gray. You also see each other's dice size.
 - Every unit is shown with its health on its team's color, then its name. Units of the same kind get a Greek letter, such as Skitterlings β.
@@ -95,6 +95,8 @@ Units can climb on containers and platforms, shoot from them and jump between th
 - Online, you see what the other player does as they do it: the unit in their hand, the move they think better of, and their dice, also when they throw them over
   the battlefield. A chime and "Your turn" tell you when it is up to you again, and there is a reminder after 10 seconds.
 - Online, type below the battle log to send the other player a message. It pops up on their screen with a button to reply. Both of you find it in the battle log until the page is closed or reloaded.
+- Online, you can also talk. "Mic" at the top left turns your microphone on, and off again for real, not just muted. It is always off to begin with. A microphone beside a name
+  shows who has theirs on. "Mute" stops you hearing the other player, and "Voice chat" under "Sound levels" in the settings sets how loud they are. Headphones keep them from hearing your game.
 - The host's browser saves the latest online game after every step. Choose Resume online game in the menu, and send your friend the new code. They get their own side back.
 - When dice fly out of view, or an enemy unit moves there, a small round window at the edge shows it from above and points to where it is.
 - When units fight, the camera turns to show both above the dice tray, then goes back to your view. Hits and block dice then fight
@@ -145,7 +147,7 @@ Game state is plain JSON and includes the dice seed, so every mode uses the same
 **Online play:** the PeerJS public broker introduces the two browsers, then the game runs directly between them.
 There is no lobby or game list; you share a 6-character code or link. The host's browser runs the rules and rolls
 the dice. The guest sends actions and gets the full state back, so the two cannot drift apart. A dropped guest
-reconnects automatically. If the host closes the page, the game is over. The host could cheat with developer tools,
+reconnects automatically. Voice chat is a PeerJS call between the same two browsers, encrypted like the rest. If the host closes the page, the game is over. The host could cheat with developer tools,
 so play with people you trust.
 
 ## Models

@@ -105,9 +105,9 @@ test('each player sees what the other picks up, moves and thinks better of', asy
   expect(await guest.evaluate(() => (window as any).speaker.heard.includes('turn'))).toBe(true);
   await expect(guest.locator('.turn')).toBeHidden();
   await expect(host.locator('.turn')).toBeHidden();
+  // On both screens the units are still on their way to where they were put, which takes a while on a slow device.
+  for (const p of [host, guest]) await p.evaluate(() => (window as any).table.settled());
   const was = await lead(host, '1-0'), before = (await state(host)).seq;
-  // The units are still on their way to where they were put, which takes a while on a slow device.
-  await guest.evaluate(() => (window as any).table.settled());
   const a = await spot(guest, 24, 8), b = await spot(guest, 26, 11);
   await guest.mouse.move(a.x, a.y);
   await guest.mouse.down();
@@ -250,6 +250,106 @@ test('players send each other messages, which are read, answered and put away', 
   await host.getByRole('button', { name: 'Leave' }).click();
   await host.getByRole('button', { name: 'Leave the match' }).click();
   await expect(guest.locator('.say button')).toBeDisabled();
+  clean();
+});
+
+/** How loud the other player's microphone comes in, at most, within a second and a half. */
+const loudness = (p: Page) => p.evaluate(async () => {
+  const a = (window as any).speaker.caller as HTMLAudioElement | null;
+  if (!a?.srcObject) return 0;
+  const ctx = new AudioContext(), ear = ctx.createAnalyser(), data = new Float32Array(ear.fftSize);
+  ctx.createMediaStreamSource(a.srcObject as MediaStream).connect(ear);
+  let most = 0;
+  for (let i = 0; i < 75; i++) { await new Promise(ok => setTimeout(ok, 20)); ear.getFloatTimeDomainData(data); most = Math.max(most, ...data.map(Math.abs)); }
+  await ctx.close();
+  return most;
+});
+const caller = (p: Page) => p.evaluate(() => { const a = (window as any).speaker.caller as HTMLAudioElement | null; return a && { paused: a.paused, muted: a.muted, volume: a.volume }; });
+
+test('players talk to each other, and turn themselves or the other one off', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  for (const p of [host, guest]) await p.context().grantPermissions(['microphone']);
+  await join(guest, code);
+  await begin(host);
+  const mic = (p: Page) => p.locator('.tools [data-act=mic]');
+  await expect(mic(host)).toHaveText('Mic: Off');
+  await mic(host).click();
+  await expect(mic(host)).toHaveText('Mic: On', { timeout: long(15_000) });
+  await expect(host.locator('.side.p0 .live')).toBeVisible();
+  // The guest is told, even with the welcome still open, and hears it without having to do anything.
+  await expect(guest.locator('.side.p0 .live')).toBeVisible();
+  const note = guest.locator('.notes .note');
+  await expect(note).toContainText('Hal');
+  await expect(note).toContainText('turned on their microphone');
+  await expect.poll(() => caller(guest)).toEqual({ paused: false, muted: false, volume: 1 });
+  await expect.poll(() => loudness(guest), { timeout: long(15_000) }).toBeGreaterThan(0.01);
+  expect(await caller(host)).toBeNull();
+  // And answers.
+  await note.getByRole('button', { name: 'Talk back' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(mic(guest)).toHaveText('Mic: On', { timeout: long(15_000) });
+  await expect.poll(() => loudness(host), { timeout: long(15_000) }).toBeGreaterThan(0.01);
+  await expect(host.locator('.notes .note')).toHaveCount(0);
+  if (process.env.SHOTS) for (const [n, p] of [['host', host], ['guest', guest]] as const) await p.screenshot({ path: `${process.env.SHOTS}/voice-${n}.png` });
+  // The game's own sounds are another matter.
+  await host.getByRole('button', { name: 'Mute sound' }).click();
+  expect(await caller(host)).toEqual({ paused: false, muted: false, volume: 1 });
+  await host.getByRole('button', { name: 'Mute Gia' }).click();
+  expect((await caller(host))!.muted).toBe(true);
+  await host.getByRole('button', { name: 'Mute Gia' }).click();
+  await host.getByRole('button', { name: 'Settings', exact: true }).click();
+  await host.locator('.levels summary').click();
+  await host.locator('.levels [data-group=voice]').fill('50');
+  expect(await caller(host)).toEqual({ paused: false, muted: false, volume: 0.5 });
+  await host.getByRole('button', { name: 'Close settings' }).click();
+  // Off is really off.
+  const track = await host.evaluateHandle(() => (window as any).game.voice.stream.getTracks()[0] as MediaStreamTrack);
+  await mic(host).click();
+  await expect(mic(host)).toHaveText('Mic: Off');
+  expect(await track.evaluate(t => t.readyState)).toBe('ended');
+  await expect(guest.locator('.side.p0 .live')).toHaveCount(0);
+  await expect.poll(() => caller(guest)).toBeNull();
+  await expect(mic(guest)).toHaveText('Mic: On');
+  // It ends with the game.
+  await host.getByRole('button', { name: 'Leave' }).click();
+  await host.getByRole('button', { name: 'Leave the match' }).click();
+  await expect(guest.locator('.prompt')).toContainText('The host left the game');
+  await expect(mic(guest)).toHaveText('Mic: Off');
+  await expect(mic(guest)).toBeDisabled();
+  expect(await caller(host)).toBeNull();
+  clean();
+});
+
+test('a conversation goes on by itself after the connection was lost', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  for (const p of [host, guest]) await p.context().grantPermissions(['microphone']);
+  await join(guest, code);
+  await begin(host);
+  await begin(guest);
+  const mic = (p: Page) => p.locator('.tools [data-act=mic]');
+  for (const p of [host, guest]) await mic(p).click();
+  for (const p of [host, guest]) await expect(mic(p)).toHaveText('Mic: On', { timeout: long(15_000) });
+  // Everything between the two breaks off, as when the network goes away.
+  await guest.evaluate(() => { const { peer, id } = (window as any).game.voice.partner; for (const c of [...peer.connections[id]]) c.close(); });
+  await expect(mic(guest)).toHaveText('Mic: Connecting');
+  for (const p of [host, guest]) {
+    await expect(mic(p)).toHaveText('Mic: On', { timeout: long(20_000) });
+    await expect(p.locator('.side .live')).toHaveCount(2);
+    await expect.poll(() => loudness(p), { timeout: long(15_000) }).toBeGreaterThan(0.01);
+  }
+  clean();
+});
+
+test('without leave to use the microphone the game goes on and says why', async ({ browser }) => {
+  const { host, guest, code, clean } = await table(browser);
+  await join(guest, code);
+  await begin(host);
+  await host.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
+  await host.locator('.tools [data-act=mic]').click();
+  await expect(host.locator('.notes .note')).toContainText('did not allow the microphone');
+  await expect(host.locator('.tools [data-act=mic]')).toHaveText('Mic: Off');
+  await expect(guest.locator('.side .live')).toHaveCount(0);
+  await expect(host.locator('.prompt')).toBeVisible();
   clean();
 });
 

@@ -348,7 +348,7 @@ function openHost(name: string, team: Team, map: string, layout: string, saved?:
       const fresh = () => newGame([team, guest.team], [name, guest.name], seed(), null, map, null, true, layout);
       const commit = (s: GameState) => { store(s); net.sendState(s); view!.update(); };
       ses = {
-        mode: 'host', me: 0, state: saved ?? fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)), live: m => net.send({ t: 'live', m }),
+        mode: 'host', me: 0, state: saved ?? fresh(), notice: '', send: a => commit(reduce(ses!.state, a, 0)), live: m => net.send({ t: 'live', m }), voice: net.voice,
         looks: [myLook(), cleanLook(look) ?? PLAIN[1]], quit: menu,
         // seq keeps rising so both views notice the new game.
         rematch: () => { const seq = ses!.state.seq + 1; view!.destroy(); store({ ...fresh(), seq }); view = new GameView(root, ses!); net.sendState(ses!.state); },
@@ -377,6 +377,8 @@ function openHost(name: string, team: Team, map: string, layout: string, saved?:
     left: () => { if (ses) { ses.notice = `${ses.state.names[1]} left the game.${ses.state.phase === 'over' ? '' : ' It is saved: choose Resume online game in the menu to go on with it.'}`; ses.ended = true; ses.rematch = null; removeEventListener('beforeunload', warnUnload); view!.update(); } },
     error: why => { crumb('Connection', why); if (!ses) wait(`<p class="error" role="alert">${esc(why)}</p>`); },
   });
+  net.voice.heard = s => speaker.hear(s);
+  speaker.ignoring = false;
   screen(page(saved ? 'Resume online game' : 'Host a game', '<div class="wait" aria-live="polite"><p>Getting a code...</p></div>'), (act, _, b) => {
     if (act === 'menu') menu();
     if (act === 'copy') navigator.clipboard.writeText(link()).then(() => { b.textContent = 'Link copied'; }, () => { b.textContent = link(); });
@@ -415,6 +417,7 @@ function connect(code: string, name: string, team: Team) {
             net.send(a, ses!.state.seq);
           },
           live: m => net.live(m),
+          voice: net.voice,
           quit: menu,
         };
         const stop = leave;
@@ -440,6 +443,8 @@ function connect(code: string, name: string, team: Team) {
       if (b) b.innerHTML = `<p class="error" role="alert">${esc(why)}</p><div class="acts"><button class="main" data-act="back">Try again</button></div>`;
     },
   });
+  net.voice.heard = s => speaker.hear(s);
+  speaker.ignoring = false;
   screen(page('Join a game', `<div class="wait" aria-live="polite"><p>Connecting to ${esc(code)}...</p></div>`), act => {
     if (act === 'menu') menu();
     if (act === 'back') join(code);

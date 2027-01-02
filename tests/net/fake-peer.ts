@@ -7,10 +7,11 @@ class Emitter {
 }
 const later = (f: () => void) => setTimeout(f, 1);
 
-export const net = { peers: new Map<string, Peer>(), taken: 0, conns: [] as Conn[], reset() { this.peers.clear(); this.taken = 0; this.conns = []; } };
+export const net = { peers: new Map<string, Peer>(), taken: 0, conns: [] as Conn[], calls: [] as Call[], reset() { this.peers.clear(); this.taken = 0; this.conns = []; this.calls = []; } };
 
 export class Conn extends Emitter {
   open = false;
+  peer = '';
   other!: Conn;
   /** Simulates a dead link that neither side has noticed. */
   silent = false;
@@ -21,6 +22,18 @@ export class Conn extends Emitter {
     later(() => { if (this.open && !this.silent && !this.other.silent) this.other.emit('data', copy); });
   }
   close() { for (const c of [this, this.other]) if (c.open) { c.open = false; if (!this.silent || c === this) later(() => c.emit('close')); } }
+}
+
+/** One end of a call. Sound only goes from the caller to whoever answers. */
+export class Call extends Emitter {
+  open = false;
+  other!: Call;
+  constructor(public peer: string, public stream: unknown = null) { super(); }
+  answer() {
+    this.open = this.other.open = true;
+    later(() => { if (this.open) { this.emit('stream', this.other.stream); this.other.emit('iceStateChanged', 'connected'); } });
+  }
+  close() { for (const c of [this, this.other]) if (c.open) { c.open = false; later(() => c.emit('close')); } }
 }
 
 export class Peer extends Emitter {
@@ -39,6 +52,7 @@ export class Peer extends Emitter {
   connect(id: string) {
     const mine = new Conn(), theirs = new Conn();
     mine.other = theirs; theirs.other = mine;
+    mine.peer = id; theirs.peer = this.id;
     net.conns.push(mine);
     later(() => {
       const p = net.peers.get(id);
@@ -47,6 +61,14 @@ export class Peer extends Emitter {
       p.emit('connection', theirs);
       later(() => { mine.emit('open'); theirs.emit('open'); });
     });
+    return mine;
+  }
+  call(id: string, stream: unknown) {
+    if (this.disconnected) return undefined;
+    const mine = new Call(id, stream), theirs = new Call(this.id);
+    mine.other = theirs; theirs.other = mine;
+    net.calls.push(mine);
+    later(() => net.peers.get(id)?.emit('call', theirs));
     return mine;
   }
   reconnect() { this.disconnected = false; }

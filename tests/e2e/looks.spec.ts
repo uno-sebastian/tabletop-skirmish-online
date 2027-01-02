@@ -54,29 +54,34 @@ for (const dice of ['off', 'auto'] as const) test(`a confirmed move is walked fr
   clean();
 });
 
-test('the sound window: sliders for each kind of sound, which are kept', async ({ page }) => {
+test('sound levels in the settings: sliders for each kind of sound, which are kept', async ({ page }) => {
   const clean = strict(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Single device' }).click();
   await page.getByRole('button', { name: 'Start game' }).click();
   await scene(page, { '0-0': [24, 30], '1-0': [24, 12] });
-  const open = page.locator('[data-act=mixer]').first(), box = page.getByRole('dialog', { name: 'Sound levels' });
-  await expect(box).toBeHidden();
-  await open.click();
+  const box = page.locator('.settings-box .levels'), dice = box.getByLabel('Dice throws');
+  const open = async () => { await page.getByRole('button', { name: 'Settings', exact: true }).click(); await expect(dice).toBeHidden(); await box.getByText('Sound levels').click(); };
+  await open();
   await expect(box.getByRole('slider')).toHaveCount(26);
   const heard = () => page.evaluate(() => (window as any).speaker.heard as string[]);
   await expect.poll(() => page.evaluate(() => (window as any).speaker.on)).toBe(true);
-  await box.getByLabel('Dice throws').fill('50');
+  await dice.fill('50');
   await expect(box.locator('label', { hasText: 'Dice throws' }).locator('output')).toHaveText('50%');
   await expect.poll(heard).toContain('die.felt');
   await box.getByLabel('Placement thud').fill('0');
   expect(await heard()).not.toContain('thonk.ground');
   await page.reload();
   await page.getByRole('button', { name: 'Resume game' }).click();
-  await open.click();
-  await expect(box.getByLabel('Dice throws')).toHaveValue('50');
+  await open();
+  await expect(dice).toHaveValue('50');
+  // How loud everything is has nothing to do with it.
+  await page.getByRole('slider', { name: 'Volume', exact: true }).fill('80');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/levels.png` });
   await box.getByRole('button', { name: 'Reset all to 100%' }).click();
   await expect(box.getByLabel('Placement thud')).toHaveValue('100');
+  await expect(box.locator('label', { hasText: 'Dice throws' }).locator('output')).toHaveText('100%');
+  expect(await page.evaluate(() => ['all', 'dice'].map(g => (window as any).speaker.level(g)))).toEqual([0.8, 1]);
   await box.getByRole('slider').first().press('Escape');
   await expect(box).toBeHidden();
   clean();
@@ -178,9 +183,9 @@ test('settings open over the menu and the game, count at once and are kept', asy
   expect(await line('.menu .settings')).toBe('rgb(122, 130, 142)');
   await shot('menu');
   await page.getByRole('button', { name: 'Change settings' }).click();
-  await expect(box.locator('output')).toHaveText('Normal, 16 mm');
+  await expect(box.locator('.dice-size output')).toHaveText('Normal, 16 mm');
   await box.getByRole('button', { name: 'Mini' }).click();
-  await expect(box.locator('output')).toHaveText('Mini, 12 mm');
+  await expect(box.locator('.dice-size output')).toHaveText('Mini, 12 mm');
   await box.getByLabel('Your name').fill('Zed');
   await box.getByTitle('Green').click();
   await shot('settings-menu');
@@ -195,7 +200,7 @@ test('settings open over the menu and the game, count at once and are kept', asy
   await expect(box.getByLabel('Your name')).toHaveCount(0);
   // Dice that wait to be thrown change right away.
   await box.getByRole('slider', { name: /Dice size/ }).press('End');
-  await expect(box.locator('output')).toHaveText('Jumbo, 50 mm');
+  await expect(box.locator('.dice-size output')).toHaveText('Jumbo, 50 mm');
   await expect.poll(size).toBeCloseTo(3.125, 2);
   await shot('settings-game');
   await box.getByText('Less motion').click();
