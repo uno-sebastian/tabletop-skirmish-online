@@ -1,6 +1,6 @@
 /**
  * Builds the pieces of the ruined city and the tomb in `src/models/terrain` from measurements, so they are our own drawings: `npm run city`.
- * The buildings follow `src/engine/sites.ts`: walls of iron plates between ribs, with round vents, barred windows and a broken top, and floors of grating.
+ * The buildings follow `src/engine/sites.ts`: walls of iron plates between ribs, with round vents, open windows and a broken top, and floors of grating.
  * Units are inches, x to the right, y up and z to the front. The fourth number of each point says what it is made of
  * (`STONE` and so on) with its lightness behind the point, and `assets.ts` paints it. After a change, run `npm run walls` too.
  */
@@ -51,7 +51,7 @@ class Model {
 
   /**
    * One stretch of wall, as the rules have it. Everything stays within its outline, 0.175" from its middle. Each layer ends at a depth of its own there,
-   * at least 0.005" from the next, because surfaces in the same plane flicker: plates 0.1, bars 0.12, bands 0.13, windows 0.14, ribs 0.155, doors 0.165 and more.
+   * at least 0.005" from the next, because surfaces in the same plane flicker: plates 0.1, bands 0.13, windows 0.14, ribs 0.155, doors 0.165 and more.
    */
   wall(s: Site, [cx, cy, hw, hh, h]: Wall) {
     const X = hw >= hh, L = 2 * Math.max(hw, hh), low = h <= LOW, tall = h > 3;
@@ -81,8 +81,6 @@ class Model {
         holes.push([u, sill, lid]); opened.add(y);
         for (const k of [-1, 1]) put(u + k * (half + 0.03), (sill + lid) / 2, 0, 0.09, lid - sill + 0.16, 0.28, BRONZE);
         put(u, sill - 0.04, 0, 2 * half + 0.2, 0.1, 0.335, BRONZE); put(u, lid + 0.04, 0, 2 * half + 0.2, 0.1, 0.295, BRONZE);
-        for (const k of [-0.5, 0, 0.5]) put(u + k * half, (sill + lid) / 2, 0, 0.06, lid - sill, 0.06, METAL, 0.05);
-        for (const k of [0.35, 0.7]) put(u, sill + (lid - sill) * k, 0, 2 * half, 0.06, 0.07, METAL, 0.05);
       }
       // The plates, around the windows of this bay.
       const end = top - 0.35;
